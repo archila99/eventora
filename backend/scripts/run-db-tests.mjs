@@ -38,7 +38,7 @@ try {
 const env = { ...process.env, DATABASE_URL: raw, EVENTORA_TEST_DATABASE_VERIFIED: database, NODE_ENV: 'test',
   JWT_ACCESS_SECRET: randomBytes(48).toString('hex'), JWT_REFRESH_SECRET: randomBytes(48).toString('hex') };
 for (const name of ['PORT', 'FRONTEND_URL', 'ACCESS_TOKEN_EXPIRES_IN', 'REFRESH_TOKEN_EXPIRES_IN', 'RESERVATION_EXPIRY_MINUTES',
-  'MIGRATION_DATABASE_URL', 'ACCESS_TOKEN_SECRET', 'REFRESH_TOKEN_SECRET', 'JWT_SECRET']) delete env[name];
+  'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'ACCESS_TOKEN_SECRET', 'REFRESH_TOKEN_SECRET', 'JWT_SECRET']) delete env[name];
 function run(args) {
   const result = spawnSync(process.execPath, args, { env, stdio: 'inherit', timeout: 120000 });
   if (result.status !== 0) process.exit(result.status || 1);

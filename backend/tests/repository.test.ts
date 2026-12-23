@@ -43,11 +43,15 @@ test('tracked text contains no credentials', () => {
 
 test('environment templates leave every secret empty', () => {
   const lines = text('backend/.env.example').split('\n');
-  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
+  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
 });
 
 test('schema changes cannot bypass migrations and application code cannot bypass validated settings', () => {
   for (const f of files.filter(f => f.endsWith('package.json') || f === 'Dockerfile')) assert.ok(!/db push|migrate reset|migrate dev/.test(text(f)), f);
+  // Studio on the application schema shows password and token hashes and allows edits.
+  for (const f of ['package.json', 'backend/package.json']) for (const command of Object.values(JSON.parse(text(f)).scripts as Record<string, string>)) {
+    if (command.includes('prisma studio')) assert.match(command, /--schema db\/inspection\.prisma --hostname 127\.0\.0\.1/);
+  }
   const direct = files.filter(f => f.startsWith('backend/src/') && text(f).includes('process.env'));
   // migrate.ts needs the owner URL, which the running application must never hold.
   assert.deepEqual(direct.sort(), ['backend/src/cli/migrate.ts', 'backend/src/config/env.ts', 'backend/src/config/loadEnvFile.ts']);

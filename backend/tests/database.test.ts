@@ -113,6 +113,59 @@ test('the runtime role can work with data but not administer or rewrite the data
   }
 });
 
+test('the inspection role can read only what the inspection schema shows, and can change nothing', async () => {
+  const role = `eventora_test_${randomUUID().replaceAll('-', '')}`;
+  const statements = readFileSync('db/inspection.sql', 'utf8').split('-- Access.')[1].replace(/--.*$/gm, '').split('\n').slice(1).join('\n')
+    .replaceAll('eventora_inspector', `"${role}"`).split(';').map(s => s.trim()).filter(Boolean);
+  // Model name -> its real columns. Relation fields are the ones whose type is another model.
+  const models = new Map([...readFileSync('db/inspection.prisma', 'utf8').matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)].map(m => [m[1],
+    [...m[2].matchAll(/^  (\w+)\s+(?:String|Int|Boolean|DateTime)\b/gm)].map(f => f[1]).sort()]));
+  await prisma.$executeRawUnsafe(`CREATE ROLE "${role}"`);
+  const f = await fixture(5, 1);
+  const as = (sql: string) => prisma.$transaction(async tx => {
+    // Undo the read-only default so that this proves the privileges themselves.
+    await tx.$executeRawUnsafe('SET LOCAL transaction_read_only = off');
+    await tx.$executeRawUnsafe(`SET LOCAL ROLE "${role}"`);
+    return tx.$queryRawUnsafe(sql);
+  });
+  try {
+    await prisma.$executeRaw`REVOKE CREATE ON SCHEMA public FROM PUBLIC`;
+    for (const sql of statements) await prisma.$executeRawUnsafe(sql);
+    const [flags] = await prisma.$queryRaw<Array<{ admin: boolean; settings: string[] }>>`
+      SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls AS admin, rolconfig AS settings FROM pg_roles WHERE rolname = ${role}`;
+    assert.equal(flags.admin, false); assert.ok(flags.settings.includes('default_transaction_read_only=on'));
+    await assertDataOnlyRole(prisma, role);
+
+    const readable = await prisma.$queryRaw<Array<{ table: string; column: string }>>`
+      SELECT c.relname::text AS "table", a.attname::text AS "column" FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+        AND has_column_privilege(${role}, c.oid, a.attnum, 'SELECT')`;
+    const actual = new Map<string, string[]>();
+    for (const r of readable) actual.set(r.table, [...(actual.get(r.table) ?? []), r.column].sort());
+    assert.equal(models.size, 8);
+    assert.deepEqual(new Map([...actual].sort()), new Map([...models].sort()), 'grants and inspection.prisma agree exactly');
+    assert.ok(!readable.some(r => /password|hash|token|otp|^code/i.test(r.column)), 'no authentication secret is readable');
+    const [writes] = await prisma.$queryRaw<Array<{ count: bigint }>>`
+      SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'S', 'v', 'm')
+        AND has_table_privilege(${role}, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')`;
+    assert.equal(writes.count, 0n);
+
+    assert.equal((await as(`SELECT id, email FROM "User" WHERE id = '${f.artist.id}'`) as unknown[]).length, 1);
+    for (const sql of ['SELECT password FROM "User"', 'SELECT * FROM "User"', 'SELECT * FROM "RefreshToken"', 'SELECT * FROM "OtpCode"', 'SELECT * FROM "VerificationCode"',
+      'SELECT * FROM "PendingSignupSession"', 'SELECT * FROM _prisma_migrations', `INSERT INTO "Location" (id, name, "maxCapacity", "updatedAt") VALUES ('x', 'x', 1, now())`,
+      `UPDATE "User" SET role = 'ADMIN'`, 'DELETE FROM "Ticket"', 'TRUNCATE "Event"', 'CREATE TABLE intruder (id int)', 'ALTER TABLE "Event" ADD COLUMN x int',
+      'DROP TABLE "Event"', 'CREATE ROLE intruder']) await assert.rejects(as(sql), /permission denied|must be owner/, sql);
+    // A grant without grant option is a warning, not an error, so check that it had no effect.
+    await as('GRANT SELECT ON "Event" TO PUBLIC').catch(() => undefined);
+    const [pub] = await prisma.$queryRaw<Array<{ count: bigint }>>`SELECT count(*) FROM information_schema.role_table_grants WHERE grantee = 'PUBLIC' AND table_schema = 'public'`;
+    assert.equal(pub.count, 0n);
+  } finally {
+    await cleanup(f);
+    await prisma.$executeRawUnsafe(`DROP OWNED BY "${role}"`);
+    await prisma.$executeRawUnsafe(`DROP ROLE "${role}"`);
+  }
+});
+
 test('administrative roles are refused, and every table has a deliberate privilege entry', async () => {
   await assert.rejects(assertDataOnlyRole(prisma), /can administer the database/, 'the test owner is not a runtime role');
   await assert.rejects(assertDataOnlyRole(prisma, 'eventora_no_such_role'), /does not exist/);
