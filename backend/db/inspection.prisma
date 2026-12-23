@@ -1,0 +1,130 @@
+// A restricted view of the database for Prisma Studio, opened by `npm run db:studio`.
+// The application and migrations use prisma/schema.prisma, never this file.
+//
+// Studio always reads every column and relation it knows about, so anything the read-only
+// role may not see (password hashes, tokens, codes) must be absent here. Access itself is
+// enforced by PostgreSQL: see inspection.sql. tests/database.test.ts keeps the two in step.
+
+datasource db {
+  provider = "postgresql"
+  url      = env("INSPECTION_DATABASE_URL")
+}
+
+model User {
+  id              String    @id
+  email           String    @unique
+  name            String
+  role            String
+  emailVerifiedAt DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime
+  updatedAt       DateTime
+
+  eventsAsArtist Event[]
+  reservations   Reservation[]
+  tickets        Ticket[]
+  comments       EventComment[]
+  auditLogs      AuditLog[]
+}
+
+model Location {
+  id          String   @id
+  name        String
+  maxCapacity Int
+  isActive    Boolean
+  createdAt   DateTime
+  updatedAt   DateTime
+
+  events Event[]
+}
+
+model TimeSlot {
+  id        String   @id
+  name      String
+  startTime String
+  endTime   String
+  isActive  Boolean
+  createdAt DateTime
+  updatedAt DateTime
+
+  events Event[]
+}
+
+model Event {
+  id          String    @id
+  artistId    String
+  locationId  String
+  timeSlotId  String
+  date        String
+  capacity    Int
+  status      String
+  title       String?
+  description String?
+  imageUrl    String?
+  createdAt   DateTime
+  updatedAt   DateTime
+  cancelledAt DateTime?
+
+  artist       User           @relation(fields: [artistId], references: [id])
+  location     Location       @relation(fields: [locationId], references: [id])
+  timeSlot     TimeSlot       @relation(fields: [timeSlotId], references: [id])
+  reservations Reservation[]
+  tickets      Ticket[]
+  comments     EventComment[]
+}
+
+model EventComment {
+  id        String   @id
+  eventId   String
+  userId    String
+  parentId  String?
+  content   String
+  createdAt DateTime
+
+  event   Event          @relation(fields: [eventId], references: [id])
+  user    User           @relation(fields: [userId], references: [id])
+  parent  EventComment?  @relation("Replies", fields: [parentId], references: [id])
+  replies EventComment[] @relation("Replies")
+}
+
+model Reservation {
+  id        String   @id
+  eventId   String
+  userId    String
+  quantity  Int
+  status    String
+  expiresAt DateTime
+  createdAt DateTime
+  updatedAt DateTime
+
+  event   Event    @relation(fields: [eventId], references: [id])
+  user    User     @relation(fields: [userId], references: [id])
+  tickets Ticket[]
+}
+
+model Ticket {
+  id            String    @id
+  eventId       String
+  reservationId String?
+  userId        String?
+  status        String
+  purchasedAt   DateTime?
+  createdAt     DateTime
+  updatedAt     DateTime
+
+  event       Event        @relation(fields: [eventId], references: [id])
+  reservation Reservation? @relation(fields: [reservationId], references: [id])
+  user        User?        @relation(fields: [userId], references: [id])
+}
+
+model AuditLog {
+  id         String   @id
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  details    String?
+  createdAt  DateTime
+
+  user User? @relation(fields: [userId], references: [id])
+}
