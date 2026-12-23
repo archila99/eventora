@@ -18,7 +18,7 @@
     "studio": "prisma studio",
     "clear-auth": "tsx scripts/clear-auth-state.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
-    "test": "node --import tsx --test tests/safety.test.ts",
+    "test": "node --import tsx --test tests/safety.test.ts tests/config.test.ts",
     "test:integration": "node scripts/run-db-tests.mjs",
     "test:concurrency": "node scripts/run-db-tests.mjs"
   },
