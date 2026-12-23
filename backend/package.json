@@ -8,22 +8,17 @@
     "dev": "npm run sync:shared && tsx watch src/index.ts",
     "prebuild": "npm run sync:shared",
     "build": "tsc",
-    "render-build": "prisma generate && prisma migrate deploy && npm run build",
     "start": "node dist/index.js",
     "db:generate": "prisma generate",
-    "db:push": "prisma db push",
-    "db:migrate:deploy": "prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts",
+    "db:migrate": "tsx src/cli/migrate.ts",
+    "db:seed": "tsx scripts/seed-dev.ts",
+    "admin:create": "tsx src/cli/createAdmin.ts",
     "db:studio": "prisma studio",
     "studio": "prisma studio",
-    "clear-auth": "tsx scripts/clear-auth-state.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
-    "test": "node --import tsx --test tests/safety.test.ts",
+    "test": "node --import tsx --test tests/safety.test.ts tests/config.test.ts tests/adminInput.test.ts tests/repository.test.ts",
     "test:integration": "node scripts/run-db-tests.mjs",
-    "test:concurrency": "node scripts/run-db-tests.mjs"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "test:concurrency": "node scripts/run-db-tests.mjs concurrency"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

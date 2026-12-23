@@ -2,15 +2,16 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import express, { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { config } from "../config/env.js";
 import { prisma } from "../lib/prisma.js";
 import { authMiddleware, type AuthPayload } from "../middleware/auth.js";
+import { emailAddress } from "../lib/emailAddress.js";
 import { signAccessToken } from "../lib/accessToken.js";
 import { startSignupSession, verifySignupSession } from "../services/authService.js";
 import {
   clearRefreshTokenCookie,
   generateRefreshTokenRaw,
   hashRefreshToken,
-  parseDurationToMs,
   REFRESH_COOKIE_NAME,
   setRefreshTokenCookie,
 } from "../lib/refreshToken.js";
@@ -18,8 +19,7 @@ import {
 async function issueRefreshSession(res: express.Response, userId: string) {
   const raw = generateRefreshTokenRaw();
   const tokenHash = hashRefreshToken(raw);
-  const expiresMs = parseDurationToMs(process.env.REFRESH_TOKEN_EXPIRES_IN, 7 * 86_400_000);
-  const expiresAt = new Date(Date.now() + expiresMs);
+  const expiresAt = new Date(Date.now() + config.refreshTokenTtlMs);
   await prisma.refreshToken.create({
     data: { userId, tokenHash, expiresAt },
   });
@@ -27,7 +27,7 @@ async function issueRefreshSession(res: express.Response, userId: string) {
 }
 
 const registerSchema = z.object({
-  email: z.string().email().transform((s) => s.trim().toLowerCase()),
+  email: emailAddress,
   password: z.string().min(6),
   name: z.string().min(1),
   role: z.enum(["USER", "ARTIST"]),
@@ -42,7 +42,7 @@ const otpVerifySchema = z.object({
 });
 
 const loginSchema = z.object({
-  email: z.string().email().transform((s) => s.trim().toLowerCase()),
+  email: emailAddress,
   password: z.string(),
 });
 
@@ -58,8 +58,7 @@ authRouter.post("/refresh", asyncHandler(async (req, res) => {
 
   const newRaw = generateRefreshTokenRaw();
   const newHash = hashRefreshToken(newRaw);
-  const expiresMs = parseDurationToMs(process.env.REFRESH_TOKEN_EXPIRES_IN, 7 * 86_400_000);
-  const newExpiresAt = new Date(Date.now() + expiresMs);
+  const newExpiresAt = new Date(Date.now() + config.refreshTokenTtlMs);
 
   try {
     const user = await prisma.$transaction(async (tx) => {

@@ -1,166 +1,178 @@
-# Ticket Book
+# Eventora
 
-A full-stack ticket reservation and purchase system with roles (Admin, Artist, User), venues, time slots, events, and atomic capacity handling. Ready to clone, configure, and push to GitHub.
+A full-stack event ticketing application with administrators, artists and attendees, venues, time slots, and
+reservations that stay correct under concurrent demand. Ticket purchases are simulated: no payment is taken.
+
+**Status:** in development and not publicly deployed. Sign-up codes are currently shown in the browser
+instead of being emailed, so the app must not be exposed to the public yet. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Features
 
-- **Admin**: Create/update/deactivate locations and time slots; cancel events (deletes event and frees the slot for a new one); override event capacity; view all reservations and purchases; refund tickets; deactivate users; audit log. (Admin account is created via database seed only—not available at registration.)
-- **Artist**: Create events (location, date, time slot, optional image); events go live when the slot is free; view my events.
-- **User**: Browse approved events; reserve 1–2 tickets per event (10-minute hold); complete purchase (email verification at first registration, then one-click for verified users); view my reservations and tickets; comment on events.
+- **Administrators** manage venues and time slots, change event capacity, cancel events, refund tickets, deactivate users, and read the audit log.
+- **Artists** publish events into free venue slots without prior approval.
+- **Attendees** reserve one or two tickets per event, held for 10 minutes, then confirm the simulated purchase. They can also comment on events.
 
-## Tech Stack
+## Tech stack
 
-- **Backend**: Node.js, Express, TypeScript, Prisma (PostgreSQL)
-- **Frontend**: React, Vite, TypeScript, React Router, Tailwind CSS
-- **Auth**: JWT; role-based access; 20-minute session (then re-login); two-step registration (register → email code → verify → account created); forgot password (email code → set new password). Login only after email is verified.
+- **Backend:** Node.js, Express, TypeScript, Prisma, PostgreSQL
+- **Frontend:** React, Vite, TypeScript, React Router, Tailwind CSS
+- **Authentication:** 15-minute JWT access tokens, plus rotating single-use refresh tokens in an HttpOnly cookie
 
-## Prerequisites
+## Local setup
 
-- Node.js 18+
-- npm (or yarn)
-- PostgreSQL (create a database, e.g. `ticket_book`, and set `DATABASE_URL` in `backend/.env`)
+You need Node.js 20 or later, npm, and a PostgreSQL server with its `psql` client. PostgreSQL 16 is the target
+version; the test suite has so far been run on PostgreSQL 14.
 
-## Installation
-
-1. **Clone the repository**
-
-   ```bash
-   git clone https://github.com/YOUR_USERNAME/Ticket_Book.git
-   cd Ticket_Book
-   ```
-   Replace `YOUR_USERNAME` with the repo owner (or use the clone URL from GitHub).
-
-2. **Install dependencies**
+1. **Install dependencies**
 
    ```bash
    npm install
    ```
 
-   This runs `postinstall` and installs backend and frontend dependencies.
+2. **Create the development database and its roles.** Run this as a PostgreSQL administrator. On Homebrew that is
+   usually your own account; otherwise set `PGUSER`, `PGHOST` and `PGPORT` first.
 
-3. **Configure environment**
+   ```bash
+   npm run db:provision:dev
+   ```
 
-   Copy the backend example env and set your values (at least `DATABASE_URL` and `JWT_SECRET`):
+   This creates `eventora_dev` and two roles. It stops with an error if the database already exists and never alters one.
+   If your server requires passwords, set them with `\password eventora_migrator` and `\password eventora_app` in `psql`.
+
+3. **Configure the backend**
 
    ```bash
    cp backend/.env.example backend/.env
+   chmod 600 backend/.env
    ```
 
-   Edit `backend/.env`. Set `DATABASE_URL` to your PostgreSQL connection string (see [Environment](#environment)) and `JWT_SECRET`. Optional: set SMTP vars for verification/purchase emails (see [Email](#email) below).
+   Fill in the empty values in `backend/.env`. For a local server without passwords, the two URLs are:
 
-4. **Create database and seed**
+   ```
+   DATABASE_URL=postgresql://eventora_app@localhost:5432/eventora_dev
+   MIGRATION_DATABASE_URL=postgresql://eventora_migrator@localhost:5432/eventora_dev
+   ```
+
+   Run `openssl rand -hex 48` twice, once for each JWT secret.
+
+4. **Create the tables, then optionally add demo data**
 
    ```bash
-   npm run db:push
-   npm run db:seed
+   npm run db:migrate
+   NODE_ENV=development npm run db:seed -- --confirm eventora_dev
    ```
 
-5. **Run the app**
+   The seed adds fictional venues, slots, events, one artist and one attendee. Their password is your own `SEED_DEMO_PASSWORD`.
+
+5. **Create an administrator** (optional). The password is typed at a hidden prompt.
+
+   ```bash
+   npm run admin:create
+   ```
+
+6. **Run the app**
 
    ```bash
    npm run dev
    ```
 
-   - Backend: [http://localhost:3001](http://localhost:3001)  
-   - Frontend: [http://localhost:5173](http://localhost:5173)
+   Open <http://localhost:5173>. The API listens on <http://localhost:3001>.
 
-   Open the frontend URL in your browser.
+## Accounts
 
-## Scripts (from repo root)
+No account or password is built into this repository.
 
-| Command            | Description                          |
-|--------------------|--------------------------------------|
-| `npm run dev`      | Start backend + frontend together    |
-| `npm run dev:backend`  | Start backend only (port 3001)  |
-| `npm run dev:frontend` | Start frontend only (port 5173) |
-| `npm run build`    | Build backend and frontend           |
-| `npm run db:push`  | Apply Prisma schema to DB            |
-| `npm run db:seed`  | Seed admin, artist, user, slots, locations |
-| `npm run db:studio`   | Open Prisma Studio (DB GUI)             |
+- **Artists and attendees** register in the app. Registration never accepts the administrator role.
+- **The first administrator** is created only by `admin:create`, run by someone with shell access. It refuses to run
+  if any administrator already exists, and there is no override. See [administrator recovery](DEPLOYMENT.md#administrator-recovery).
+- **Demo accounts** exist only in `eventora_dev`, if you run the seed.
 
-From `backend/`: `npm run clear-auth` clears pending registrations, verification codes, and password-reset requests (does not delete users). Use Prisma Studio or SQL to remove test users.
+## Commands
 
-## Seed Accounts
+Run these from the repository root.
 
-After running `npm run db:seed`:
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start the backend and frontend |
+| `npm run build` | Build both for production |
+| `npm run typecheck` | Type-check the backend and its tests |
+| `npm test` | Unit tests; no database needed |
+| `npm run test:integration` | All database tests; needs an isolated test database |
+| `npm run test:concurrency` | Only the booking concurrency tests |
+| `npm run db:provision:dev` | Create `eventora_dev` and the database roles |
+| `npm run db:migrate` | Apply migrations and set the application role's access |
+| `npm run db:seed -- --confirm eventora_dev` | Add demo data; needs `NODE_ENV=development` set |
+| `npm run admin:create` | Create the first administrator |
+| `npm run db:studio` | Open Prisma Studio with the application role |
 
-| Role   | Email                 | Password    |
-|--------|------------------------|------------|
-| Artist | artist@ticketbook.com  | password123 |
-| User   | user@ticketbook.com    | password123 |
+The frontend build needs `VITE_API_URL`; see `frontend/.env.example`.
 
-The seed also creates time slots (Slot A, Slot B) and locations (London Stadium, Cardiff Stadium). **Only User and Artist can be chosen when registering;** the single admin is created via seed.
+## Configuration
 
-## Environment
+All backend settings are validated at startup by `backend/src/config`. Invalid settings stop the process with a message
+that names each variable but never shows its value.
 
-Backend reads `backend/.env` locally. Copy from `backend/.env.example`. For production deployment (Render + Vercel + Supabase), see `DEPLOYMENT.md`. Main variables:
+| Variable | Required | Default |
+|---|---|---|
+| `NODE_ENV` | no: `development`, `test` or `production` | `development` |
+| `DATABASE_URL` | yes, using `eventora_app` | |
+| `MIGRATION_DATABASE_URL` | for `db:migrate` only, using `eventora_migrator` | |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | yes: different, random, at least 32 bytes | |
+| `FRONTEND_URL` | in production: exact `https` origin | `http://localhost:5173` |
+| `PORT` | no | `3001` |
+| `ACCESS_TOKEN_EXPIRES_IN` | no: `1m` to `24h` | `15m` |
+| `REFRESH_TOKEN_EXPIRES_IN` | no: `1h` to `90d`, longer than the access token | `7d` |
+| `RESERVATION_EXPIRY_MINUTES` | no: `1` to `1440` | `10` |
+| `SEED_DEMO_PASSWORD` | for `db:seed` only | |
 
-- `DATABASE_URL` – PostgreSQL connection string (Supabase should include `?sslmode=require`)
-- `DIRECT_URL` – Optional direct DB connection string for migrations (recommended with Supabase pooler)
-- `JWT_ACCESS_SECRET` – Access token signing secret
-- `JWT_REFRESH_SECRET` – Refresh token hashing/validation secret
-- `ACCESS_TOKEN_EXPIRES_IN` – Access token lifetime (default `15m`)
-- `REFRESH_TOKEN_EXPIRES_IN` – Refresh token lifetime (default `7d`)
-- `PORT` – Backend port (default `3001`)
-- `RESERVATION_EXPIRY_MINUTES` – Reservation hold time (default `10`)
-- Uploads are stored under `backend/uploads/` and served at `/api/uploads/` by default (may be ephemeral in production hosts).
+Only development reads `backend/.env`. Production takes its settings from the process environment, and tests generate
+their own secrets. The older names `JWT_SECRET`, `ACCESS_TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` no longer work.
+Startup can reject short or placeholder secrets, but length does not prove randomness, so always generate them.
 
-### OTP (no email delivery)
+## Database
 
-This app uses a **UI-based OTP** flow for verification in local development/demo mode (no SMTP/email required). After signup, the API returns an `otpPreview` which the frontend displays; you enter it to complete verification.
+The schema changes only through the migrations in `backend/prisma/migrations`. Do not use `prisma db push`: it skips the
+CHECK constraints and the partial unique index that protect bookings, because Prisma's schema language cannot express them.
 
-## API Overview
+- `eventora_migrator` owns the schema and is used only by `db:migrate`.
+- `eventora_app` runs the application. It can read and write data but cannot change the schema, and the audit log is append-only for it.
 
-- **Auth**: `POST /api/auth/register`, `POST /api/auth/verify-email`, `POST /api/auth/resend-verification-code`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`
-- **Public**: `GET /api/locations`, `GET /api/time-slots`, `GET /api/events` (optional `?fromDate=`, `?status=`), `GET /api/events/:id`
-- **Artist**: `POST /api/events`, `GET /api/events/my/requests`
-- **User**: `POST /api/reservations`, `GET /api/reservations/my`, `POST /api/tickets/send-verification-code/:id`, `POST /api/tickets/purchase/:id`, `GET /api/tickets/my`
-- **Comments**: `GET /api/events/:id/comments`, `POST /api/events/:id/comments`, `DELETE /api/events/:id/comments/:commentId`
-- **Admin**: `GET/POST/PATCH/DELETE /api/locations`, `GET/POST/PATCH/DELETE /api/time-slots`, `GET /api/admin/events`, `POST /api/admin/events/:id/cancel`, `PATCH /api/admin/events/:id/capacity`, `GET /api/admin/reservations`, `GET /api/admin/purchases`, `POST /api/admin/tickets/:id/refund`, `GET /api/admin/audit`, `PATCH /api/admin/users/:id/deactivate`, `GET /api/users`
+To change the schema, edit `schema.prisma` and generate SQL with `npx prisma migrate diff`, or write it by hand. Review it,
+save it in a new migration folder, and list any new table in `backend/src/db/runtimeRole.ts`. Never edit an applied migration.
+Generated SQL currently also proposes dropping three unused legacy tables and the old `VerificationCode.code` column.
+Leave that out: their removal is planned with the email verification work.
 
-## Business Rules (summary)
+## Tests
 
-- Max 2 tickets per user per event. Reservations expire after 10 minutes.
-- Event capacity is fixed at creation (≤ location max); admin can override.
-- Registration is two-step: submit email/name/password → receive 6-digit code by email → enter code to create account. Login only for verified users. Verified users can confirm purchase without a code for later reservations.
-- Session lasts 20 minutes by default (configurable via `JWT_EXPIRES_IN`); after that the user must log in again.
-- Forgot password: user enters email → receives 6-digit code → enters code and new password → password is updated; then they log in with the new password.
-- Comments: users can reply to others’ comments but not to their own.
-- Admin cancel: the event is deleted from the database (reservations and tickets for it are removed), so the slot is free for a new event.
+Integration tests run only against a database that is named `eventora_test_*` and carries a specific comment. The runner
+refuses anything else before connecting. Create one as a PostgreSQL superuser; the tests create a temporary role to check permissions.
 
-## Load testing (k6 + Grafana)
+```bash
+createdb eventora_test_local
+psql -d postgres -c "COMMENT ON DATABASE eventora_test_local IS 'eventora isolated integration tests'"
+TEST_DATABASE_URL=postgresql://YOUR_SUPERUSER@localhost:5432/eventora_test_local npm run test:integration
+```
 
-Concurrent load tests use [k6](https://k6.io/) with optional metrics in Grafana. See **[k6/README.md](k6/README.md)** for:
+Use a fresh database if a run is interrupted. Load tests are described in [k6/README.md](k6/README.md).
 
-- Installing k6 and running `smoke.js` / `load.js`
-- Sending results to Grafana (Grafana Cloud k6 or self-hosted InfluxDB + Grafana)
-- Tuning VUs, duration, and thresholds
+## API overview
 
-## Deployment checklist (before first deploy)
+All paths start with `/api`.
 
-- Run `npm run db:push` (and `npm run db:seed` if needed) so the database has all tables, including `PendingRegistration` and `PendingPasswordReset`.
-- Set `backend/.env` locally with `DATABASE_URL` and auth secrets (see `backend/.env.example`).
-- For production deployment (Render + Vercel + Supabase), see `DEPLOYMENT.md`.
+- **Auth:** `POST /auth/register`, `/auth/verify-otp`, `/auth/login`, `/auth/refresh`, `/auth/logout`; `GET /auth/me`
+- **Public:** `GET /locations`, `/time-slots`, `/events`, `/events/:id`, `/events/:id/comments`, `/health`
+- **Artist:** `POST /events`, `GET /events/my/requests`
+- **Verified users:** `POST /reservations`, `GET /reservations/my`, `/reservations/:id`; `POST /tickets/purchase/:reservationId`, `GET /tickets/my`
+- **Signed-in users:** `POST /events/:id/comments`, `DELETE /events/:id/comments/:commentId`
+- **Administrator:** create, update and deactivate `/locations` and `/time-slots`; `GET /admin/events`, `/admin/reservations`, `/admin/purchases`, `/admin/audit`, `/users`; `POST /admin/events/:id/cancel`, `/admin/tickets/:id/refund`; `PATCH /admin/events/:id/capacity`, `/admin/users/:id/deactivate`
 
-## Pushing to GitHub
+## Business rules
 
-The repo is set up to be safe to push: `.gitignore` excludes secrets, env files with credentials, build output, and IDE/OS cruft. Only template env files (e.g. `backend/.env.example`, `frontend/.env.example`) are committed.
+- Each attendee can hold at most two tickets per event and one active reservation per event.
+- Unpaid reservations expire after 10 minutes and release their tickets.
+- An event's capacity cannot exceed its venue's when created; an administrator can change it later.
+- A venue can host one event per date and time slot.
+- Cancelling an event deletes it with its reservations and tickets, which frees the slot.
+- People can reply to other people's comments, but not to their own.
 
-1. **Before first push**  
-   Ensure `backend/.env` is **not** staged (it contains secrets). Run `git status` and confirm it does not appear.
-
-2. **Initialize and push** (if the repo is not yet on GitHub):
-   ```bash
-   git init
-   git add .
-   git status   # confirm backend/.env does not appear
-   git commit -m "Initial commit: Ticket Book app"
-   git branch -M main
-   git remote add origin https://github.com/YOUR_USERNAME/Ticket_Book.git
-   git push -u origin main
-   ```
-   Replace `YOUR_USERNAME` with your GitHub username or use your org/repo URL.
-
-3. **After someone clones**  
-   They run `cp backend/.env.example backend/.env`, set `DATABASE_URL` and `JWT_SECRET`, then `npm run db:push` and `npm run db:seed`.
-
+There is no password reset yet.

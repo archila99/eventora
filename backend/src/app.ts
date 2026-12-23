@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import path from "path";
 import cookieParser from "cookie-parser";
 import cors from "cors";
+import { config } from "./config/env.js";
 import { apiRouter } from "./routes/api.js";
 import { BookingError, databaseBusy } from "./lib/bookingTransaction.js";
 
@@ -14,23 +15,17 @@ type CreateAppOptions = {
 export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   const app = express();
 
-  // Root health check (Render / probes) — no CORS required
+  // Root health check for probes — no CORS required
   app.get("/health", (_req, res) => {
     res.status(200).json({ ok: true });
   });
 
-  const isProd = process.env.NODE_ENV === "production";
-  const frontendUrl = (process.env.FRONTEND_URL || "").trim();
-  if (isProd && !frontendUrl) {
-    throw new Error("FRONTEND_URL must be set in production for CORS + cookie auth to work.");
-  }
   app.use(
     cors({
       origin: (origin, cb) => {
         // Allow non-browser requests (no Origin) like curl, server-to-server, health checks.
         if (!origin) return cb(null, true);
-        const allowed = frontendUrl || "http://localhost:5173";
-        if (origin === allowed) return cb(null, true);
+        if (origin === config.frontendOrigin) return cb(null, true);
         return cb(new Error(`CORS blocked origin: ${origin}`));
       },
       credentials: true,

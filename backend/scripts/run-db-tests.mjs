@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
@@ -32,10 +33,19 @@ try {
   }
   console.log(`Verified isolated database: ${database}`);
 } finally { await db.$disconnect(); }
-const env = { ...process.env, DATABASE_URL: raw, EVENTORA_TEST_DATABASE_VERIFIED: database, NODE_ENV: 'test' };
+// Application settings are set here explicitly so none can leak in from the caller's shell.
+// Fresh secrets per run: tests never share signing keys with development or production.
+const env = { ...process.env, DATABASE_URL: raw, EVENTORA_TEST_DATABASE_VERIFIED: database, NODE_ENV: 'test',
+  JWT_ACCESS_SECRET: randomBytes(48).toString('hex'), JWT_REFRESH_SECRET: randomBytes(48).toString('hex') };
+for (const name of ['PORT', 'FRONTEND_URL', 'ACCESS_TOKEN_EXPIRES_IN', 'REFRESH_TOKEN_EXPIRES_IN', 'RESERVATION_EXPIRY_MINUTES',
+  'MIGRATION_DATABASE_URL', 'ACCESS_TOKEN_SECRET', 'REFRESH_TOKEN_SECRET', 'JWT_SECRET']) delete env[name];
 function run(args) {
   const result = spawnSync(process.execPath, args, { env, stdio: 'inherit', timeout: 120000 });
   if (result.status !== 0) process.exit(result.status || 1);
 }
 run(['node_modules/prisma/build/index.js', 'migrate', 'deploy']);
-run(['--import', 'tsx', '--test', '--test-concurrency=1', 'tests/concurrency.test.ts']);
+// Optional suite names narrow the run, e.g. `run-db-tests.mjs concurrency`.
+const suites = { concurrency: 'tests/concurrency.test.ts', admin: 'tests/admin.test.ts', database: 'tests/database.test.ts', auth: 'tests/auth.test.ts' };
+const selected = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(suites);
+if (selected.some(name => !suites[name])) throw new Error(`Unknown suite. Choose from: ${Object.keys(suites).join(', ')}.`);
+run(['--import', 'tsx', '--test', '--test-concurrency=1', ...selected.map(name => suites[name])]);

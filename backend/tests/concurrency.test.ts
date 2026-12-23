@@ -1,6 +1,5 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '../src/lib/prisma.js';
@@ -20,7 +19,6 @@ prisma.$use((params, next) => hook ? hook(params, next) : next(params));
 
 before(async () => {
   await verifyDatabase();
-  process.env.JWT_ACCESS_SECRET = randomUUID();
   server = createApp({ uploadsDir: '/private/tmp/eventora-test-no-uploads' }).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   const address = server.address();

@@ -10,18 +10,59 @@ docs/
 # Build output
 dist/
 build/
+*.tsbuildinfo
 
 # Environment – never commit (DB URL, JWT secrets, SMTP, etc.)
 .env
 .env.local
 .env.*.local
+.env.*
+*.env
+.envrc
+# Only templates named exactly .env.example are trackable; never put real values in them
 !.env.example
 backend/.env
+
+# Keys, certificates and local credentials
+*.pem
+*.key
+*.p12
+*.pfx
+.pgpass
+# May hold registry tokens; un-ignore deliberately if a token-free one is ever needed
+.npmrc
+/secrets/
+service-account*.json
+.claude/settings.local.json
 
 # Database (project uses PostgreSQL; ignore SQLite leftovers)
 *.db
 *.db-journal
 backend/prisma/*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+/pgdata/
+/postgres-data/
+
+# Database backups and dumps (by name, so ordinary .sql source stays trackable)
+/backups/
+/backend/backups/
+*.dump
+*.dump.gz
+*.pgdump
+*.sql.gz
+*.bak
+*.backup
+backup*.sql
+*[-_.]backup.sql
+dump*.sql
+*[-_.]dump.sql
+# Prisma migrations must always be trackable
+!backend/prisma/migrations/**/*.sql
 
 # Backend
 backend/node_modules/
@@ -34,6 +75,9 @@ frontend/dist/
 
 # Logs and cache
 *.log
+*.log.*
+/logs/
+/backend/logs/
 npm-debug.log*
 .cache
 .vite

@@ -1,6 +1,6 @@
-# Load testing Ticket Book with k6 and Grafana
+# Load testing Eventora with k6 and Grafana
 
-This folder contains [k6](https://k6.io/) scripts to run **concurrent load tests** against the Ticket Book API. You can view results in the terminal, export to JSON/CSV, or send metrics to **Grafana** (Grafana Cloud k6 or self-hosted InfluxDB + Grafana).
+This folder contains [k6](https://k6.io/) scripts to run **concurrent load tests** against the Eventora API. You can view results in the terminal, export to JSON/CSV, or send metrics to **Grafana** (Grafana Cloud k6 or self-hosted InfluxDB + Grafana).
 
 ## Prerequisites
 
@@ -9,7 +9,7 @@ This folder contains [k6](https://k6.io/) scripts to run **concurrent load tests
   - Windows: `choco install k6` or download from k6.io
   - Linux: see [official install guide](https://grafana.com/docs/k6/latest/set-up/install-k6/)
 - **Backend running** (e.g. `npm run dev:backend` from repo root so API is at `http://localhost:3001`)
-- **Database seeded** so you have at least one user (e.g. `user@ticketbook.com` / `password123`) and some events
+- **A throwaway user account** in a local development database, plus some events. No credentials are built in. `load.js` logs in repeatedly and so writes session rows: never point it at production.
 
 ## Quick start (terminal only)
 
@@ -25,16 +25,17 @@ This folder contains [k6](https://k6.io/) scripts to run **concurrent load tests
 
 3. Run a load test with more concurrency (20 VUs for 30 seconds):
    ```bash
-   k6 run -e BASE_URL=http://localhost:3001 k6/load.js
+   k6 run --include-system-env-vars -e BASE_URL=http://localhost:3001 k6/load.js
    ```
+   Set `LOGIN_EMAIL` and `LOGIN_PASSWORD` first, as shown in [Environment variables](#environment-variables).
 
-`BASE_URL` must point to your API (default in scripts: `http://localhost:3001`). Change it if your backend runs elsewhere (e.g. `http://127.0.0.1:3001` or a staging URL).
+`BASE_URL` must point to your API (default in scripts: `http://localhost:3001`). Change it if your backend runs elsewhere (e.g. `http://127.0.0.1:3001`).
 
 ## Scripts overview
 
 | Script       | Purpose |
 |-------------|--------|
-| `smoke.js`  | Light check: health, public events/locations, optional login. Good for “is the API up?”. |
+| `smoke.js`  | Light check: health, public events and locations. No login. Good for “is the API up?”. |
 | `load.js`   | Concurrent load: health, list events, login as USER, list events again, get event by id, list “my reservations”. Simulates multiple users. |
 
 You can add more scenarios (e.g. create reservation, purchase) by copying `load.js` and extending it. Keep in mind: creating reservations consumes capacity and may conflict with other VUs.
@@ -48,10 +49,10 @@ Examples:
 
 ```bash
 # 5 VUs for 30 seconds
-k6 run --vus 5 --duration 30s -e BASE_URL=http://localhost:3001 k6/load.js
+k6 run --include-system-env-vars --vus 5 --duration 30s -e BASE_URL=http://localhost:3001 k6/load.js
 
 # Ramp up: 0 → 10 VUs over 1m, hold 10 VUs for 2m, ramp down over 30s
-k6 run --stage 1m:0,2m:10,30s:0 -e BASE_URL=http://localhost:3001 k6/load.js
+k6 run --include-system-env-vars --stage 1m:0,2m:10,30s:0 -e BASE_URL=http://localhost:3001 k6/load.js
 ```
 
 Scripts use `__ENV.BASE_URL` so you can override with `-e BASE_URL=...`.
@@ -65,7 +66,7 @@ You have two main options.
 1. Sign up at [Grafana Cloud](https://grafana.com/products/cloud/) and get a **k6 Cloud** or **Grafana Cloud k6** token (see [Grafana Cloud k6 docs](https://grafana.com/docs/grafana-cloud/k6/get-started/)).
 2. Run k6 and push results to the cloud:
    ```bash
-   k6 run --out cloud -e BASE_URL=http://localhost:3001 k6/load.js
+   k6 run --include-system-env-vars --out cloud -e BASE_URL=http://localhost:3001 k6/load.js
    ```
    When prompted, log in or use `K6_CLOUD_TOKEN` env var.
 3. Open the link k6 prints (e.g. app.k6.io or Grafana Cloud) to see results and graphs.
@@ -81,7 +82,7 @@ You have two main options.
 
 2. Run k6 and send metrics to InfluxDB:
    ```bash
-   k6 run --out influxdb=http://localhost:8086/ticketbook -e BASE_URL=http://localhost:3001 k6/load.js
+   k6 run --include-system-env-vars --out influxdb=http://localhost:8086/ticketbook -e BASE_URL=http://localhost:3001 k6/load.js
    ```
    (InfluxDB v2 often needs: `--out "influxdb=http://localhost:8086?org=YOUR_ORG&token=YOUR_TOKEN"` — see [k6 InfluxDB output](https://grafana.com/docs/k6/latest/results-output/real-time/influxdb-1.x/).)
 
@@ -94,13 +95,14 @@ For InfluxDB v1.x output, see [k6 docs](https://grafana.com/docs/k6/latest/resul
 | Variable   | Used in scripts | Description |
 |------------|------------------|-------------|
 | `BASE_URL` | All              | API base URL (default `http://localhost:3001`). |
-| `LOGIN_EMAIL` | `load.js`     | User email for auth (default seed user). |
-| `LOGIN_PASSWORD` | `load.js`  | User password (default seed password). |
+| `LOGIN_EMAIL` | `load.js`     | **Required.** Email of the throwaway account. |
+| `LOGIN_PASSWORD` | `load.js`  | **Required.** Its password. |
 
-Example with custom user:
+Example (the password is read without being shown or saved in shell history):
 
 ```bash
-k6 run -e BASE_URL=http://localhost:3001 -e LOGIN_EMAIL=user@ticketbook.com -e LOGIN_PASSWORD=password123 k6/load.js
+read -r LOGIN_EMAIL && read -rs LOGIN_PASSWORD && export LOGIN_EMAIL LOGIN_PASSWORD
+k6 run --include-system-env-vars -e BASE_URL=http://localhost:3001 k6/load.js
 ```
 
 ## What to look for in results
@@ -114,6 +116,6 @@ Use Grafana (or k6 Cloud) to graph these over time when you run longer or staged
 
 ## Tips
 
-- Run the backend and DB locally (or against a dedicated staging env). Avoid load testing production without limits.
+- Run the backend and DB locally. Never run load tests against production.
 - Start with low VUs (e.g. 5–10) and short duration, then increase.
 - If you add scripts that create reservations or tickets, use unique test data (e.g. dedicated events or cleanup) to avoid conflicts between VUs.
