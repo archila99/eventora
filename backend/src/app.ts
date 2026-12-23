@@ -15,7 +15,7 @@ type CreateAppOptions = {
 export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   const app = express();
 
-  // Root health check (Render / probes) — no CORS required
+  // Root health check for probes — no CORS required
   app.get("/health", (_req, res) => {
     res.status(200).json({ ok: true });
   });

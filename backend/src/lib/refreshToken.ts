@@ -25,7 +25,7 @@ export function refreshCookieOptions(): {
   const isProd = config.isProduction;
   return {
     httpOnly: true,
-    // Cross-site cookie (Vercel ↔ Render) requires SameSite=None + Secure.
+    // SameSite=None allows a frontend on another site, and browsers then require Secure.
     secure: isProd,
     sameSite: isProd ? "none" : "lax",
     path: REFRESH_COOKIE_PATH,
