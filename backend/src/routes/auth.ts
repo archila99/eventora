@@ -5,6 +5,7 @@ import { z } from "zod";
 import { config } from "../config/env.js";
 import { prisma } from "../lib/prisma.js";
 import { authMiddleware, type AuthPayload } from "../middleware/auth.js";
+import { emailAddress } from "../lib/emailAddress.js";
 import { signAccessToken } from "../lib/accessToken.js";
 import { startSignupSession, verifySignupSession } from "../services/authService.js";
 import {
@@ -26,7 +27,7 @@ async function issueRefreshSession(res: express.Response, userId: string) {
 }
 
 const registerSchema = z.object({
-  email: z.string().email().transform((s) => s.trim().toLowerCase()),
+  email: emailAddress,
   password: z.string().min(6),
   name: z.string().min(1),
   role: z.enum(["USER", "ARTIST"]),
@@ -41,7 +42,7 @@ const otpVerifySchema = z.object({
 });
 
 const loginSchema = z.object({
-  email: z.string().email().transform((s) => s.trim().toLowerCase()),
+  email: emailAddress,
   password: z.string(),
 });
 

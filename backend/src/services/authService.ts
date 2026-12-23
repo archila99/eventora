@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { hashPassword } from "../lib/password.js";
 import { prisma } from "../lib/prisma.js";
 import { generateOtp6, hashOtp, otpExpiresAt, verifyOtpHash } from "./otpService.js";
 import { createVerifiedUser } from "./userService.js";
@@ -8,7 +8,7 @@ export async function startSignupSession(args: { email: string; password: string
   if (existingUser) return { ok: false as const, reason: "EMAIL_TAKEN" as const };
 
   const otp = generateOtp6();
-  const [passwordHash, otpHash] = await Promise.all([bcrypt.hash(args.password, 10), hashOtp(otp)]);
+  const [passwordHash, otpHash] = await Promise.all([hashPassword(args.password), hashOtp(otp)]);
   const expiresAt = otpExpiresAt();
 
   // One session per email at a time. Overwrite if it exists and is not used.

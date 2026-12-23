@@ -44,4 +44,8 @@ function run(args) {
   if (result.status !== 0) process.exit(result.status || 1);
 }
 run(['node_modules/prisma/build/index.js', 'migrate', 'deploy']);
-run(['--import', 'tsx', '--test', '--test-concurrency=1', 'tests/concurrency.test.ts']);
+// Optional suite names narrow the run, e.g. `run-db-tests.mjs concurrency`.
+const suites = { concurrency: 'tests/concurrency.test.ts', admin: 'tests/admin.test.ts' };
+const selected = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(suites);
+if (selected.some(name => !suites[name])) throw new Error(`Unknown suite. Choose from: ${Object.keys(suites).join(', ')}.`);
+run(['--import', 'tsx', '--test', '--test-concurrency=1', ...selected.map(name => suites[name])]);

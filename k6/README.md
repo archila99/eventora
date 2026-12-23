@@ -9,7 +9,7 @@ This folder contains [k6](https://k6.io/) scripts to run **concurrent load tests
   - Windows: `choco install k6` or download from k6.io
   - Linux: see [official install guide](https://grafana.com/docs/k6/latest/set-up/install-k6/)
 - **Backend running** (e.g. `npm run dev:backend` from repo root so API is at `http://localhost:3001`)
-- **Database seeded** so you have at least one user (e.g. `user@ticketbook.com` / `password123`) and some events
+- **A throwaway user account** in a local development database, plus some events. No credentials are built in. `load.js` logs in repeatedly and so writes session rows: never point it at production.
 
 ## Quick start (terminal only)
 
@@ -94,13 +94,14 @@ For InfluxDB v1.x output, see [k6 docs](https://grafana.com/docs/k6/latest/resul
 | Variable   | Used in scripts | Description |
 |------------|------------------|-------------|
 | `BASE_URL` | All              | API base URL (default `http://localhost:3001`). |
-| `LOGIN_EMAIL` | `load.js`     | User email for auth (default seed user). |
-| `LOGIN_PASSWORD` | `load.js`  | User password (default seed password). |
+| `LOGIN_EMAIL` | `load.js`     | **Required.** Email of the throwaway account. |
+| `LOGIN_PASSWORD` | `load.js`  | **Required.** Its password. |
 
-Example with custom user:
+Example (the password is read without being shown or saved in shell history):
 
 ```bash
-k6 run -e BASE_URL=http://localhost:3001 -e LOGIN_EMAIL=user@ticketbook.com -e LOGIN_PASSWORD=password123 k6/load.js
+read -r LOGIN_EMAIL && read -rs LOGIN_PASSWORD && export LOGIN_EMAIL LOGIN_PASSWORD
+k6 run --include-system-env-vars -e BASE_URL=http://localhost:3001 k6/load.js
 ```
 
 ## What to look for in results

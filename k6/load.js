@@ -1,13 +1,16 @@
 // Concurrent load test: health, public endpoints, login, events, my reservations.
-// Usage: k6 run -e BASE_URL=http://localhost:3001 k6/load.js
-// Optional: -e LOGIN_EMAIL=user@ticketbook.com -e LOGIN_PASSWORD=password123
+// Usage: k6 run --include-system-env-vars -e BASE_URL=http://localhost:3001 k6/load.js
+// Required: LOGIN_EMAIL and LOGIN_PASSWORD, for a throwaway account in a local test database.
+// Export them in the shell; -e on the command line would leave the password in shell history.
 
 import http from "k6/http";
 import { check, sleep } from "k6";
 
 const BASE_URL = __ENV.BASE_URL || "http://localhost:3001";
-const LOGIN_EMAIL = __ENV.LOGIN_EMAIL || "user@ticketbook.com";
-const LOGIN_PASSWORD = __ENV.LOGIN_PASSWORD || "password123";
+const { LOGIN_EMAIL, LOGIN_PASSWORD } = __ENV;
+if (!LOGIN_EMAIL || !LOGIN_PASSWORD) {
+  throw new Error("Set LOGIN_EMAIL and LOGIN_PASSWORD to a throwaway test account.");
+}
 
 export const options = {
   scenarios: {

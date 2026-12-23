@@ -80,16 +80,13 @@ A full-stack ticket reservation and purchase system with roles (Admin, Artist, U
 
 From `backend/`: `npm run clear-auth` clears pending registrations, verification codes, and password-reset requests (does not delete users). Use Prisma Studio or SQL to remove test users.
 
-## Seed Accounts
+## Accounts
 
-After running `npm run db:seed`:
+No account or password is built into this repository.
 
-| Role   | Email                 | Password    |
-|--------|------------------------|------------|
-| Artist | artist@ticketbook.com  | password123 |
-| User   | user@ticketbook.com    | password123 |
-
-The seed also creates time slots (Slot A, Slot B) and locations (London Stadium, Cardiff Stadium). **Only User and Artist can be chosen when registering;** the single admin is created via seed.
+- **Users and artists** register in the app. Registration never accepts the admin role.
+- **The first administrator** is created by an operator with `npm run admin:create`, which prompts for the password without showing it.
+- **Demo data** for local development comes from the guarded development seed.
 
 ## Environment
 
