@@ -1,18 +1,11 @@
-import jwt, { type SignOptions } from "jsonwebtoken";
+import jwt from "jsonwebtoken";
+import { config } from "../config/env.js";
 
 export function getAccessTokenSecret(): string {
-  return (
-    process.env.JWT_ACCESS_SECRET ||
-    process.env.ACCESS_TOKEN_SECRET ||
-    process.env.JWT_SECRET ||
-    "secret"
-  );
-}
-
-export function getAccessTokenExpiresIn(): SignOptions["expiresIn"] {
-  return (process.env.ACCESS_TOKEN_EXPIRES_IN || "15m") as SignOptions["expiresIn"];
+  return config.accessTokenSecret;
 }
 
 export function signAccessToken(payload: { userId: string; email: string; role: string }): string {
-  return jwt.sign(payload, getAccessTokenSecret(), { expiresIn: getAccessTokenExpiresIn() });
+  // A number means seconds to jsonwebtoken.
+  return jwt.sign(payload, getAccessTokenSecret(), { expiresIn: config.accessTokenTtlMs / 1000 });
 }
