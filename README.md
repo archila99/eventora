@@ -103,7 +103,8 @@ Run these from the repository root.
 | `npm run db:migrate` | Apply migrations and set the application role's access |
 | `npm run db:seed -- --confirm eventora_dev` | Add demo data; needs `NODE_ENV=development` set |
 | `npm run admin:create` | Create the first administrator |
-| `npm run db:studio` | Open Prisma Studio with the application role |
+| `npm run db:inspect:setup` | Create or refresh the read-only inspection role in `eventora_dev` |
+| `npm run db:studio` | Browse `eventora_dev` read-only at <http://localhost:5556> |
 
 The frontend build needs `VITE_API_URL`; see `frontend/.env.example`.
 
@@ -117,6 +118,7 @@ that names each variable but never shows its value.
 | `NODE_ENV` | no: `development`, `test` or `production` | `development` |
 | `DATABASE_URL` | yes, using `eventora_app` | |
 | `MIGRATION_DATABASE_URL` | for `db:migrate` only, using `eventora_migrator` | |
+| `INSPECTION_DATABASE_URL` | for `db:studio` only, using `eventora_inspector` | |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | yes: different, random, at least 32 bytes | |
 | `FRONTEND_URL` | in production: exact `https` origin | `http://localhost:5173` |
 | `PORT` | no | `3001` |
@@ -136,6 +138,31 @@ CHECK constraints and the partial unique index that protect bookings, because Pr
 
 - `eventora_migrator` owns the schema and is used only by `db:migrate`.
 - `eventora_app` runs the application. It can read and write data but cannot change the schema, and the audit log is append-only for it.
+
+### Looking at the data
+
+Browse the development database with a third role, `eventora_inspector`, which can only read. Set it up once, after migrating:
+
+```bash
+npm run db:inspect:setup
+```
+
+Add this line to `backend/.env` (include a password if your server requires one), then run `npm run db:studio`:
+
+```
+INSPECTION_DATABASE_URL=postgresql://eventora_inspector@localhost:5432/eventora_dev
+```
+
+Password hashes, tokens and verification codes are not visible, and any edit made in Studio is refused by PostgreSQL.
+For SQL, use `psql -d eventora_dev -U eventora_inspector`; on `"User"`, name the columns you want, because `SELECT *` includes the hidden password.
+
+Do not run `prisma studio` directly. It uses the application role, so it shows password and token hashes, can edit data, accepts
+connections from your network, and fails on `User` because the application has no access to the unused `OtpCode` table.
+
+To make a new column or table visible, add it to both `backend/db/inspection.sql` and `backend/db/inspection.prisma`, then run the setup again.
+A test keeps the two files in step.
+
+### Changing the schema
 
 To change the schema, edit `schema.prisma` and generate SQL with `npx prisma migrate diff`, or write it by hand. Review it,
 save it in a new migration folder, and list any new table in `backend/src/db/runtimeRole.ts`. Never edit an applied migration.
