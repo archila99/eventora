@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve('..');
+const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+// Includes new files that are not committed yet, so problems surface before a commit.
+const listed = git('ls-files', '--cached', '--others', '--exclude-standard', '-z');
+const files = listed.stdout.split('\0').filter(f => f && existsSync(path.join(root, f)));
+const text = (f: string) => readFileSync(path.join(root, f), 'utf8');
+const textFiles = files.filter(f => /\.(ts|tsx|js|cjs|mjs|json|md|sql|prisma|html|css|toml)$|(^|\/)(Dockerfile|\.[a-z.]+)$/.test(f) && !f.endsWith('package-lock.json'));
+
+test('no secret, database dump or build cache is trackable', () => {
+  assert.equal(listed.status, 0, listed.stderr); assert.ok(files.length > 50);
+  const forbidden = files.filter(f => (/(^|\/)\.env/.test(f) && !f.endsWith('.env.example')) || /\.(pem|key|p12|pfx|dump|bak|tsbuildinfo|sqlite3?)$|(^|\/)\.(npmrc|pgpass)$/.test(f));
+  assert.deepEqual(forbidden, []);
+});
+
+test('secret files are ignored while templates and migrations are not', () => {
+  const ignored = (f: string) => git('check-ignore', '--no-index', '-q', f).status === 0;
+  for (const f of ['.env', 'backend/.env', 'backend/.env.production', '.env.deploy', 'frontend/.env.local', 'backend/.env.backup-phase1', 'server.pem', '.npmrc', 'eventora.dump']) assert.ok(ignored(f), f);
+  for (const f of ['backend/.env.example', 'frontend/.env.example', 'backend/db/provision.sql', 'backend/prisma/migrations/20990101000000_backup/migration.sql']) assert.ok(!ignored(f), f);
+});
+
+test('tracked text contains no credentials', () => {
+  // Assembled from parts so this file does not match itself.
+  const published = ['password' + '123', 'admin@' + 'ticketbook.com', 'user@' + 'ticketbook.com'];
+  const patterns: Array<[string, RegExp]> = [
+    ['private key', new RegExp('-----BEGIN [A-Z ]*PRIVATE' + ' KEY-----')],
+    ['provider token', /\b(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk_live_[A-Za-z0-9]{16,})\b/],
+    ['assigned secret', /\b(JWT_\w*SECRET|\w+_TOKEN_SECRET|SEED_DEMO_PASSWORD)[ \t]*[=:][ \t]*["']?[A-Za-z0-9+/_-]{16,}/],
+    // A literal password in a database URL; ${...} interpolation in tests is generated at run time.
+    ['database password', /postgres(?:ql)?:\/\/[^\s:/@'"`$]+:(?!PASSWORD@)[^\s@'"`$]{6,}@/],
+  ];
+  for (const f of textFiles) {
+    const content = text(f);
+    for (const value of published) assert.ok(!content.includes(value), `${f} contains a published credential`);
+    for (const [name, pattern] of patterns) assert.ok(!pattern.test(content), `${f} appears to contain a ${name}`);
+  }
+});
+
+test('environment templates leave every secret empty', () => {
+  const lines = text('backend/.env.example').split('\n');
+  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
+});
+
+test('schema changes cannot bypass migrations and application code cannot bypass validated settings', () => {
+  for (const f of files.filter(f => f.endsWith('package.json') || f === 'Dockerfile')) assert.ok(!/db push|migrate reset|migrate dev/.test(text(f)), f);
+  const direct = files.filter(f => f.startsWith('backend/src/') && text(f).includes('process.env'));
+  // migrate.ts needs the owner URL, which the running application must never hold.
+  assert.deepEqual(direct.sort(), ['backend/src/cli/migrate.ts', 'backend/src/config/env.ts', 'backend/src/config/loadEnvFile.ts']);
+});
+
+test('no HTTP code can reach administrator provisioning', () => {
+  const importers = files.filter(f => f.startsWith('backend/src/') && /adminService|createInitialAdmin/.test(text(f)) && !f.endsWith('services/adminService.ts'));
+  assert.deepEqual(importers, ['backend/src/cli/createAdmin.ts']);
+});

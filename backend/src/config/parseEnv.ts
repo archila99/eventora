@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Pure validation of environment variables. No side effects, no process.env access.
+ * Pure validation of environment variables. No side effects; callers pass the environment in.
  * Every message below is a fixed string: configuration errors must never contain a value.
  */
 

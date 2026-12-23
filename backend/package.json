@@ -16,7 +16,7 @@
     "db:studio": "prisma studio",
     "studio": "prisma studio",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
-    "test": "node --import tsx --test tests/safety.test.ts tests/config.test.ts tests/adminInput.test.ts",
+    "test": "node --import tsx --test tests/safety.test.ts tests/config.test.ts tests/adminInput.test.ts tests/repository.test.ts",
     "test:integration": "node scripts/run-db-tests.mjs",
     "test:concurrency": "node scripts/run-db-tests.mjs concurrency"
   },
