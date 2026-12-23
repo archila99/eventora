@@ -1,0 +1,98 @@
+# Docker build context exclusions. Patterns are relative to the repository root.
+# Required inputs that must stay included: frontend/ and backend/ source, package
+# manifests and lockfiles, shared/, scripts/, backend/prisma/schema.prisma and
+# backend/prisma/migrations/, frontend/public/.
+
+# Git metadata
+.git
+.github
+**/.gitignore
+
+# Environment files (templates are not build inputs either)
+**/.env
+**/.env.*
+**/*.env
+**/.envrc
+
+# Keys, certificates and local credentials
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/.pgpass
+**/.npmrc
+**/.yarnrc.yml
+secrets
+**/service-account*.json
+
+# Dependencies (installed inside the image)
+**/node_modules
+
+# Build output and caches (generated inside the image)
+**/dist
+**/build
+**/*.tsbuildinfo
+**/.cache
+**/.vite
+**/.turbo
+
+# Local databases
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*
+pgdata
+postgres-data
+
+# Database backups and dumps
+backups
+backend/backups
+**/*.dump
+**/*.dump.gz
+**/*.pgdump
+**/*.sql.gz
+**/*.bak
+**/*.backup
+**/backup*.sql
+**/*[-_.]backup.sql
+**/dump*.sql
+**/*[-_.]dump.sql
+# Prisma migrations must always be included
+!backend/prisma/migrations/**/*.sql
+
+# Legacy uploads (the server creates this directory at startup)
+backend/uploads
+
+# Documentation
+docs
+**/*.md
+
+# Tests and load tests
+backend/tests
+backend/tsconfig.test.json
+backend/scripts/run-db-tests.mjs
+k6
+**/coverage
+**/.nyc_output
+
+# Logs
+**/*.log
+**/*.log.*
+logs
+backend/logs
+
+# Docker files, editor and OS files
+Dockerfile*
+.dockerignore
+docker-compose*.yml
+docker-compose*.yaml
+compose*.yml
+compose*.yaml
+**/.vscode
+**/.idea
+**/.cursor
+**/.claude
+**/.DS_Store
+**/Thumbs.db
