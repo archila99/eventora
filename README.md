@@ -44,7 +44,7 @@ Versions are the ones installed from the lockfiles.
 | Frontend | React 18.3, React Router 6.30, Vite 5.4, TypeScript 5.6, Tailwind CSS 3.4, Radix UI |
 | Backend | Express 4.22, TypeScript 5.9, Zod 3.25 |
 | Database | PostgreSQL, Prisma 5.22 |
-| Authentication and security | jsonwebtoken 9.0, bcryptjs 2.4, HttpOnly refresh cookies |
+| Authentication and security | Server-side sessions in HttpOnly cookies, bcryptjs 2.4 |
 | Testing | Node.js test runner, k6 for load testing |
 | Deployment | Docker and Nginx are planned, not working yet |
 
@@ -74,7 +74,7 @@ This is how the application runs today. The expiry worker is a timer inside the 
 | Limits how long it waits for locks, and retries only deadlocks and serialisation failures | [`bookingTransaction.ts`](backend/src/lib/bookingTransaction.ts) |
 | Releases expired reservations in the background, re-checking each one under lock | [`expireReservations.ts`](backend/src/jobs/expireReservations.ts) |
 | Backs up application rules with CHECK constraints and a partial unique index | [`booking_integrity`](backend/prisma/migrations/20261115120000_booking_integrity/migration.sql) |
-| Replaces each refresh token when it is used, and stores only its hash | [`routes/auth.ts`](backend/src/routes/auth.ts), [`refreshToken.ts`](backend/src/lib/refreshToken.ts) |
+| Checks the session, role and account status on every protected request, so access ends immediately | [`sessionService.ts`](backend/src/services/sessionService.ts), [`auth.ts`](backend/src/middleware/auth.ts) |
 | Refuses to start with missing, weak or unsafe settings | [`parseEnv.ts`](backend/src/config/parseEnv.ts) |
 | Creates the first administrator only from a terminal, never through the API | [`createAdmin.ts`](backend/src/cli/createAdmin.ts) |
 | Runs as a database role that cannot change the schema or rewrite the audit log | [`runtimeRole.ts`](backend/src/db/runtimeRole.ts) |
@@ -113,8 +113,7 @@ You need Git, Node.js 20 or later, npm, and a running PostgreSQL server with its
    chmod 600 backend/.env
    ```
 
-   In `backend/.env`, set both JWT secrets to different values from `openssl rand -hex 48`, and set the database URLs. For a
-   local server without passwords:
+   In `backend/.env`, set the database URLs. For a local server without passwords:
 
    ```
    DATABASE_URL=postgresql://eventora_app@localhost:5432/eventora_dev
@@ -164,12 +163,8 @@ test runner creates its own. The server stops at startup if a setting it uses is
 |---|---|---|---|
 | `NODE_ENV` | `development`, `test` or `production` | Set explicitly in production | `development` |
 | `DATABASE_URL` | Application connection, as `eventora_app` | Yes | |
-| `JWT_ACCESS_SECRET` | Signs access tokens | Yes | |
-| `JWT_REFRESH_SECRET` | Hashes refresh tokens | Yes | |
 | `FRONTEND_URL` | The one browser origin allowed to call the API | In production, as `https` | `http://localhost:5173` |
 | `PORT` | API port | No | `3001` |
-| `ACCESS_TOKEN_EXPIRES_IN` | Access token lifetime, `1m` to `24h` | No | `15m` |
-| `REFRESH_TOKEN_EXPIRES_IN` | Refresh token lifetime, `1h` to `90d` | No | `7d` |
 | `RESERVATION_EXPIRY_MINUTES` | How long tickets are held, 1 to 1440 | No | `10` |
 
 **Commands, frontend and tests**
@@ -185,8 +180,7 @@ test runner creates its own. The server stops at startup if a setting it uses is
 
 **Security notes**
 
-- The two JWT secrets must differ and be at least 32 bytes. Startup can't tell whether a long value is random, so always generate them.
-- Use different secrets in each environment, and never commit an `.env` file.
+- Use different passwords in each environment, and never commit an `.env` file.
 - Don't give `MIGRATION_DATABASE_URL` to the running application in production.
 - Everything in `VITE_API_URL` is visible to users, so never put a secret there.
 
@@ -214,7 +208,7 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 ## Testing
 
 The repository has 58 automated tests: 24 need no database, and 34 run against real PostgreSQL. They cover booking races,
-rollback, token rotation, administrator creation, constraints and role permissions.
+rollback, sessions, administrator creation, constraints and role permissions.
 
 All 58 passed on commit `0984a26` on 23 December 2026. There is no continuous integration, coverage figure or published
 performance result yet. See [Testing](docs/TESTING.md).
@@ -231,7 +225,7 @@ backend/
     config/      Settings validation
     db/          Application role permissions
     jobs/        Reservation expiry
-    lib/         Transactions, tokens, passwords, audit
+    lib/         Transactions, passwords, cookies, audit
     middleware/  Authentication and role checks
     routes/      HTTP endpoints
     services/    Business rules
@@ -256,7 +250,7 @@ plan and is not a working address. The current `Dockerfile` does not build. See 
 | Phase | Work | Status |
 |---|---|---|
 | 1 | Security foundations and verification | Completed locally; external security closure pending |
-| 2 | Genuine email verification and authentication security | Planned |
+| 2 | Genuine email verification and authentication security | In progress |
 | 3 | Authorisation and content moderation | Planned |
 | 4 | Booking and backend reliability | Planned |
 | 5 | Frontend architecture and usability | Planned |

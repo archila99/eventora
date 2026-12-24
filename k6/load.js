@@ -7,6 +7,8 @@ import http from "k6/http";
 import { check, sleep } from "k6";
 
 const BASE_URL = __ENV.BASE_URL || "http://localhost:3001";
+// Must equal the backend's FRONTEND_URL: changes from any other origin are refused.
+const ORIGIN = __ENV.ORIGIN || "http://localhost:5173";
 const { LOGIN_EMAIL, LOGIN_PASSWORD } = __ENV;
 if (!LOGIN_EMAIL || !LOGIN_PASSWORD) {
   throw new Error("Set LOGIN_EMAIL and LOGIN_PASSWORD to a throwaway test account.");
@@ -31,11 +33,9 @@ function login() {
   const res = http.post(
     `${BASE_URL}/api/auth/login`,
     JSON.stringify({ email: LOGIN_EMAIL, password: LOGIN_PASSWORD }),
-    { headers: { "Content-Type": "application/json" } }
+    { headers: { "Content-Type": "application/json", Origin: ORIGIN } }
   );
-  if (res.status !== 200) return null;
-  const body = res.json();
-  return body.token || null;
+  return res.status === 200;
 }
 
 export default function () {
@@ -49,30 +49,28 @@ export default function () {
 
   sleep(0.3);
 
-  // Auth: login
-  const token = login();
-  check(!!token, { "login ok": () => !!token });
+  // Auth: login. k6 keeps the session cookie and sends it with the requests below.
+  const signedIn = login();
+  check(signedIn, { "login ok": (ok) => ok });
 
-  if (!token) {
+  if (!signedIn) {
     sleep(1);
     return;
   }
 
-  const authHeader = { Authorization: `Bearer ${token}` };
-
   // Authenticated: list events again
-  http.get(`${BASE_URL}/api/events`, { headers: authHeader });
+  http.get(`${BASE_URL}/api/events`);
 
   // Get first event id for detail (if any)
   const events = eventsList.json() || [];
   if (events.length > 0) {
     const firstId = events[0].id;
-    const detail = http.get(`${BASE_URL}/api/events/${firstId}`, { headers: authHeader });
+    const detail = http.get(`${BASE_URL}/api/events/${firstId}`);
     check(detail, { "event detail ok": (r) => r.status === 200 });
   }
 
   // My reservations
-  const myRes = http.get(`${BASE_URL}/api/reservations/my`, { headers: authHeader });
+  const myRes = http.get(`${BASE_URL}/api/reservations/my`);
   check(myRes, { "my reservations ok": (r) => r.status === 200 && Array.isArray(r.json()) });
 
   sleep(0.5);

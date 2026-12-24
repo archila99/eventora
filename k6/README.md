@@ -27,7 +27,8 @@ read -r LOGIN_EMAIL && read -rs LOGIN_PASSWORD && export LOGIN_EMAIL LOGIN_PASSW
 k6 run --include-system-env-vars k6/load.js
 ```
 
-Both scripts use `http://localhost:3001`. To change that, add `-e BASE_URL=http://localhost:4000`.
+Both scripts use `http://localhost:3001`. To change that, add `-e BASE_URL=http://localhost:4000`. If the backend uses
+a `FRONTEND_URL` other than `http://localhost:5173`, also give `load.js` that value as `-e ORIGIN=...`.
 
 To use a different load, set it on the command line:
 

@@ -4,11 +4,10 @@ import type { Server } from 'node:http';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '../src/lib/prisma.js';
 import { createApp } from '../src/app.js';
-import { signAccessToken } from '../src/lib/accessToken.js';
 import { bookingTransaction, databaseBusy } from '../src/lib/bookingTransaction.js';
 import { createReservation, purchaseReservation, expireReservation, changeEventCapacity } from '../src/services/bookingService.js';
 import { expireReservations } from '../src/jobs/expireReservations.js';
-import { cleanup, deferred, fixture, verifyDatabase } from './helpers.js';
+import { cleanup, deferred, fixture, ORIGIN, sessionCookie, verifyDatabase } from './helpers.js';
 
 let server: Server;
 let base: string;
@@ -33,10 +32,11 @@ after(async () => {
 async function make(capacity: number, users = 2) {
   const f = await fixture(capacity, users); owned.push(f); return f;
 }
+const cookies = new Map<string, Promise<string>>();
+const cookieFor = (userId: string) => cookies.get(userId) ?? cookies.set(userId, sessionCookie(userId)).get(userId)!;
 async function request(user: { id: string; email: string; role: string }, path: string, body?: unknown, method = 'POST') {
-  const token = signAccessToken({ userId: user.id, email: user.email, role: user.role });
   const response = await fetch(base + path, {
-    method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    method, headers: { origin: ORIGIN, cookie: await cookieFor(user.id), 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15000),
   });
   return { status: response.status, body: await response.json() as Record<string, any> };
@@ -351,7 +351,7 @@ test('availability reads keep capacity and occupancy in one snapshot during writ
 
 test('API preserves authentication, role, quantity and reservation ownership checks', async () => {
   const f = await make(2);
-  assert.equal((await fetch(base + '/reservations', { method: 'POST' })).status, 401);
+  assert.equal((await fetch(base + '/reservations', { method: 'POST', headers: { origin: ORIGIN } })).status, 401);
   assert.equal((await request(f.artist, '/reservations', { eventId: f.event.id, quantity: 1 })).status, 403);
   for (const quantity of [0, 3, 1.5]) assert.equal((await reserve(f, 0, quantity)).status, 400);
   const r = await createReservation(f.event.id, f.attendees[0].id, 1);

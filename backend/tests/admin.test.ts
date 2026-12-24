@@ -8,7 +8,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../src/lib/prisma.js';
 import { createApp } from '../src/app.js';
 import { AdminProvisioningError, createInitialAdmin } from '../src/services/adminService.js';
-import { verifyDatabase } from './helpers.js';
+import { ORIGIN, verifyDatabase } from './helpers.js';
 
 const password = 'Quartz-lemur-42-violin';
 const input = (n = 0) => ({ email: `  Chief.${n}@Example.INVALID `, name: ' Chief ', password });
@@ -46,10 +46,10 @@ test('creates a normalised, verified administrator with a bcrypt hash and one au
   const logs = await prisma.auditLog.findMany({ where: { entityId: admin.id } });
   assert.deepEqual(logs.map(l => l.action), ['ADMIN_PROVISIONED']);
   assert.ok(!logs[0].details!.includes(password) && !logs[0].details!.includes(row.password));
-  const login = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: admin.email, password }) });
+  const login = await fetch(base + '/auth/login', { method: 'POST', headers: { origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: admin.email, password }) });
   assert.equal(login.status, 200);
-  const { token } = await login.json() as { token: string };
-  assert.equal((await fetch(base + '/admin/events', { headers: { Authorization: `Bearer ${token}` } })).status, 200);
+  const cookie = login.headers.getSetCookie()[0].split(';')[0];
+  assert.equal((await fetch(base + '/admin/events', { headers: { cookie } })).status, 200);
 });
 
 test('invalid emails, names and weak passwords create nothing', async () => {
@@ -94,7 +94,7 @@ test('an audit failure rolls the administrator back', async () => {
 test('public registration cannot request or smuggle the ADMIN role', async () => {
   const email = `${randomUUID()}@example.invalid`;
   for (const role of ['ADMIN', 'admin', ['ADMIN'], null, undefined]) {
-    const r = await fetch(base + '/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, name: 'x', role }) });
+    const r = await fetch(base + '/auth/register', { method: 'POST', headers: { origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, name: 'x', role }) });
     assert.equal(r.status, 400);
   }
   assert.equal(await prisma.pendingSignupSession.count({ where: { email } }), 0);

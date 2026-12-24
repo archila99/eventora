@@ -26,6 +26,7 @@ model User {
   auditLogs             AuditLog[]
   verificationCodes     VerificationCode[]
   refreshTokens         RefreshToken[]
+  sessions              Session[]
   otpCodes              OtpCode[]
 }
 
@@ -60,6 +61,21 @@ model PendingSignupSession {
   @@index([email, createdAt])
 }
 
+/// A signed-in browser. How long it lasts depends on the user's role: see sessionService.ts.
+model Session {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String   @unique
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([lastUsedAt])
+}
+
+/// Unused since Session replaced it.
 model RefreshToken {
   id        String    @id @default(cuid())
   userId    String

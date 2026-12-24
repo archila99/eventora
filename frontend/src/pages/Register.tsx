@@ -22,11 +22,7 @@ export default function Register() {
   const [verifyError, setVerifyError] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
   const navigate = useNavigate();
-  const { refresh, logout } = useAuth();
-
-  useEffect(() => {
-    logout();
-  }, [logout]);
+  const { sessionStarted } = useAuth();
 
   useEffect(() => {
     if (!pendingVerification || resendCooldown <= 0) return;
@@ -45,7 +41,6 @@ export default function Register() {
       setSignupSessionId(r.sessionId);
       localStorage.setItem("signupSessionId", r.sessionId);
       setEmail(emailNorm);
-      logout();
       setPendingVerification(true);
       setVerifyCode("");
       setResendCooldown(60);
@@ -67,10 +62,9 @@ export default function Register() {
     setVerifyError("");
     setVerifyLoading(true);
     try {
-      const { token } = await auth.verifyOtp(signupSessionId, code);
-      localStorage.setItem("token", token);
+      await auth.verifyOtp(signupSessionId, code);
       localStorage.removeItem("signupSessionId");
-      await refresh();
+      await sessionStarted();
       setPendingVerification(false);
       navigate("/dashboard");
     } catch (err: unknown) {

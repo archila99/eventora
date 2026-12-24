@@ -12,18 +12,25 @@
 
 ## Sessions
 
-| | Access token | Refresh token |
+Signing in creates a row in the `Session` table and gives the browser one cookie containing 32 random bytes. The database stores
+only a SHA-256 hash of them, and scripts in the page can't read the cookie.
+
+| | Attendees and artists | Administrators |
 |---|---|---|
-| Format | JWT containing user ID, email and role | 48 random bytes |
-| Default lifetime | 15 minutes | 7 days |
-| Kept in the browser | `localStorage` | `HttpOnly` cookie |
-| Kept in the database | No | Only as an HMAC-SHA256 hash |
+| Ends after no use for | 7 days | 1 hour |
+| Always ends after | 30 days | 12 hours |
 
-Each refresh token works once. `POST /api/auth/refresh` locks its row, revokes it and issues a replacement, so if several
-requests use the same token at once, only one succeeds. The frontend renews an expired access token automatically.
+- Every protected request loads the session and the account, so logout, role changes and deactivation apply to the next request.
+- Logging out deletes that session. Deactivating a user deletes all of theirs, together with the audit record.
+- Signing in always creates a new session and ends the one that browser had. Other browsers stay signed in.
+- Tabs share the session. Signing in or out in one tab updates the others.
+- A login locks the user row before creating its session, so it can't slip past a deactivation or password change.
 
-Logging out revokes the refresh token and removes the access token from the browser. Production cookies are also `Secure` and
-`SameSite=None`, so they need HTTPS.
+In production the cookie is named `__Host-session` and is `Secure`, `HttpOnly` and `SameSite=Lax`, so it needs HTTPS and is sent
+only to this host.
+
+**Requests from other websites.** Browsers may attach cookies to requests that other sites start. The API therefore refuses any
+change whose `Origin` header isn't exactly `FRONTEND_URL`, and any body that isn't JSON.
 
 ## Permissions
 
@@ -33,12 +40,8 @@ Logging out revokes the refresh token and removes the access token from the brow
 | `ARTIST` | Registration |
 | `ADMIN` | `npm run admin:create` only |
 
-[`auth.ts`](../backend/src/middleware/auth.ts) checks the access token and role on protected routes. Reserving also checks the
-attendee's current role, account status and verification in the database, and purchasing checks status and verification. The frontend
-hides pages by role, but only the API enforces access.
-
-**A role change or deactivation can take up to 15 minutes to reach every endpoint**, because most routes trust the role in the
-access token until it expires. A deactivated user is refused immediately when logging in, refreshing, reserving or purchasing.
+[`auth.ts`](../backend/src/middleware/auth.ts) checks the session, current role and account status on protected routes. Reserving
+also checks them inside its transaction. The frontend hides pages by role, but only the API enforces access.
 
 ## Administrators
 
@@ -53,8 +56,8 @@ If the administrator is locked out, follow [administrator recovery](../DEPLOYMEN
 
 ## Configuration checks
 
-The server refuses to start with missing, short, identical or placeholder signing secrets. Error messages name the setting but
-never show its value. Production also requires an exact HTTPS frontend address.
+The server refuses to start with missing or unsafe settings. Error messages name the setting but never show its value. Production
+also requires an exact HTTPS frontend address.
 
 ## Not implemented yet
 

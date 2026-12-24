@@ -17,46 +17,9 @@ if (import.meta.env.DEV) {
   console.info("[api] Backend base:", BASE_URL || "(Vite proxy → same-origin /api)");
 }
 
-const NO_REFRESH_PATHS = new Set([
-  "/auth/refresh",
-  "/auth/login",
-  "/auth/register",
-  "/auth/verify-otp",
-  "/auth/logout",
-]);
-
-let refreshInFlight: Promise<boolean> | null = null;
-
-function getToken(): string | null {
-  return localStorage.getItem("token");
-}
-
-/** Silent renewal via HttpOnly refresh cookie. Deduplicates concurrent refresh calls. */
-export async function refreshAccessToken(signal?: AbortSignal): Promise<boolean> {
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      try {
-        const res = await fetch(`${API}/auth/refresh`, {
-          method: "POST",
-          credentials: "include",
-          signal,
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.token) {
-          localStorage.removeItem("token");
-          return false;
-        }
-        localStorage.setItem("token", data.token);
-        return true;
-      } catch {
-        localStorage.removeItem("token");
-        return false;
-      } finally {
-        refreshInFlight = null;
-      }
-    })();
-  }
-  return refreshInFlight;
+/** Carries the status so that callers can tell "not signed in" from an outage. */
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
 }
 
 export type Role = "ADMIN" | "ARTIST" | "USER";
@@ -70,33 +33,24 @@ export interface User {
   createdAt?: string;
 }
 
-export async function api<T>(path: string, options: RequestInit = {}, isRetry = false): Promise<T> {
-  const token = getToken();
-  const headers: HeadersInit = {
-    "Content-Type": "application/json",
-    ...options.headers,
-  };
-  if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(API + path, { ...options, headers, credentials: "include" });
+export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  // The session is an HttpOnly cookie: scripts can't read it, and the browser sends it by itself.
+  const res = await fetch(API + path, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...options.headers },
+    credentials: "include",
+  });
   const data = await res.json().catch(() => ({}));
 
-  if (res.status === 401 && !NO_REFRESH_PATHS.has(path) && !isRetry) {
-    const refreshed = await refreshAccessToken(options.signal as AbortSignal | undefined);
-    if (refreshed) return api<T>(path, options, true);
-  }
-
-  if (res.status === 401) {
-    localStorage.removeItem("token");
-    window.dispatchEvent(new Event("auth-unauthorized"));
-  }
+  if (res.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event("auth-unauthorized"));
   if (res.status === 403 && data?.code === "VERIFICATION_REQUIRED") {
     window.dispatchEvent(new CustomEvent("verification-required"));
   }
   if (!res.ok) {
     const err = data.error ?? data.message ?? res.statusText;
     const message = typeof err === "string" ? err : Array.isArray(err) ? err[0] : JSON.stringify(err);
-    console.error(`API ${res.status} ${path}`, message, data);
-    throw new Error(message || "Request failed");
+    if (path !== "/auth/me") console.error(`API ${res.status} ${path}`, message, data);
+    throw new ApiError(res.status, message || "Request failed");
   }
   return data as T;
 }
@@ -113,15 +67,14 @@ export const auth = {
       body: JSON.stringify(body),
     }),
   login: (email: string, password: string) =>
-    api<{ user: User; token: string }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    api<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   me: (signal?: AbortSignal) => api<User>("/auth/me", signal ? { signal } : {}),
   verifyOtp: (sessionId: string, code: string) =>
-    api<{ success: boolean; user: User | null; token: string }>("/auth/verify-otp", {
+    api<{ success: boolean }>("/auth/verify-otp", {
       method: "POST",
       body: JSON.stringify({ sessionId, code }),
     }),
-  logout: () =>
-    fetch(`${API}/auth/logout`, { method: "POST", credentials: "include" }).catch(() => undefined),
+  logout: () => api<{ ok: boolean }>("/auth/logout", { method: "POST" }),
 };
 
 export const locations = {

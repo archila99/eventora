@@ -43,7 +43,7 @@ test('tracked text contains no credentials', () => {
 
 test('environment templates leave every secret empty', () => {
   const lines = text('backend/.env.example').split('\n');
-  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
+  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
 });
 
 test('schema changes cannot bypass migrations and application code cannot bypass validated settings', () => {

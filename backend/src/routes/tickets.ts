@@ -15,9 +15,7 @@ function generateCode(): string {
 export const ticketsRouter = Router();
 
 ticketsRouter.use(authMiddleware);
-ticketsRouter.use((req, res, next) => {
-  void requireEmailVerified(req, res, next).catch(next);
-});
+ticketsRouter.use(requireEmailVerified);
 
 ticketsRouter.get("/my", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
   const list = await prisma.ticket.findMany({

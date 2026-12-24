@@ -1,12 +1,15 @@
 # API
 
-Every path below starts with `/api`. Requests and responses use JSON. Protected endpoints expect
-`Authorization: Bearer <access token>`.
+Every path below starts with `/api`. Requests and responses use JSON. Signing in sets an `HttpOnly` session
+cookie, which protected endpoints require.
+
+Requests that change anything must also send an `Origin` header equal to `FRONTEND_URL`. Browsers do this themselves; tools such as
+curl must add it.
 
 **Access** is one of:
 
 - **Public**: no sign-in
-- **Signed in**: any valid access token
+- **Signed in**: any valid session
 - **Verified**: signed in, with a verified account
 - **Attendee**, **Artist** or **Admin**: that role only
 
@@ -17,8 +20,7 @@ Every path below starts with `/api`. Requests and responses use JSON. Protected 
 | `POST /auth/register` | Public | Start sign-up. Returns a `sessionId` and, for now, the code itself |
 | `POST /auth/verify-otp` | Public | Submit `sessionId` and `code` to create the account and sign in |
 | `POST /auth/login` | Public | Sign in |
-| `POST /auth/refresh` | Refresh cookie | Replace the refresh token and get a new access token |
-| `POST /auth/logout` | Public | Revoke the refresh token, if one is sent |
+| `POST /auth/logout` | Public | End the current session, if there is one |
 | `GET /auth/me` | Signed in | The current user |
 
 ## Events and comments
@@ -87,9 +89,10 @@ Errors have an `error` field: a message, or field details for some validation fa
 | Status | Meaning |
 |---|---|
 | 400 | Invalid input, or the action isn't allowed in the current state |
-| 401 | Not signed in, or the token is invalid or expired |
-| 403 | Wrong role, unverified account, not your comment, or a request from another website |
+| 401 | Not signed in, or the session has ended |
+| 403 | Wrong role, unverified account, not your comment, or an `Origin` that isn't allowed |
 | 404 | Not found, or it belongs to someone else |
 | 409 | Not enough tickets, or the email is already registered |
 | 413 | Request body too large |
+| 415 | Request body is not JSON |
 | 503 | Database busy. Wait for the `Retry-After` time, then try again |
