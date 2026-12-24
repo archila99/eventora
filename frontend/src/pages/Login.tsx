@@ -32,11 +32,11 @@ export default function Login() {
       <Card className="shadow-sm">
         <CardHeader className="space-y-2">
           <CardTitle>Log in</CardTitle>
-          <CardDescription>Access your Ticket Book account.</CardDescription>
+          <CardDescription>Access your Eventora account.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <div className="space-y-2">
               <label className="text-sm font-medium text-muted-foreground">Email</label>
               <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />

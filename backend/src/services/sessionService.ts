@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "crypto";
 import type { Prisma } from "@prisma/client";
+import { auditLog } from "../lib/audit.js";
 import { prisma } from "../lib/prisma.js";
 import { Role } from "../types.js";
 
@@ -60,6 +61,7 @@ export async function createSession(userId: string, checkedPassword?: string): P
     const user = await lockUser(tx, userId);
     if (!user || user.deletedAt) return null;
     if (checkedPassword !== undefined && user.password !== checkedPassword) return null;
+    await auditLog("LOGIN", "User", userId, userId, undefined, tx);
     return insertSession(tx, userId);
   });
 }
@@ -89,8 +91,11 @@ export async function deleteExpiredSessions(now: Date): Promise<void> {
   await prisma.session.deleteMany({ where: expired(now) });
 }
 
-export async function endSession(token: string): Promise<void> {
-  await prisma.session.deleteMany({ where: { tokenHash: hashSessionToken(token) } });
+/** Returns whose session it was, or null if it had already ended. */
+export async function endSession(token: string): Promise<string | null> {
+  const [ended] = await prisma.$queryRaw<Array<{ userId: string }>>`
+    DELETE FROM "Session" WHERE "tokenHash" = ${hashSessionToken(token)} RETURNING "userId"`;
+  return ended?.userId ?? null;
 }
 
 function expired(now: Date) {

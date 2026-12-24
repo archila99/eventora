@@ -35,10 +35,19 @@ function login() {
     JSON.stringify({ email: LOGIN_EMAIL, password: LOGIN_PASSWORD }),
     { headers: { "Content-Type": "application/json", Origin: ORIGIN } }
   );
-  return res.status === 200;
+  const cookie = res.cookies.eventora_session;
+  if (res.status !== 200 || !cookie) throw new Error(`Login failed with status ${res.status}`);
+  return cookie[0].value;
 }
 
-export default function () {
+// One login shared by all virtual users: the server limits repeated logins to one account.
+export function setup() {
+  return { session: login() };
+}
+
+export default function ({ session }) {
+  http.cookieJar().set(BASE_URL, "eventora_session", session);
+
   // Public: health
   const health = http.get(`${BASE_URL}/api/health`);
   check(health, { "health ok": (r) => r.status === 200 });
@@ -48,15 +57,6 @@ export default function () {
   check(eventsList, { "events listed": (r) => r.status === 200 && Array.isArray(r.json()) });
 
   sleep(0.3);
-
-  // Auth: login. k6 keeps the session cookie and sends it with the requests below.
-  const signedIn = login();
-  check(signedIn, { "login ok": (ok) => ok });
-
-  if (!signedIn) {
-    sleep(1);
-    return;
-  }
 
   // Authenticated: list events again
   http.get(`${BASE_URL}/api/events`);

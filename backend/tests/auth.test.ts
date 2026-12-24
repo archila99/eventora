@@ -6,7 +6,9 @@ import type { Prisma } from '@prisma/client';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/lib/password.js';
 import { prisma } from '../src/lib/prisma.js';
+import { login as logIn } from '../src/services/loginService.js';
 import { hashSessionToken, lockUser, SESSION_LIMITS } from '../src/services/sessionService.js';
+import { countUse, LIMITS } from '../src/services/throttleService.js';
 import { cleanup, deferred, fixture, ORIGIN, sessionCookie, verifyDatabase } from './helpers.js';
 
 const password = 'Quartz-lemur-42-violin';
@@ -28,6 +30,7 @@ afterEach(async () => {
   const mine = { email: { startsWith: 'auth_', endsWith: '@example.invalid' } };
   const ids = (await prisma.user.findMany({ where: mine, select: { id: true } })).map(u => u.id);
   await prisma.auditLog.deleteMany({ where: { OR: [{ userId: { in: ids } }, { entityId: { in: ids } }] } });
+  await prisma.authThrottle.deleteMany();
   // Sessions cascade with their user.
   await prisma.user.deleteMany({ where: mine });
 });
@@ -63,6 +66,59 @@ test('wrong passwords and made-up or old-style credentials are refused', async (
   const [row] = await Promise.all([prisma.session.create({ data: { userId: user.id, tokenHash: hashSessionToken('real') } })]);
   for (const value of ['', randomBytes(32).toString('base64url'), row.tokenHash, row.id, user.id]) assert.equal(await me(`eventora_session=${value}`), 401);
   assert.equal((await fetch(base + '/auth/me', { headers: { Authorization: 'Bearer real' } })).status, 401);
+});
+
+const attempt = (email: string, pass: string) => send('POST', '/auth/login', '', { email, password: pass });
+const actions = async (userId: string) => (await prisma.auditLog.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } })).map(a => a.action);
+
+test('twenty parallel guesses get five answers, then even the right password must wait', async () => {
+  const user = await newUser(); const replies = await Promise.all(Array.from({ length: 20 }, (_, i) => attempt(user.email, `guess-${i}`)));
+  const statuses = replies.map(r => r.status); assert.equal(statuses.filter(s => s === 401).length, 5); assert.equal(statuses.filter(s => s === 429).length, 15);
+  const blocked = await attempt(user.email, password); assert.equal(blocked.status, 429); assert.equal(setCookie(blocked), '');
+  assert.ok(Number(blocked.headers.get('retry-after')) > 0 && Number(blocked.headers.get('retry-after')) <= 900); assert.match(await blocked.text(), /try again in \d+ minutes?/);
+  // The user is not locked out: another connection still works, and so does this one in the next window.
+  assert.ok(await logIn(user.email, password, '203.0.113.7'));
+  assert.equal((await countUse(LIMITS.loginPerAccountAndAddress, JSON.stringify([user.email, '127.0.0.1']), Date.now() + 15 * 60_000)).count, 1);
+  assert.deepEqual((await actions(user.id)).sort(), ['LOGIN', 'LOGIN_BLOCKED', ...Array(5).fill('LOGIN_FAILED')]);
+});
+
+test('a successful login clears the failures and does not use up the wider limits', async () => {
+  const user = await newUser();
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 4; i++) assert.equal((await attempt(user.email, 'wrong')).status, 401);
+    assert.equal((await attempt(user.email, password)).status, 200);
+  }
+  assert.equal((await countUse(LIMITS.loginPerAccount, user.email)).count, 13); assert.equal((await countUse(LIMITS.loginPerAddress, '127.0.0.1')).count, 13);
+});
+
+test('guesses spread over many clients or many accounts are limited too', async () => {
+  const user = await newUser(); const tries = (n: number, work: (i: number) => Promise<unknown>) => Promise.allSettled(Array.from({ length: n }, (_, i) => work(i)));
+  await Promise.all(Array.from({ length: 100 }, () => countUse(LIMITS.loginPerAccount, user.email)));
+  await assert.rejects(logIn(user.email, password, '203.0.113.8'), /Too many attempts/);
+  await Promise.all(Array.from({ length: 100 }, () => countUse(LIMITS.loginPerAddress, '203.0.113.9')));
+  const spread = await tries(5, i => logIn(`auth_${i}@example.invalid`, 'x', '203.0.113.9')); assert.ok(spread.every(r => r.status === 'rejected'));
+});
+
+test('replies do not reveal whether an account exists', async () => {
+  const user = await newUser(); const gone = await newUser(); await prisma.user.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+  await attempt('auth_warm-up@example.invalid', 'x');
+  const measure = async (email: string, pass: string) => {
+    const times = []; const replies = new Set<string>();
+    for (let i = 0; i < 7; i++) { const start = performance.now(); const r = await attempt(email, pass); replies.add(`${r.status} ${await r.text()}`.replace(/\d+ minutes?/, 'N')); if (i < 5) times.push(performance.now() - start); }
+    return { median: times.sort((a, b) => a - b)[2], replies: [...replies] };
+  };
+  const [known, unknown, deactivated] = [await measure(user.email, 'wrong'), await measure(`auth_${randomUUID()}@example.invalid`, 'wrong'), await measure(gone.email, password)];
+  assert.equal(known.replies.length, 2); assert.deepEqual(unknown.replies, known.replies); assert.deepEqual(deactivated.replies, known.replies);
+  for (const other of [unknown, deactivated]) assert.ok(other.median > known.median / 2 && other.median < known.median * 2, `${known.median} against ${other.median} ms`);
+});
+
+test('logins and logouts are recorded without passwords or typed addresses', async () => {
+  const user = await newUser(); const before = await prisma.auditLog.count();
+  await attempt(user.email, 'my-secret-typo'); await attempt('auth_unknown-typed@example.invalid', 'my-secret-typo');
+  await send('POST', '/auth/logout', await login(user.email));
+  assert.deepEqual(await actions(user.id), ['LOGIN_FAILED', 'LOGIN', 'LOGOUT']); assert.equal(await prisma.auditLog.count(), before + 3);
+  const stored = JSON.stringify([await prisma.auditLog.findMany(), await prisma.authThrottle.findMany()]);
+  assert.ok(!stored.includes('typo') && !stored.includes('unknown-typed') && !stored.includes(user.email));
 });
 
 test('sessions end after their idle time and at their maximum age, sooner for administrators', async () => {
@@ -162,7 +218,7 @@ test('a login that overlaps a password change or deactivation gets no session', 
 
 test('a database failure does not sign anyone out', async () => {
   const user = await newUser(); const cookie = await login(user.email);
-  failOn = p => p.model === 'Session';
+  failOn = p => p.model === 'Session' || p.action === 'queryRaw';
   for (const [method, path] of [['GET', '/auth/me'], ['POST', '/auth/logout']]) {
     const response = await send(method, path, cookie);
     assert.equal(response.status, 500, path); assert.equal(setCookie(response), '', 'the cookie is kept');

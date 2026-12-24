@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from "crypto";
 import { Prisma } from "@prisma/client";
 import { config } from "../config/env.js";
 import { emailSender } from "../email/index.js";
+import { auditLog } from "../lib/audit.js";
 import { authHmac, sameHash } from "../lib/authHmac.js";
 import { RequestError } from "../lib/httpSecurity.js";
 import { hashPassword } from "../lib/password.js";
@@ -138,6 +139,7 @@ export async function verifySignup(secret: string, code: string): Promise<{ sess
       const used = await tx.signupChallenge.deleteMany({ where: { id: challenge.id, codeHash: challenge.codeHash } });
       if (used.count !== 1) throw new RequestError(400, "This code was already used or replaced.");
       const user = await createVerifiedUser(tx, challenge);
+      await auditLog("ACCOUNT_CREATED", "User", user.id, user.id, undefined, tx);
       return { sessionToken: await insertSession(tx, user.id) };
     });
   } catch (error) {
