@@ -7,7 +7,7 @@ what is only planned.
 
 | Area | State |
 |---|---|
-| Startup validation of secrets, origin and database settings | Implemented and tested |
+| Startup validation of origin and database settings | Implemented and tested |
 | Migrations with separate owner and application roles | Implemented; tested on PostgreSQL 14, not yet on 16 |
 | First-administrator command | Implemented and tested |
 | Email verification | **Not implemented.** Codes are returned to the browser. Blocks public launch |
@@ -48,7 +48,6 @@ The README lists [every setting](README.md#configuration). In production:
 - `NODE_ENV=production` must be set explicitly. The server and the migration command then ignore
   `backend/.env`. Don't keep that file in production.
 - `FRONTEND_URL=https://eventora.alibekkerimov.dev`, with no trailing slash.
-- Generate both JWT secrets on the server and use them nowhere else.
 - `DATABASE_URL` uses `eventora_app` with a password. `MIGRATION_DATABASE_URL` belongs only in the migration step, never in the running app's environment.
 - `VITE_API_URL=https://eventora.alibekkerimov.dev` must be set when the frontend is **built**, because Vite embeds it.
 
@@ -99,8 +98,7 @@ WITH retired AS (
   WHERE email = lower(:'lost_email') AND role = 'ADMIN'
   RETURNING id
 ), revoked AS (
-  UPDATE "RefreshToken" SET "revokedAt" = now()
-  WHERE "userId" IN (SELECT id FROM retired) AND "revokedAt" IS NULL
+  DELETE FROM "Session" WHERE "userId" IN (SELECT id FROM retired)
 )
 INSERT INTO "AuditLog" (id, action, "entityType", "entityId", details)
 SELECT gen_random_uuid()::text, 'ADMIN_RETIRED', 'User', id, '{"source":"database-operator"}' FROM retired;
@@ -108,12 +106,11 @@ COMMIT;
 ```
 
 The result must be `INSERT 0 1`. `INSERT 0 0` means no administrator had that address and nothing changed. Then run `createAdmin`
-with a **different** email address. Access tokens already issued to the old account keep working until they expire (15 minutes by
-default); if it may be compromised, also replace `JWT_ACCESS_SECRET` and restart, which signs everyone's access token out at once.
+with a **different** email address. The old account is signed out everywhere immediately.
 
 ## Behaviour to know about
 
-- Refresh tokens are stored in an `HttpOnly`, `Secure`, `SameSite=None` cookie in production, so HTTPS is required.
+- The session cookie works only over HTTPS and only on the exact host that set it, so the frontend and API must share one address.
 - Expired reservations are released by a timer inside the application process. No separate scheduler is needed.
 - New image uploads are not accepted. Events use the bundled images.
 

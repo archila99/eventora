@@ -6,12 +6,12 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import dotenv from 'dotenv';
-import { ConfigError, parseEnv } from '../src/config/parseEnv.js';
+import { ConfigError, parseEnv, secret } from '../src/config/parseEnv.js';
 
 const random = () => randomBytes(48).toString('hex');
 const valid = (overrides: Record<string, string | undefined> = {}) => ({
   DATABASE_URL: 'postgresql://user@127.0.0.1:5432/eventora_dev',
-  JWT_ACCESS_SECRET: random(), JWT_REFRESH_SECRET: random(), ...overrides,
+  ...overrides,
 });
 const production = (overrides: Record<string, string | undefined> = {}) => valid({
   NODE_ENV: 'production', FRONTEND_URL: 'https://tickets.test',
@@ -22,7 +22,7 @@ function rejects(env: Record<string, string | undefined>, expected: RegExp) {
   assert.throws(() => parseEnv(env), (error: unknown) => {
     assert.ok(error instanceof ConfigError);
     assert.match(error.message, expected);
-    for (const name of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'DATABASE_URL', 'ACCESS_TOKEN_SECRET', 'JWT_SECRET']) {
+    for (const name of ['DATABASE_URL']) {
       const value = env[name]?.trim();
       if (value) assert.ok(!`${error.message}${error.stack}${JSON.stringify(error)}`.includes(value), `${name} value leaked`);
     }
@@ -36,36 +36,22 @@ test('valid configuration keeps the documented defaults', () => {
   assert.equal(config.nodeEnv, 'development');
   assert.equal(config.port, 3001);
   assert.equal(config.frontendOrigin, 'http://localhost:5173');
-  assert.equal(config.accessTokenTtlMs, 15 * 60_000);
-  assert.equal(config.refreshTokenTtlMs, 7 * 86_400_000);
   assert.equal(config.reservationExpiryMinutes, 10);
-  assert.equal(config.accessTokenSecret, env.JWT_ACCESS_SECRET);
   assert.ok(Object.isFrozen(config));
   assert.equal(parseEnv(production()).isProduction, true);
 });
 
-test('missing configuration reports every required variable at once', () => {
-  rejects({}, /DATABASE_URL is required[\s\S]*JWT_ACCESS_SECRET is required[\s\S]*JWT_REFRESH_SECRET is required/);
+test('missing configuration is reported by name', () => {
+  rejects({}, /DATABASE_URL is required/); rejects({ DATABASE_URL: ' ' }, /DATABASE_URL is required/);
 });
 
-test('empty, short, placeholder and identical secrets are rejected', () => {
-  for (const name of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) {
-    for (const value of ['', '   ']) rejects(valid({ [name]: value }), new RegExp(`${name} must not be empty`));
-    rejects(valid({ [name]: 'k7'.repeat(15) + 'x' }), new RegExp(`${name} must be at least 32 bytes`));
-    for (const value of ['change-me-in-production', 'CHANGE_ME_'.repeat(5), 'change-me-refresh-different-from-access',
-      'your-own-value-goes-here-please-1234567890', 'my-super-secret-signing-key-for-tokens-0001', 'refresh-secret-change-me']) {
-      rejects(valid({ [name]: value }), new RegExp(`${name} looks like a placeholder`));
-    }
-  }
-  const same = random();
-  rejects(valid({ JWT_ACCESS_SECRET: same, JWT_REFRESH_SECRET: ` ${same} ` }), /must differ from JWT_ACCESS_SECRET/);
-  assert.doesNotThrow(() => parseEnv(valid({ JWT_ACCESS_SECRET: randomBytes(16).toString('hex') })), '32 bytes is accepted');
-});
-
-test('legacy secret names are not used as fallbacks', () => {
-  rejects(valid({ JWT_ACCESS_SECRET: undefined, JWT_REFRESH_SECRET: undefined,
-    ACCESS_TOKEN_SECRET: random(), REFRESH_TOKEN_SECRET: random(), JWT_SECRET: random() }),
-  /JWT_ACCESS_SECRET is required[\s\S]*no longer supported/);
+test('empty, short and placeholder secrets are rejected', () => {
+  const problem = (value: string) => secret.safeParse(value).error?.issues[0].message ?? 'accepted';
+  for (const value of ['', '   ']) assert.match(problem(value), /must not be empty/);
+  assert.match(problem('k7'.repeat(15) + 'x'), /at least 32 bytes/);
+  for (const value of ['change-me-in-production', 'CHANGE_ME_'.repeat(5), 'your-own-value-goes-here-please-1234567890',
+    'my-super-secret-signing-key-for-tokens-0001']) assert.match(problem(value), /looks like a placeholder/);
+  assert.equal(problem(randomBytes(16).toString('hex')), 'accepted', '32 bytes is accepted');
 });
 
 test('production requires an exact https origin; development also allows http', () => {
@@ -89,9 +75,6 @@ test('invalid environment names, URLs, ports, durations and expiry settings are 
   for (const NODE_ENV of ['prod', 'Production', 'staging']) rejects(valid({ NODE_ENV }), /NODE_ENV must be/);
   for (const DATABASE_URL of ['not a url', 'mysql://localhost/app', 'postgresql://localhost']) rejects(valid({ DATABASE_URL }), /DATABASE_URL must be a PostgreSQL URL/);
   for (const PORT of ['0', '65536', '3001x', '-1', '80.5', 'NaN']) rejects(valid({ PORT }), /PORT must be a whole number/);
-  for (const value of ['0m', '900', '15 minutes', '-5m', '25h', '30s']) rejects(valid({ ACCESS_TOKEN_EXPIRES_IN: value }), /ACCESS_TOKEN_EXPIRES_IN must be a duration/);
-  for (const value of ['0d', '91d', 'forever']) rejects(valid({ REFRESH_TOKEN_EXPIRES_IN: value }), /REFRESH_TOKEN_EXPIRES_IN must be a duration/);
-  rejects(valid({ ACCESS_TOKEN_EXPIRES_IN: '2h', REFRESH_TOKEN_EXPIRES_IN: '1h' }), /must be longer than/);
   for (const value of ['0', '-10', '1.5', '1441', 'ten']) rejects(valid({ RESERVATION_EXPIRY_MINUTES: value }), /RESERVATION_EXPIRY_MINUTES must be/);
 });
 
@@ -102,7 +85,7 @@ test('the test environment only accepts isolated test databases', () => {
 });
 
 test('the committed template cannot start the application until it is filled in', () => {
-  rejects(dotenv.parse(readFileSync('.env.example')), /JWT_ACCESS_SECRET must not be empty/);
+  rejects(dotenv.parse(readFileSync('.env.example')), /DATABASE_URL is required/);
 });
 
 test('.env is loaded before dependent constants, but never in test or production', () => {
@@ -114,8 +97,8 @@ test('.env is loaded before dependent constants, but never in test or production
     cpSync('src/constants.ts', path.join(dir, 'src/constants.ts'));
     symlinkSync(path.resolve('node_modules'), path.join(dir, 'node_modules'));
     writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const access = random();
-    writeFileSync(path.join(dir, '.env'), Object.entries(valid({ JWT_ACCESS_SECRET: access, RESERVATION_EXPIRY_MINUTES: '37' }))
+    const host = `db-${random()}`;
+    writeFileSync(path.join(dir, '.env'), Object.entries(valid({ DATABASE_URL: `postgresql://u@${host}/x`, RESERVATION_EXPIRY_MINUTES: '37' }))
       .map(([k, v]) => `${k}=${v}`).join('\n'), { mode: 0o600 });
     const run = (env: Record<string, string>) => spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
       "const c = await import('./src/constants.ts'); console.log('expiry=' + c.RESERVATION_EXPIRY_MINUTES);"],
@@ -127,8 +110,8 @@ test('.env is loaded before dependent constants, but never in test or production
     for (const NODE_ENV of ['test', 'production']) {
       const isolated = run({ NODE_ENV });
       assert.notEqual(isolated.status, 0);
-      assert.match(isolated.stderr, /JWT_ACCESS_SECRET is required/);
-      assert.ok(!isolated.stderr.includes(access));
+      assert.match(isolated.stderr, /DATABASE_URL is required/);
+      assert.ok(!isolated.stderr.includes(host));
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

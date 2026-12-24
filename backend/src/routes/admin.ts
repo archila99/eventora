@@ -5,8 +5,8 @@ import { prisma } from "../lib/prisma.js";
 import { authMiddleware, requireRole } from "../middleware/auth.js";
 import { withEventImageDisplayUrl } from "../lib/storage.js";
 import { Role } from "../types.js";
-import { auditLog } from "../lib/audit.js";
 import { cancelEvent, changeEventCapacity, refundTicket } from "../services/bookingService.js";
+import { deactivateUser } from "../services/userService.js";
 export const adminRouter = Router();
 const admin = authMiddleware;
 const onlyAdmin = requireRole(Role.ADMIN);
@@ -115,14 +115,9 @@ adminRouter.patch(
   admin,
   onlyAdmin,
   asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
-    if (!target) return res.status(404).json({ error: "User not found" });
-    if (target.role === "ADMIN") return res.status(400).json({ error: "Cannot deactivate admin" });
-    await prisma.user.update({
-      where: { id: req.params.id },
-      data: { deletedAt: new Date() },
-    });
-    await auditLog("USER_DEACTIVATED", "User", req.params.id, req.user?.userId);
+    const problem = await deactivateUser(req.params.id, req.user!.userId);
+    if (problem === "NOT_FOUND") return res.status(404).json({ error: "User not found" });
+    if (problem === "IS_ADMIN") return res.status(400).json({ error: "Cannot deactivate admin" });
     return res.json({ message: "User deactivated; historical data retained for audit" });
   })
 );

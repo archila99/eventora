@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { prisma } from '../src/lib/prisma.js';
+import { hashSessionToken } from '../src/services/sessionService.js';
+
+/** The default FRONTEND_URL. Changes sent from any other origin are refused. */
+export const ORIGIN = 'http://localhost:5173';
+
+/** Signs a fixture user in without a password. The session is deleted with its user. */
+export async function sessionCookie(userId: string) {
+  const token = randomBytes(32).toString('base64url');
+  await prisma.session.create({ data: { userId, tokenHash: hashSessionToken(token) } });
+  return `eventora_session=${token}`;
+}
 
 export function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;

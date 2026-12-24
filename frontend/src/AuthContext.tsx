@@ -1,88 +1,80 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { auth, refreshAccessToken, type User } from "./api";
-
-function clearAccessToken() {
-  localStorage.removeItem("token");
-}
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { ApiError, auth, type User } from "./api";
 
 type AuthContextValue = {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
-  refresh: () => Promise<void>;
+  /** Rejects if the server could not end the session, in which case the user is still signed in. */
+  logout: () => Promise<void>;
+  /** Asks the server who is signed in, after something other than `login` changed it. */
+  sessionStarted: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// Tabs share one session cookie, so a change in one tab must reach the others. The value says
+// only that something changed; `storage` events fire in every tab except the one that wrote it.
+const CHANGE_KEY = "auth-changed";
+const announceChange = () => localStorage.setItem(CHANGE_KEY, String(Date.now()));
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  // A reply to an older question must not overwrite a newer answer.
+  const version = useRef(0);
 
-  const logout = useCallback(() => {
-    void auth.logout();
-    clearAccessToken();
-    setUser(null);
+  const setCurrent = useCallback((next: User | null) => {
+    version.current++;
+    setUser(next);
   }, []);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const refresh = useCallback(async () => {
+    const asked = ++version.current;
     try {
-      let token = localStorage.getItem("token");
-      if (!token) {
-        const renewed = await refreshAccessToken(signal);
-        if (!renewed) {
-          setUser(null);
-          return;
-        }
-        token = localStorage.getItem("token");
-      }
-      if (!token) {
-        setUser(null);
-        return;
-      }
-      try {
-        const u = await auth.me(signal);
-        setUser(u);
-      } catch {
-        const ok = await refreshAccessToken(signal);
-        if (ok) {
-          const u = await auth.me(signal);
-          setUser(u);
-        } else {
-          setUser(null);
-        }
-      }
+      const current = await auth.me();
+      if (asked === version.current) setUser(current);
     } catch (err) {
-      if ((err as { name?: string })?.name === "AbortError") return;
-      setUser(null);
+      // Only the server saying "not signed in" signs the user out, never an outage.
+      if (asked === version.current && err instanceof ApiError && err.status === 401) setUser(null);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const initialRefreshDone = React.useRef(false);
   useEffect(() => {
-    if (initialRefreshDone.current) return;
-    initialRefreshDone.current = true;
-    refresh();
+    // Left in the browser by versions before server-side sessions.
+    localStorage.removeItem("token");
+    void refresh();
+    const onStorage = (e: StorageEvent) => { if (e.key === CHANGE_KEY) void refresh(); };
+    // Another tab may have signed in since, so ask again instead of assuming.
+    const onUnauthorized = () => { void refresh(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("auth-unauthorized", onUnauthorized);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("auth-unauthorized", onUnauthorized);
+    };
   }, [refresh]);
 
-  useEffect(() => {
-    const onUnauthorized = () => {
-      logout();
-    };
-    window.addEventListener("auth-unauthorized", onUnauthorized);
-    return () => window.removeEventListener("auth-unauthorized", onUnauthorized);
-  }, [logout]);
+  const login = useCallback(async (email: string, password: string) => {
+    setCurrent((await auth.login(email, password)).user);
+    announceChange();
+  }, [setCurrent]);
 
-  const login = async (email: string, password: string) => {
-    const { user: u, token } = await auth.login(email, password);
-    localStorage.setItem("token", token);
-    setUser(u);
-  };
+  const logout = useCallback(async () => {
+    await auth.logout();
+    setCurrent(null);
+    announceChange();
+  }, [setCurrent]);
+
+  const sessionStarted = useCallback(async () => {
+    await refresh();
+    announceChange();
+  }, [refresh]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, refresh }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, sessionStarted }}>
       {children}
     </AuthContext.Provider>
   );

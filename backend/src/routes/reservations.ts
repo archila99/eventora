@@ -14,9 +14,7 @@ const createSchema = z.object({
 export const reservationsRouter = Router();
 
 reservationsRouter.use(authMiddleware);
-reservationsRouter.use((req, res, next) => {
-  void requireEmailVerified(req, res, next).catch(next);
-});
+reservationsRouter.use(requireEmailVerified);
 
 reservationsRouter.get("/my", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
   const result = await prisma.$transaction(async tx => {

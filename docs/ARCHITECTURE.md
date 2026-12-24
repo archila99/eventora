@@ -17,7 +17,7 @@ flowchart TD
 
 | Part | Where | Responsibility |
 |---|---|---|
-| Frontend | [`frontend/src`](../frontend/src) | Pages, role-based navigation, automatic token renewal |
+| Frontend | [`frontend/src`](../frontend/src) | Pages, role-based navigation, signed-in state shared between tabs |
 | Routes | [`backend/src/routes`](../backend/src/routes) | Validation, access checks, HTTP responses |
 | Services | [`backend/src/services`](../backend/src/services) | Business rules and transactions |
 | Expiry worker | [`expireReservations.ts`](../backend/src/jobs/expireReservations.ts) | Releases overdue reservations |

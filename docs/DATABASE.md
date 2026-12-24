@@ -11,7 +11,7 @@ erDiagram
     User ||--o{ Reservation : makes
     User |o--o{ Ticket : owns
     User ||--o{ EventComment : writes
-    User ||--o{ RefreshToken : "signs in with"
+    User ||--o{ Session : "signed in by"
     User |o--o{ AuditLog : causes
     Location ||--o{ Event : hosts
     TimeSlot ||--o{ Event : schedules
@@ -22,8 +22,8 @@ erDiagram
 ```
 
 `PendingSignupSession` holds sign-ups that are not verified yet. `VerificationCode` belongs to an earlier purchase
-confirmation step that verified accounts skip. `OtpCode`, `EmailVerificationCode`, `PendingRegistration` and
-`PendingPasswordReset` are unused; they will be removed by a migration as part of the email verification work.
+confirmation step that verified accounts skip. `RefreshToken`, `OtpCode`, `EmailVerificationCode`, `PendingRegistration` and `PendingPasswordReset`
+are unused; a later migration will remove them.
 
 ## Constraints and indexes
 

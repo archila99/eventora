@@ -2,28 +2,21 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import express, { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { config } from "../config/env.js";
 import { prisma } from "../lib/prisma.js";
-import { authMiddleware, type AuthPayload } from "../middleware/auth.js";
+import { authMiddleware, type AuthRequest } from "../middleware/auth.js";
 import { emailAddress } from "../lib/emailAddress.js";
-import { signAccessToken } from "../lib/accessToken.js";
+import { clearSessionCookie, sessionToken, setSessionCookie } from "../lib/sessionCookie.js";
 import { startSignupSession, verifySignupSession } from "../services/authService.js";
-import {
-  clearRefreshTokenCookie,
-  generateRefreshTokenRaw,
-  hashRefreshToken,
-  REFRESH_COOKIE_NAME,
-  setRefreshTokenCookie,
-} from "../lib/refreshToken.js";
+import { createSession, endSession } from "../services/sessionService.js";
 
-async function issueRefreshSession(res: express.Response, userId: string) {
-  const raw = generateRefreshTokenRaw();
-  const tokenHash = hashRefreshToken(raw);
-  const expiresAt = new Date(Date.now() + config.refreshTokenTtlMs);
-  await prisma.refreshToken.create({
-    data: { userId, tokenHash, expiresAt },
-  });
-  setRefreshTokenCookie(res, raw);
+/** Always a new token, never one the browser already held. Returns false if the account can't sign in. */
+async function signIn(req: express.Request, res: express.Response, userId: string, checkedPassword?: string) {
+  const previous = sessionToken(req);
+  const token = await createSession(userId, checkedPassword);
+  if (!token) return false;
+  if (previous) await endSession(previous);
+  setSessionCookie(res, token);
+  return true;
 }
 
 const registerSchema = z.object({
@@ -48,79 +41,11 @@ const loginSchema = z.object({
 
 export const authRouter = Router();
 
-authRouter.post("/refresh", asyncHandler(async (req, res) => {
-  const raw = req.cookies?.[REFRESH_COOKIE_NAME];
-  if (!raw || typeof raw !== "string") {
-    clearRefreshTokenCookie(res);
-    return res.status(401).json({ error: "Unauthorized" });
-  }
-  const tokenHash = hashRefreshToken(raw);
-
-  const newRaw = generateRefreshTokenRaw();
-  const newHash = hashRefreshToken(newRaw);
-  const newExpiresAt = new Date(Date.now() + config.refreshTokenTtlMs);
-
-  try {
-    const user = await prisma.$transaction(async (tx) => {
-      // Serialize rotation on this refresh-token row (single-use under concurrency).
-      const locked = await tx.$queryRaw<
-        Array<{ id: string; userId: string; revokedAt: Date | null; expiresAt: Date }>
-      >`
-        SELECT id, "userId", "revokedAt", "expiresAt"
-        FROM "RefreshToken"
-        WHERE "tokenHash" = ${tokenHash}
-        FOR UPDATE
-      `;
-      const row = locked[0];
-      if (!row || row.revokedAt != null || !(new Date(row.expiresAt) > new Date())) {
-        throw new Error("REFRESH_UNAUTHORIZED");
-      }
-
-      const tokenUser = await tx.user.findUnique({
-        where: { id: row.userId },
-        select: { id: true, email: true, role: true, deletedAt: true },
-      });
-      if (!tokenUser || tokenUser.deletedAt) {
-        throw new Error("REFRESH_UNAUTHORIZED");
-      }
-
-      await tx.refreshToken.update({
-        where: { id: row.id },
-        data: { revokedAt: new Date() },
-      });
-      await tx.refreshToken.create({
-        data: { userId: row.userId, tokenHash: newHash, expiresAt: newExpiresAt },
-      });
-
-      return tokenUser;
-    });
-
-    setRefreshTokenCookie(res, newRaw);
-    const token = signAccessToken({
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-    });
-    return res.json({ token });
-  } catch (e) {
-    if (!(e instanceof Error && e.message === "REFRESH_UNAUTHORIZED")) {
-      console.error("[auth/refresh]", e instanceof Error ? e.message : e);
-    }
-    clearRefreshTokenCookie(res);
-    return res.status(401).json({ error: "Unauthorized" });
-  }
-}));
-
 authRouter.post("/logout", asyncHandler(async (req, res) => {
-  const raw = req.cookies?.[REFRESH_COOKIE_NAME];
-  clearRefreshTokenCookie(res);
-  if (raw && typeof raw === "string") {
-    const tokenHash = hashRefreshToken(raw);
-    await prisma.refreshToken.updateMany({
-      where: { tokenHash, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-  }
+  const token = sessionToken(req);
+  // End the session first: if that fails, the browser keeps its cookie and the user can try again.
+  if (token) await endSession(token);
+  clearSessionCookie(res);
   return res.json({ ok: true });
 }));
 
@@ -143,7 +68,7 @@ authRouter.post("/register", asyncHandler(async (req, res, next) => {
   }
 }));
 
-// --- VERIFY OTP: create final User + issue JWT ---
+// --- VERIFY OTP: create final User + sign in ---
 authRouter.post("/verify-otp", asyncHandler(async (req, res, next) => {
   try {
     const parsed = otpVerifySchema.safeParse(req.body);
@@ -163,12 +88,7 @@ authRouter.post("/verify-otp", asyncHandler(async (req, res, next) => {
       return res.status(400).json({ error: msg });
     }
 
-    await issueRefreshSession(res, result.user.id);
-    const token = signAccessToken({
-      userId: result.user.id,
-      email: result.user.email,
-      role: result.user.role,
-    });
+    if (!(await signIn(req, res, result.user.id))) return res.status(401).json({ error: "Please log in" });
     return res.status(201).json({
       success: true,
       user: {
@@ -177,7 +97,6 @@ authRouter.post("/verify-otp", asyncHandler(async (req, res, next) => {
         role: result.user.role,
         emailVerifiedAt: result.user.emailVerifiedAt?.toISOString() ?? null,
       },
-      token,
     });
   } catch (e) {
     console.error("[verify-otp] error:", e instanceof Error ? e.message : e);
@@ -194,12 +113,7 @@ authRouter.post("/login", asyncHandler(async (req, res, next) => {
     if (!user || user.deletedAt) return res.status(401).json({ error: "Invalid credentials" });
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) return res.status(401).json({ error: "Invalid credentials" });
-    await issueRefreshSession(res, user.id);
-    const token = signAccessToken({
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-    });
+    if (!(await signIn(req, res, user.id, user.password))) return res.status(401).json({ error: "Invalid credentials" });
     return res.json({
       user: {
         id: user.id,
@@ -208,7 +122,6 @@ authRouter.post("/login", asyncHandler(async (req, res, next) => {
         role: user.role,
         emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
       },
-      token,
     });
   } catch (e) {
     console.error("[login] error:", e instanceof Error ? e.message : e);
@@ -216,18 +129,7 @@ authRouter.post("/login", asyncHandler(async (req, res, next) => {
   }
 }));
 
-authRouter.get("/me", authMiddleware, asyncHandler(async (req: express.Request & { user?: AuthPayload }, res) => {
-  const u = req.user!;
-  const user = await prisma.user.findUnique({
-    where: { id: u.userId },
-    select: { id: true, email: true, name: true, role: true, createdAt: true, deletedAt: true, emailVerifiedAt: true },
-  });
-  if (!user || user.deletedAt) {
-    return res.status(401).json({ error: "User not found or deactivated" });
-  }
-  const { deletedAt: _, ...rest } = user;
-  return res.json({
-    ...rest,
-    emailVerifiedAt: rest.emailVerifiedAt?.toISOString() ?? null,
-  });
-}));
+authRouter.get("/me", authMiddleware, (req: AuthRequest, res) => {
+  const { userId, email, name, role, createdAt, emailVerifiedAt } = req.user!;
+  return res.json({ id: userId, email, name, role, createdAt, emailVerifiedAt });
+});

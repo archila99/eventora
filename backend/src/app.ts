@@ -4,7 +4,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import { config } from "./config/env.js";
 import { apiRouter } from "./routes/api.js";
-import { clientError, noStore, rejectNulInJson, rejectNulInUrl, RequestError, securityHeaders } from "./lib/httpSecurity.js";
+import { clientError, noStore, rejectNulInJson, rejectNulInUrl, RequestError, requireOwnOrigin, securityHeaders } from "./lib/httpSecurity.js";
 import { BookingError, databaseBusy } from "./lib/bookingTransaction.js";
 
 type CreateAppOptions = {
@@ -35,6 +35,7 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
     })
   );
   app.use(rejectNulInUrl);
+  app.use(requireOwnOrigin);
   app.use(cookieParser());
   app.use(express.json({ reviver: rejectNulInJson }));
 

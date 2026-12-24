@@ -26,5 +26,5 @@ GRANT USAGE ON SCHEMA public TO eventora_inspector;
 GRANT SELECT ON "Event", "EventComment", "Location", "TimeSlot", "Reservation", "Ticket", "AuditLog" TO eventora_inspector;
 -- Every User column except the password hash. New columns stay hidden until listed here.
 GRANT SELECT (id, email, name, role, "emailVerifiedAt", "deletedAt", "createdAt", "updatedAt") ON "User" TO eventora_inspector;
--- Deliberately no access: RefreshToken, VerificationCode, OtpCode, PendingSignupSession,
+-- Deliberately no access: Session, RefreshToken, VerificationCode, OtpCode, PendingSignupSession,
 -- the legacy authentication tables and _prisma_migrations.

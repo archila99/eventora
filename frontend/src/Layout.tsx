@@ -72,9 +72,13 @@ export default function Layout() {
 
   const themeLabel = useMemo(() => (theme === "dark" ? "Day mode" : "Night mode"), [theme]);
 
-  const handleLogout = () => {
-    logout();
-    navigate("/");
+  const handleLogout = async () => {
+    try {
+      await logout();
+      navigate("/");
+    } catch {
+      window.alert("Could not log out. Please check your connection and try again.");
+    }
   };
 
   const showReservationsAndTickets = user?.role === "USER";
@@ -128,7 +132,7 @@ export default function Layout() {
                     {themeLabel}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={handleLogout}>
+                  <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => void handleLogout()}>
                     Log out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -213,7 +217,7 @@ export default function Layout() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { handleLogout(); closeMenu(); }}
+                  onClick={() => { void handleLogout(); closeMenu(); }}
                   className="flex min-h-[48px] w-full items-center rounded-lg px-3 py-3 text-left text-base font-medium text-destructive hover:bg-destructive/10"
                 >
                   Log out

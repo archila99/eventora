@@ -12,7 +12,7 @@ VITE_API_URL=http://localhost:3001 npm run build
 ```
 
 `npm run typecheck` covers the backend and its tests; the frontend is type-checked as part of the build. `npm test` covers
-configuration rules, password rules, the administrator prompt, seed safeguards, and a check that no secrets are tracked in Git.
+configuration rules, refused requests, security headers, password rules, the administrator prompt, seed safeguards, and a check that no secrets are tracked in Git.
 
 ## With a database
 
@@ -33,7 +33,7 @@ Run one suite by name:
 | Command | Tests | Covers |
 |---|---|---|
 | `npm run test:concurrency` | 13 | Last-ticket races, purchase against expiry, capacity changes, rollback, deadlock retry |
-| `npm run test:integration -- auth` | 5 | Token rotation under concurrent use, expired and revoked sessions, forged tokens |
+| `npm run test:integration -- auth` | 13 | Sign-up, session limits, logout, deactivation, overlapping logins, requests from other sites |
 | `npm run test:integration -- admin` | 8 | First administrator, concurrent runs, rollback, no administrator through registration |
 | `npm run test:integration -- database` | 8 | Migrations, constraints, indexes and role permissions |
 
