@@ -1,6 +1,6 @@
-# Ticket Book — production container (backend serves frontend static build)
-# Build: docker build -t ticket-book .
-# Run locally: docker run -p 3001:3001 -e DATABASE_URL=... -e JWT_ACCESS_SECRET=... -e JWT_REFRESH_SECRET=... ticket-book
+# Eventora production image: the backend also serves the built frontend.
+# NOT WORKING YET: both builds need scripts/ and shared/ from the repository root, and the
+# frontend needs VITE_API_URL at build time. See DEPLOYMENT.md.
 
 # ---- Frontend ----
 FROM node:20-alpine AS frontend
