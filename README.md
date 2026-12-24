@@ -91,8 +91,8 @@ You need Git, Node.js 20 or later, npm, and a running PostgreSQL server with its
 1. **Get the code and install dependencies**
 
    ```bash
-   git clone https://github.com/archila99/Event-Posting-App.git
-   cd Event-Posting-App
+   git clone https://github.com/archila99/eventora.git
+   cd eventora
    npm install
    ```
 
