@@ -1,24 +1,14 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
-import express, { Router } from "express";
-import bcrypt from "bcryptjs";
+import { Router } from "express";
 import { z } from "zod";
-import { prisma } from "../lib/prisma.js";
 import { authMiddleware, type AuthRequest } from "../middleware/auth.js";
 import { emailAddress } from "../lib/emailAddress.js";
+import { auditLog } from "../lib/audit.js";
 import { clientAddress } from "../lib/clientAddress.js";
 import { clearSessionCookie, clearSignupCookie, sessionToken, setSessionCookie, setSignupCookie, signupSecret } from "../lib/sessionCookie.js";
-import { createSession, endSession } from "../services/sessionService.js";
+import { login } from "../services/loginService.js";
+import { endSession } from "../services/sessionService.js";
 import { findSignup, resendCode, startSignup, verifySignup } from "../services/signupService.js";
-
-/** Always a new token, never one the browser already held. Returns false if the account can't sign in. */
-async function signIn(req: express.Request, res: express.Response, userId: string, checkedPassword?: string) {
-  const previous = sessionToken(req);
-  const token = await createSession(userId, checkedPassword);
-  if (!token) return false;
-  if (previous) await endSession(previous);
-  setSessionCookie(res, token);
-  return true;
-}
 
 const registerSchema = z.object({
   email: emailAddress,
@@ -34,7 +24,7 @@ const verifySchema = z.object({
 
 const loginSchema = z.object({
   email: emailAddress,
-  password: z.string(),
+  password: z.string().max(1000),
 });
 
 export const authRouter = Router();
@@ -42,7 +32,8 @@ export const authRouter = Router();
 authRouter.post("/logout", asyncHandler(async (req, res) => {
   const token = sessionToken(req);
   // End the session first: if that fails, the browser keeps its cookie and the user can try again.
-  if (token) await endSession(token);
+  const userId = token ? await endSession(token) : null;
+  if (userId) await auditLog("LOGOUT", "User", userId, userId);
   clearSessionCookie(res);
   return res.json({ ok: true });
 }));
@@ -79,29 +70,17 @@ authRouter.post("/register/verify", asyncHandler(async (req, res) => {
   return res.status(201).json({ ok: true });
 }));
 
-authRouter.post("/login", asyncHandler(async (req, res, next) => {
-  try {
-    const parsed = loginSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-    const { email, password } = parsed.data;
-    const user = await prisma.user.findUnique({ where: { email } });
-    if (!user || user.deletedAt) return res.status(401).json({ error: "Invalid credentials" });
-    const ok = await bcrypt.compare(password, user.password);
-    if (!ok) return res.status(401).json({ error: "Invalid credentials" });
-    if (!(await signIn(req, res, user.id, user.password))) return res.status(401).json({ error: "Invalid credentials" });
-    return res.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
-      },
-    });
-  } catch (e) {
-    console.error("[login] error:", e instanceof Error ? e.message : e);
-    next(e);
-  }
+authRouter.post("/login", asyncHandler(async (req, res) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Enter a valid email address and password" });
+  const result = await login(parsed.data.email, parsed.data.password, clientAddress(req));
+  if (!result) return res.status(401).json({ error: "Invalid credentials" });
+  const { token, user } = result;
+  // Always a new token, never one the browser already held.
+  const previous = sessionToken(req);
+  if (previous) await endSession(previous);
+  setSessionCookie(res, token);
+  return res.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role, emailVerifiedAt: user.emailVerifiedAt } });
 }));
 
 authRouter.get("/me", authMiddleware, (req: AuthRequest, res) => {

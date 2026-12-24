@@ -9,7 +9,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 **Status: in development and not deployed.**
 
 - Purchases are simulated. No payment is taken.
-- Sign-up codes are emailed, but login limits and password reset are not finished, so the application must not be opened to the public yet.
+- Sign-up codes are emailed, but password reset is not finished, so the application must not be opened to the public yet.
 
 **Contents:** [Features](#features) · [Technology](#technology) · [Architecture](#architecture) ·
 [Engineering highlights](#engineering-highlights) · [Local setup](#local-setup) · [Configuration](#configuration) ·

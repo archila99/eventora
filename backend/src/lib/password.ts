@@ -11,6 +11,10 @@ export function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, BCRYPT_COST);
 }
 
+export function verifyPassword(password: string, hash: string): Promise<boolean> {
+  return bcrypt.compare(password, hash);
+}
+
 /** Stricter policy for administrator and seeded accounts. Returns the problem, or null if acceptable. */
 export function privilegedPasswordProblem(password: string, email: string): string | null {
   if ([...password].length < MIN_PRIVILEGED_PASSWORD_LENGTH) return `Password must be at least ${MIN_PRIVILEGED_PASSWORD_LENGTH} characters`;

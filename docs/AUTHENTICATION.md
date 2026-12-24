@@ -52,6 +52,20 @@ only to this host.
 **Requests from other websites.** Browsers may attach cookies to requests that other sites start. The API therefore refuses any
 change whose `Origin` header isn't exactly `FRONTEND_URL`, and any body that isn't JSON.
 
+## Login limits
+
+| Failed logins | Limit |
+|---|---|
+| One account from one client | 5 in 15 minutes |
+| One account from anywhere | 100 an hour |
+| One client, any account | 100 in 15 minutes |
+
+- Each attempt is counted before the password is checked, and given back if the login succeeds. Parallel guesses can't avoid this.
+- Limits end by themselves. Nothing locks an account permanently, because anyone could then lock out a real user.
+- Unknown, deactivated and wrong-password logins get the same reply and take about as long.
+- The audit log records sign-ups, logins, failed and blocked logins, and logouts by user. For unknown accounts nothing is recorded, because
+  people sometimes type a password into the email field.
+
 ## Permissions
 
 | Role | Granted by |
@@ -82,7 +96,6 @@ also requires an exact HTTPS frontend address.
 ## Not implemented yet
 
 - Password reset. The "Forgot password" page only explains that it is unavailable
-- Limits on repeated login attempts
 - Stronger password rules for ordinary accounts, which need only 6 characters
 - A second administrator, or a dedicated recovery command
 

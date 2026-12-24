@@ -3,12 +3,12 @@
 [k6](https://grafana.com/docs/k6/latest/) scripts that put load on a **local** Eventora server. They check response times and
 errors, not whether bookings are correct; the [concurrency tests](../docs/TESTING.md) do that.
 
-Never run them against production. `load.js` signs in repeatedly, and each login adds a session row to the database.
+Never run them against production. `load.js` signs in once and shares that session.
 
 | Script | Load | Requests |
 |---|---|---|
 | `smoke.js` | 20 virtual users for 10 seconds | Health, events and venues, without signing in |
-| `load.js` | 50 virtual users for 30 seconds | Health, events, login, event details and the user's reservations |
+| `load.js` | 50 virtual users for 30 seconds | Health, events, event details and the user's reservations |
 
 ## Running
 

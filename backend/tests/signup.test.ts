@@ -22,7 +22,7 @@ prisma.$use(async (params, next) => { await hook?.(params); return next(params);
 const mine = { email: { startsWith: 'signup_', endsWith: '@example.invalid' } };
 async function clean() {
   await verifyDatabase(); hook = undefined; outbox.failWith = undefined; outbox.sent.length = 0;
-  await prisma.signupChallenge.deleteMany({ where: mine }); await prisma.user.deleteMany({ where: mine });
+  await prisma.signupChallenge.deleteMany({ where: mine }); await prisma.auditLog.deleteMany({ where: { user: mine } }); await prisma.user.deleteMany({ where: mine });
   await prisma.authThrottle.deleteMany();
 }
 before(async () => {
@@ -67,6 +67,7 @@ test('the emailed code creates the account, signs in and leaves no sign-up behin
   const done = await verify(cookie, ` ${code.slice(0, 3)} ${code.slice(3)} `); assert.equal(done.status, 201, done.text);
   const me = JSON.parse((await send('/me', done.cookie('session'), undefined, 'GET')).text);
   assert.equal(me.email, email); assert.equal(me.name, 'New'); assert.equal(me.role, 'ARTIST'); assert.ok(me.emailVerifiedAt);
+  assert.equal(await prisma.auditLog.count({ where: { action: 'ACCOUNT_CREATED', userId: me.id } }), 1);
   assert.equal(await prisma.signupChallenge.count({ where: { email } }), 0); assert.equal((await verify(cookie, code)).status, 410);
   assert.equal((await login(email)).status, 200);
 });

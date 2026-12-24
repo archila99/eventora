@@ -11,7 +11,8 @@ what is only planned.
 | Migrations with separate owner and application roles | Implemented; tested on PostgreSQL 14, not yet on 16 |
 | First-administrator command | Implemented and tested |
 | Email verification and sign-up limits | Implemented and tested with a simulated provider; not yet with Resend |
-| Login attempt limits and password reset | **Not implemented.** Block public launch |
+| Login attempt limits | Implemented and tested |
+| Password reset | **Not implemented.** Blocks public launch |
 | Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
 | Server, Nginx, TLS and DNS | Planned, not verified |
 | Backups, restore tests and monitoring | **Not implemented** |
