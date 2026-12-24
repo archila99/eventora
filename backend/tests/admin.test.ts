@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
-import bcrypt from 'bcryptjs';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../src/lib/prisma.js';
 import { createApp } from '../src/app.js';
@@ -37,12 +36,12 @@ before(async () => {
 afterEach(async () => { failAudit = false; await removeOwnedRows(); });
 after(async () => { server?.close(); await prisma.$disconnect(); });
 
-test('creates a normalised, verified administrator with a bcrypt hash and one audit record', async () => {
+test('creates a normalised, verified administrator with a scrypt hash and one audit record', async () => {
   const admin = await createInitialAdmin(input());
   assert.deepEqual(Object.keys(admin).sort(), ['email', 'id', 'name'], 'the hash is not returned');
   const row = await prisma.user.findUniqueOrThrow({ where: { id: admin.id } });
   assert.equal(row.email, 'chief.0@example.invalid'); assert.equal(row.name, 'Chief'); assert.equal(row.role, 'ADMIN');
-  assert.ok(row.emailVerifiedAt); assert.match(row.password, /^\$2[aby]\$10\$/); assert.ok(await bcrypt.compare(password, row.password));
+  assert.ok(row.emailVerifiedAt); assert.match(row.password, /^\$scrypt\$ln=15,r=8,p=3\$/);
   const logs = await prisma.auditLog.findMany({ where: { entityId: admin.id } });
   assert.deepEqual(logs.map(l => l.action), ['ADMIN_PROVISIONED']);
   assert.ok(!logs[0].details!.includes(password) && !logs[0].details!.includes(row.password));
@@ -53,7 +52,7 @@ test('creates a normalised, verified administrator with a bcrypt hash and one au
 });
 
 test('invalid emails, names and weak passwords create nothing', async () => {
-  for (const bad of [{ email: 'not-an-email' }, { email: '' }, { name: '  ' }, { password: 'Short-1x' }, { password: 'x'.repeat(80) }]) {
+  for (const bad of [{ email: 'not-an-email' }, { email: '' }, { name: '  ' }, { password: 'Short-1x' }, { password: 'x'.repeat(80) }, { password: 'Quartz-violin-' }]) {
     await assert.rejects(createInitialAdmin({ ...input(), ...bad }), AdminProvisioningError);
   }
   assert.equal(await prisma.user.count({ where: { role: 'ADMIN' } }), 0);

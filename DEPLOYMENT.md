@@ -12,7 +12,7 @@ what is only planned.
 | First-administrator command | Implemented and tested |
 | Email verification and sign-up limits | Implemented and tested with a simulated provider; not yet with Resend |
 | Login attempt limits | Implemented and tested |
-| Password reset | **Not implemented.** Blocks public launch |
+| Password reset and change | Implemented; tested with a simulated email provider |
 | Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
 | Server, Nginx, TLS and DNS | Planned, not verified |
 | Backups, restore tests and monitoring | **Not implemented** |
@@ -54,6 +54,7 @@ The README lists [every setting](README.md#configuration). In production:
   as well, use 2. A wrong value makes all visitors share one limit, or lets them avoid it.
 - `EMAIL_PROVIDER=resend`, with `EMAIL_FROM` and a `RESEND_API_KEY` used only in production. The server refuses to start without them.
   Keep click tracking off in Resend, because it rewrites links. Check delivery with `node dist/cli/testEmail.js`.
+- The server needs outgoing HTTPS to `api.resend.com` and `api.pwnedpasswords.com`.
 - `DATABASE_URL` uses `eventora_app` with a password. `MIGRATION_DATABASE_URL` belongs only in the migration step, never in the running app's environment.
 - `VITE_API_URL=https://eventora.alibekkerimov.dev` must be set when the frontend is **built**, because Vite embeds it.
 
@@ -120,6 +121,7 @@ with a **different** email address. The old account is signed out everywhere imm
 - Expired reservations are released by a timer inside the application process. No separate scheduler is needed.
 - Resend's free plan sends 100 emails a day. Automated sign-ups could use up the sign-up share, so before launch move to a paid plan or add
   a bot check.
+- Each password check uses about 32 MB for a moment, at most three at once. Measure this on the server before launch.
 - New image uploads are not accepted. Events use the bundled images.
 
 ## If a credential is ever committed

@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { config } from "../config/env.js";
+import { RequestError } from "./requestError.js";
 
 const CONTENT_POLICY = [
   "default-src 'self'",
@@ -28,11 +29,6 @@ export function securityHeaders(_req: Request, res: Response, next: NextFunction
 export function noStore(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "no-store");
   next();
-}
-
-/** A request refused before it reaches a route. The message is always safe to show. */
-export class RequestError extends Error {
-  constructor(public status: number, message: string, public retryAfterSeconds?: number) { super(message); }
 }
 
 /** PostgreSQL cannot store NUL characters, so refuse them instead of failing at the database. */

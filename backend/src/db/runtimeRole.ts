@@ -7,6 +7,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 export const RUNTIME_PRIVILEGES: Record<string, string> = {
   User: "SELECT, INSERT, UPDATE",
   SignupChallenge: "SELECT, INSERT, UPDATE, DELETE",
+  PasswordResetToken: "SELECT, INSERT, UPDATE, DELETE",
   AuthThrottle: "SELECT, INSERT, UPDATE, DELETE",
   // Replaced by SignupChallenge. Access stays until the table is dropped, so that a rollback still works.
   PendingSignupSession: "SELECT, INSERT, UPDATE",

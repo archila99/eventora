@@ -55,12 +55,14 @@ export async function insertSession(tx: Prisma.TransactionClient, userId: string
 /**
  * Signs a user in. `checkedPassword` is the hash the caller compared: if it has changed since, or
  * the account was deactivated meanwhile, there is no session and the result is null.
+ * `upgradedPassword` is a stronger hash of the same password, saved at the same time.
  */
-export async function createSession(userId: string, checkedPassword?: string): Promise<string | null> {
+export async function createSession(userId: string, checkedPassword: string, upgradedPassword?: string): Promise<string | null> {
   return prisma.$transaction(async (tx) => {
     const user = await lockUser(tx, userId);
     if (!user || user.deletedAt) return null;
-    if (checkedPassword !== undefined && user.password !== checkedPassword) return null;
+    if (user.password !== checkedPassword) return null;
+    if (upgradedPassword) await tx.user.update({ where: { id: userId }, data: { password: upgradedPassword } });
     await auditLog("LOGIN", "User", userId, userId, undefined, tx);
     return insertSession(tx, userId);
   });

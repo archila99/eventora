@@ -13,6 +13,7 @@ import MyReservations from "./pages/MyReservations";
 import MyTickets from "./pages/MyTickets";
 import VerifyEmail from "./pages/VerifyEmail";
 import ForgotPassword from "./pages/ForgotPassword";
+import Account from "./pages/Account";
 import ResetPassword from "./pages/ResetPassword";
 
 function PrivateRoute({
@@ -62,6 +63,14 @@ function AppRoutes() {
           element={
             <PrivateRoute requireVerified>
               <Dashboard />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="account"
+          element={
+            <PrivateRoute>
+              <Account />
             </PrivateRoute>
           }
         />

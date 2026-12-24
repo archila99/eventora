@@ -1,90 +1,81 @@
-import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { auth } from "../api";
+import { useAuth } from "../AuthContext";
+import { NewPasswordFields } from "../components/NewPasswordFields";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../components/ui/card";
-import { Input } from "../components/ui/input";
+
+const tokenIn = (hash: string) => new URLSearchParams(hash.slice(1)).get("token");
 
 export default function ResetPassword() {
-  const location = useLocation();
-  const emailFromState = (location.state as { email?: string } | null)?.email ?? "";
-  const [email, setEmail] = useState(emailFromState);
-  const [code, setCode] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [token, setToken] = useState(() => tokenIn(window.location.hash));
+  const [password, setPassword] = useState("");
+  const [repeated, setRepeated] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+  const { sessionStarted } = useAuth();
+
+  // Keep the token in memory only, so it doesn't stay in the address bar or browser history.
+  useEffect(() => {
+    const take = () => {
+      const found = tokenIn(window.location.hash);
+      if (!found) return;
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+      setToken(found);
+      setDone(false);
+      setError("");
+    };
+    take();
+    // Opening another link in the same tab changes only the hash and does not reload the page.
+    window.addEventListener("hashchange", take);
+    return () => window.removeEventListener("hashchange", take);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!token) return;
+    if (password !== repeated) return setError("The two passwords are different");
     setError("");
-    setError("Password reset is not available in the OTP-only demo. Please create a new account.");
+    setLoading(true);
+    try {
+      await auth.resetPassword(token, password);
+      setDone(true);
+      // Every session has ended, including one in this browser.
+      await sessionStarted();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="mx-auto mt-6 w-full max-w-sm px-1 sm:mt-10">
       <Card className="shadow-sm">
         <CardHeader className="space-y-2">
-          <CardTitle>Set new password</CardTitle>
+          <CardTitle>{done ? "Password changed" : "Choose a new password"}</CardTitle>
           <CardDescription>
-            Password reset is not available in the OTP-only demo.
+            {done ? "You have been signed out everywhere. Please log in with your new password."
+              : token ? "You will then be signed out on all devices."
+              : "This page needs the complete link from your email."}
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Email</label>
-              <Input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                autoComplete="email"
-                placeholder="you@example.com"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">6-digit code</label>
-              <Input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="000000"
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                className="w-32 font-mono tracking-[0.25em]"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">New password</label>
-              <Input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                required
-                minLength={6}
-                autoComplete="new-password"
-                placeholder="At least 6 characters"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Confirm new password</label>
-              <Input
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-                minLength={6}
-                autoComplete="new-password"
-                placeholder="Same as above"
-              />
-            </div>
-            <Button type="submit" className="w-full min-h-[44px] text-base">
-              Go to register
-            </Button>
-            <p className="text-sm text-muted-foreground text-center">
-              <Link to="/register">Register</Link> · <Link to="/login">Back to login</Link>
-            </p>
-          </form>
+        <CardContent className="space-y-4">
+          {!done && token && (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+              <NewPasswordFields password={password} repeated={repeated} onPassword={setPassword} onRepeated={setRepeated} />
+              <Button type="submit" className="w-full min-h-[44px] text-base" disabled={loading}>
+                {loading ? "Saving…" : "Save new password"}
+              </Button>
+            </form>
+          )}
+          <p className="text-sm text-muted-foreground">
+            {!done && <><Link to="/forgot-password">Ask for a new link</Link> · </>}
+            <Link to="/login">Log in</Link>
+          </p>
         </CardContent>
       </Card>
     </div>

@@ -1,4 +1,4 @@
-import { RequestError } from "../lib/httpSecurity.js";
+import { RequestError } from "../lib/requestError.js";
 import { authHmac } from "../lib/authHmac.js";
 import { prisma, utc } from "../lib/prisma.js";
 
@@ -17,9 +17,17 @@ export const LIMITS = {
   loginPerAccountAndAddress: { name: "login-pair", max: 5, windowMs: 15 * MINUTE },
   loginPerAccount: { name: "login-account", max: 100, windowMs: HOUR },
   loginPerAddress: { name: "login-ip", max: 100, windowMs: 15 * MINUTE },
+  resetPerAddress: { name: "reset-ip", max: 10, windowMs: HOUR },
+  resetPerEmail: { name: "reset-email", max: 3, windowMs: HOUR },
+  passwordCheck: { name: "password-check", max: 5, windowMs: 15 * MINUTE },
 } satisfies Record<string, Limit>;
 
 export type Use = { key: string; count: number; allowed: boolean; retryAfter: number };
+
+function currentKey(limit: Limit, subject: string, now: number) {
+  const windowEnd = (Math.floor(now / limit.windowMs) + 1) * limit.windowMs;
+  return { windowEnd, key: authHmac("throttle", limit.name, subject, windowEnd) };
+}
 
 /**
  * Counts one use and says whether it is within the limit. The count lives in PostgreSQL and rises
@@ -27,8 +35,7 @@ export type Use = { key: string; count: number; allowed: boolean; retryAfter: nu
  * Windows are fixed and end together (days at midnight UTC). Subjects are stored only as hashes.
  */
 export async function countUse(limit: Limit, subject: string, now = Date.now()): Promise<Use> {
-  const windowEnd = (Math.floor(now / limit.windowMs) + 1) * limit.windowMs;
-  const key = authHmac("throttle", limit.name, subject, windowEnd);
+  const { windowEnd, key } = currentKey(limit, subject, now);
   const [{ count }] = await prisma.$queryRaw<Array<{ count: number }>>`
     INSERT INTO "AuthThrottle" (key, count, "expiresAt") VALUES (${key}, 1, ${utc(new Date(windowEnd))})
     ON CONFLICT (key) DO UPDATE SET count = "AuthThrottle".count + 1 RETURNING count`;
@@ -41,9 +48,11 @@ export async function refundUse(use: Use): Promise<void> {
 }
 
 /** Forgets all earlier uses in this window. */
-export async function resetUses(use: Use): Promise<void> {
+export async function resetUses(use: Pick<Use, "key">): Promise<void> {
   await prisma.authThrottle.deleteMany({ where: { key: use.key } });
 }
+
+export const forgetUses = (limit: Limit, subject: string) => resetUses(currentKey(limit, subject, Date.now()));
 
 export function tooManyAttempts(retryAfter: number): RequestError {
   const minutes = Math.ceil(retryAfter / 60);

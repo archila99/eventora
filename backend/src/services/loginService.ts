@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { auditLog } from "../lib/audit.js";
-import { hashPassword, verifyPassword } from "../lib/password.js";
+import { hashPassword, needsRehash, verifyPassword } from "../lib/password.js";
 import { prisma } from "../lib/prisma.js";
 import { createSession } from "./sessionService.js";
 import { countUse, LIMITS, refundUse, resetUses, tooManyAttempts } from "./throttleService.js";
@@ -31,7 +31,7 @@ export async function login(email: string, password: string, clientAddress: stri
     if (user) await auditLog("LOGIN_FAILED", "User", user.id, user.id);
     return null;
   }
-  const token = await createSession(user.id, user.password);
+  const token = await createSession(user.id, user.password, needsRehash(user.password) ? await hashPassword(password) : undefined);
   if (!token) return null;
   await Promise.all([resetUses(pair), refundUse(account), refundUse(address)]);
   return { token, user };

@@ -9,7 +9,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 **Status: in development and not deployed.**
 
 - Purchases are simulated. No payment is taken.
-- Sign-up codes are emailed, but password reset is not finished, so the application must not be opened to the public yet.
+- Sign-up codes are emailed, but the final security review is not finished, so the application must not be opened to the public yet.
 
 **Contents:** [Features](#features) · [Technology](#technology) · [Architecture](#architecture) ·
 [Engineering highlights](#engineering-highlights) · [Local setup](#local-setup) · [Configuration](#configuration) ·
@@ -33,7 +33,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 | Artists | Publish events into free venue slots without prior approval; view their own events; comment and reply |
 | Administrators | Manage venues and time slots; change capacity; cancel events; refund tickets; deactivate users; delete comments; read the audit log |
 
-**Not available yet:** password reset, real payments, image uploads and editing a published event.
+**Not available yet:** real payments, image uploads and editing a published event.
 
 ## Technology
 
@@ -44,7 +44,7 @@ Versions are the ones installed from the lockfiles.
 | Frontend | React 18.3, React Router 6.30, Vite 5.4, TypeScript 5.6, Tailwind CSS 3.4, Radix UI |
 | Backend | Express 4.22, TypeScript 5.9, Zod 3.25 |
 | Database | PostgreSQL, Prisma 5.22 |
-| Authentication and security | Server-side sessions in HttpOnly cookies, bcryptjs 2.4 |
+| Authentication and security | Server-side sessions in HttpOnly cookies, scrypt password hashes, [Resend](https://resend.com) for email |
 | Testing | Node.js test runner, k6 for load testing |
 | Deployment | Docker and Nginx are planned, not working yet |
 
@@ -129,7 +129,7 @@ You need Git, Node.js 20 or later, npm, and a running PostgreSQL server with its
    npm run db:migrate
    ```
 
-5. **Add demo data** (optional). First set `SEED_DEMO_PASSWORD` in `backend/.env` to a password of 14 to 72 characters.
+5. **Add demo data** (optional). First set `SEED_DEMO_PASSWORD` in `backend/.env` to a password of 15 to 128 characters.
 
    ```bash
    NODE_ENV=development npm run db:seed -- --confirm eventora_dev

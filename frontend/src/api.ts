@@ -72,6 +72,11 @@ export const auth = {
   login: (email: string, password: string) =>
     api<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   me: (signal?: AbortSignal) => api<User>("/auth/me", signal ? { signal } : {}),
+  forgotPassword: (email: string) => api<{ ok: boolean }>("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) }),
+  resetPassword: (token: string, password: string) =>
+    api<{ ok: boolean }>("/auth/password/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api<{ ok: boolean }>("/auth/password/change", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) }),
   logout: () => api<{ ok: boolean }>("/auth/logout", { method: "POST" }),
 };
 

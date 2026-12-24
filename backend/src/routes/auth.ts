@@ -7,12 +7,16 @@ import { auditLog } from "../lib/audit.js";
 import { clientAddress } from "../lib/clientAddress.js";
 import { clearSessionCookie, clearSignupCookie, sessionToken, setSessionCookie, setSignupCookie, signupSecret } from "../lib/sessionCookie.js";
 import { login } from "../services/loginService.js";
+import { changePassword, requestPasswordReset, resetPassword } from "../services/passwordService.js";
 import { endSession } from "../services/sessionService.js";
 import { findSignup, resendCode, startSignup, verifySignup } from "../services/signupService.js";
 
+// The real rules are in passwordProblem; this only refuses absurd sizes early.
+const newPassword = z.string().max(1000);
+
 const registerSchema = z.object({
   email: emailAddress,
-  password: z.string().min(6),
+  password: newPassword,
   name: z.string().trim().min(1).max(100),
   role: z.enum(["USER", "ARTIST"]),
 });
@@ -81,6 +85,28 @@ authRouter.post("/login", asyncHandler(async (req, res) => {
   if (previous) await endSession(previous);
   setSessionCookie(res, token);
   return res.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role, emailVerifiedAt: user.emailVerifiedAt } });
+}));
+
+authRouter.post("/password/forgot", asyncHandler(async (req, res) => {
+  const parsed = z.object({ email: emailAddress }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Enter a valid email address" });
+  await requestPasswordReset(parsed.data.email, clientAddress(req));
+  return res.status(202).json({ ok: true });
+}));
+
+authRouter.post("/password/reset", asyncHandler(async (req, res) => {
+  const parsed = z.object({ token: z.string().min(1).max(200), password: newPassword }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid request" });
+  await resetPassword(parsed.data.token, parsed.data.password, clientAddress(req));
+  return res.json({ ok: true });
+}));
+
+authRouter.post("/password/change", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
+  const parsed = z.object({ currentPassword: z.string().max(1000), newPassword }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid request" });
+  const { userId, email, role } = req.user!;
+  setSessionCookie(res, await changePassword(userId, email, role, parsed.data.currentPassword, parsed.data.newPassword));
+  return res.json({ ok: true });
 }));
 
 authRouter.get("/me", authMiddleware, (req: AuthRequest, res) => {
