@@ -21,9 +21,11 @@
     "test": "npm --prefix backend run test",
     "test:integration": "npm --prefix backend run test:integration",
     "test:concurrency": "npm --prefix backend run test:concurrency",
-    "typecheck": "npm --prefix backend run typecheck"
+    "test:browser": "npm --prefix backend run test:integration -- browser",
+    "typecheck": "npm --prefix backend run typecheck && backend/node_modules/.bin/tsc -p e2e"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "concurrently": "^8.2.2",
     "wait-on": "^8.0.1"
   }
