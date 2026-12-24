@@ -43,14 +43,16 @@ Set `CONCURRENCY_ITERATIONS=100` to repeat the last-ticket race more often.
 
 ## Latest full run
 
-Commit `0984a26`, 23 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24:
+Commit `6927e3f`, 24 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24:
 
-- 24 of 24 tests without a database passed.
-- 34 of 34 database tests passed.
+- 47 of 47 tests without a database passed.
+- 73 of 73 database tests passed.
 - Type checks and both production builds passed.
 
-**Browser checks:** 26 checks in Chrome also passed on that code, covering registration, booking, purchase and administration.
-They used a one-off script that is **not in this repository**, so they can't be rerun from here.
+**Browser checks:** sign-up, password reset, password change and the session list also passed in Chrome on that code, with sign-up, reset
+and the session list at a width of 320 pixels. They used one-off scripts that are **not in this repository**, so they can't be rerun from here.
+
+**Emails** were captured by a simulated provider. Delivery through Resend has not been tested.
 
 **Not measured:** code coverage and performance. There is no continuous integration yet, and PostgreSQL 16, the planned
 production version, has not been tested.

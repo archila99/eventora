@@ -119,5 +119,6 @@ also requires an exact HTTPS frontend address.
 ## Not implemented yet
 
 - A second administrator, or a dedicated recovery command
+- A bot check on sign-up. Until there is one, or a larger email plan, someone could use up the daily email allowance
 
 The [roadmap](../README.md#roadmap) covers these.

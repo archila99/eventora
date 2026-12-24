@@ -216,10 +216,10 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 
 ## Testing
 
-The repository has 58 automated tests: 24 need no database, and 34 run against real PostgreSQL. They cover booking races,
-rollback, sessions, administrator creation, constraints and role permissions.
+The repository has 120 automated tests: 47 need no database, and 73 run against real PostgreSQL. They cover booking races,
+rollback, sign-up, login limits, sessions, password reset, administrator creation, constraints and role permissions.
 
-All 58 passed on commit `0984a26` on 23 December 2026. There is no continuous integration, coverage figure or published
+All 120 passed on commit `6927e3f` on 24 December 2026. There is no continuous integration, coverage figure or published
 performance result yet. See [Testing](docs/TESTING.md).
 
 ## Project structure
