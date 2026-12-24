@@ -1,4 +1,4 @@
-Place the six static event images here:
+The six images artists can choose for an event:
 
 - `city-1.jpg`
 - `city-2.jpg`
@@ -7,7 +7,6 @@ Place the six static event images here:
 - `city-5.jpg`
 - `city-6.jpg`
 
-They are referenced by the app as:
-
-- `/images/city-1.jpg` … `/images/city-6.jpg`
+The app serves them as `/images/city-1.jpg` to `/images/city-6.jpg`. The allowed list is in
+[`shared/eventImages.ts`](../../../shared/eventImages.ts).
 

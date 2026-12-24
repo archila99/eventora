@@ -1,43 +1,110 @@
 # Eventora
 
-A full-stack event ticketing application with administrators, artists and attendees, venues, time slots, and
-reservations that stay correct under concurrent demand. Ticket purchases are simulated: no payment is taken.
+Eventora is a full-stack event ticketing application. Artists publish events, attendees reserve and buy tickets, and
+administrators manage venues, capacity and refunds.
 
-**Status:** in development and not publicly deployed. Sign-up codes are currently shown in the browser
-instead of being emailed, so the app must not be exposed to the public yet. See [DEPLOYMENT.md](DEPLOYMENT.md).
+The main engineering problem is selling a limited number of tickets correctly when many people act at once. The project
+focuses on transactional booking, database integrity, secure sign-in and role-based access.
+
+**Status: in development and not deployed.**
+
+- Purchases are simulated. No payment is taken.
+- Email verification is not real yet: sign-up codes are shown on screen instead of being emailed. The application must not be opened to the public until this changes.
+
+**Contents:** [Features](#features) · [Technology](#technology) · [Architecture](#architecture) ·
+[Engineering highlights](#engineering-highlights) · [Local setup](#local-setup) · [Configuration](#configuration) ·
+[Commands](#commands) · [Testing](#testing) · [Project structure](#project-structure) · [Deployment](#deployment) · [Roadmap](#roadmap)
+
+| Document | Covers |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Components, booking protocol, design decisions and known limits |
+| [Database](docs/DATABASE.md) | Tables, constraints, migrations, roles and viewing data |
+| [Authentication](docs/AUTHENTICATION.md) | Registration, sessions, permissions and administrators |
+| [API](docs/API.md) | Every endpoint and who can use it |
+| [Testing](docs/TESTING.md) | Running the tests and the latest results |
+| [Deployment](DEPLOYMENT.md) | Planned production setup and what blocks it |
 
 ## Features
 
-- **Administrators** manage venues and time slots, change event capacity, cancel events, refund tickets, deactivate users, and read the audit log.
-- **Artists** publish events into free venue slots without prior approval.
-- **Attendees** reserve one or two tickets per event, held for 10 minutes, then confirm the simulated purchase. They can also comment on events.
+| Who | Can do today |
+|---|---|
+| Visitors | Browse events by date, see availability, read comments, register |
+| Attendees | Reserve one or two tickets per event, held for 10 minutes; confirm a simulated purchase; view reservations and tickets; comment and reply |
+| Artists | Publish events into free venue slots without prior approval; view their own events; comment and reply |
+| Administrators | Manage venues and time slots; change capacity; cancel events; refund tickets; deactivate users; delete comments; read the audit log |
 
-## Tech stack
+**Not available yet:** emailed verification codes, password reset, real payments, image uploads and editing a published event.
 
-- **Backend:** Node.js, Express, TypeScript, Prisma, PostgreSQL
-- **Frontend:** React, Vite, TypeScript, React Router, Tailwind CSS
-- **Authentication:** 15-minute JWT access tokens, plus rotating single-use refresh tokens in an HttpOnly cookie
+## Technology
+
+Versions are the ones installed from the lockfiles.
+
+| Area | Used |
+|---|---|
+| Frontend | React 18.3, React Router 6.30, Vite 5.4, TypeScript 5.6, Tailwind CSS 3.4, Radix UI |
+| Backend | Express 4.22, TypeScript 5.9, Zod 3.25 |
+| Database | PostgreSQL, Prisma 5.22 |
+| Authentication and security | jsonwebtoken 9.0, bcryptjs 2.4, HttpOnly refresh cookies |
+| Testing | Node.js test runner, k6 for load testing |
+| Deployment | Docker and Nginx are planned, not working yet |
+
+Tested with Node.js 22.21 and PostgreSQL 14.24. PostgreSQL 16 is the planned production version and has not been tested.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    UI["React frontend"] -->|"JSON over HTTP"| API["Express REST API"]
+    API --> MW["Authentication, role checks and validation"]
+    MW --> SVC["Services"]
+    JOB["Reservation expiry worker"] --> SVC
+    SVC --> PRISMA["Prisma ORM"]
+    PRISMA --> PG[("PostgreSQL")]
+```
+
+This is how the application runs today. The expiry worker is a timer inside the API process. The
+[planned production setup](DEPLOYMENT.md#target-design) is separate and has not been built.
+
+## Engineering highlights
+
+| What Eventora does | Source |
+|---|---|
+| Locks the event row before every booking change, then checks capacity again, so competing requests take turns | [`bookingService.ts`](backend/src/services/bookingService.ts) |
+| Commits each reservation or purchase together with its audit record, or neither | [`bookingService.ts`](backend/src/services/bookingService.ts) |
+| Limits how long it waits for locks, and retries only deadlocks and serialisation failures | [`bookingTransaction.ts`](backend/src/lib/bookingTransaction.ts) |
+| Releases expired reservations in the background, re-checking each one under lock | [`expireReservations.ts`](backend/src/jobs/expireReservations.ts) |
+| Backs up application rules with CHECK constraints and a partial unique index | [`booking_integrity`](backend/prisma/migrations/20261115120000_booking_integrity/migration.sql) |
+| Replaces each refresh token when it is used, and stores only its hash | [`routes/auth.ts`](backend/src/routes/auth.ts), [`refreshToken.ts`](backend/src/lib/refreshToken.ts) |
+| Refuses to start with missing, weak or unsafe settings | [`parseEnv.ts`](backend/src/config/parseEnv.ts) |
+| Creates the first administrator only from a terminal, never through the API | [`createAdmin.ts`](backend/src/cli/createAdmin.ts) |
+| Runs as a database role that cannot change the schema or rewrite the audit log | [`runtimeRole.ts`](backend/src/db/runtimeRole.ts) |
+
+PostgreSQL provides the locks, atomic commits and constraint checks, and Prisma provides the transaction API. Eventora's part is
+using them consistently in every operation that affects ticket inventory. Tests cover the known races on one database server;
+they do not prove that every possible race is excluded. [Architecture](docs/ARCHITECTURE.md#booking-protocol) explains the
+reasoning and the limits.
 
 ## Local setup
 
-You need Node.js 20 or later, npm, and a PostgreSQL server with its `psql` client. PostgreSQL 16 is the target
-version; the test suite has so far been run on PostgreSQL 14.
+You need Git, Node.js 20 or later, npm, and a running PostgreSQL server with its `psql` client.
 
-1. **Install dependencies**
+1. **Get the code and install dependencies**
 
    ```bash
+   git clone https://github.com/archila99/Event-Posting-App.git
+   cd Event-Posting-App
    npm install
    ```
 
-2. **Create the development database and its roles.** Run this as a PostgreSQL administrator. On Homebrew that is
-   usually your own account; otherwise set `PGUSER`, `PGHOST` and `PGPORT` first.
+2. **Create the development database and its roles.** Run this as a PostgreSQL superuser. On Homebrew that is usually your own
+   account; otherwise set `PGUSER`, `PGHOST` and `PGPORT` first.
 
    ```bash
    npm run db:provision:dev
    ```
 
-   This creates `eventora_dev` and two roles. It stops with an error if the database already exists and never alters one.
-   If your server requires passwords, set them with `\password eventora_migrator` and `\password eventora_app` in `psql`.
+   This creates `eventora_dev`, and stops with an error if it already exists. If your server requires passwords, set them in
+   `psql` with `\password eventora_migrator` and `\password eventora_app`.
 
 3. **Configure the backend**
 
@@ -46,46 +113,82 @@ version; the test suite has so far been run on PostgreSQL 14.
    chmod 600 backend/.env
    ```
 
-   Fill in the empty values in `backend/.env`. For a local server without passwords, the two URLs are:
+   In `backend/.env`, set both JWT secrets to different values from `openssl rand -hex 48`, and set the database URLs. For a
+   local server without passwords:
 
    ```
    DATABASE_URL=postgresql://eventora_app@localhost:5432/eventora_dev
    MIGRATION_DATABASE_URL=postgresql://eventora_migrator@localhost:5432/eventora_dev
    ```
 
-   Run `openssl rand -hex 48` twice, once for each JWT secret.
+   The frontend needs no configuration for development.
 
-4. **Create the tables, then optionally add demo data**
+4. **Create the tables**
 
    ```bash
    npm run db:migrate
+   ```
+
+5. **Add demo data** (optional). First set `SEED_DEMO_PASSWORD` in `backend/.env` to a password of 14 to 72 characters.
+
+   ```bash
    NODE_ENV=development npm run db:seed -- --confirm eventora_dev
    ```
 
-   The seed adds fictional venues, slots, events, one artist and one attendee. Their password is your own `SEED_DEMO_PASSWORD`.
+   This adds fictional venues and events, plus `demo-artist@example.com` and `demo-user@example.com`, which use that password.
 
-5. **Create an administrator** (optional). The password is typed at a hidden prompt.
+6. **Create an administrator** (optional). Without demo data you need one, to add venues and time slots.
 
    ```bash
    npm run admin:create
    ```
 
-6. **Run the app**
+7. **Start the application**
 
    ```bash
    npm run dev
    ```
 
-   Open <http://localhost:5173>. The API listens on <http://localhost:3001>.
+   Open <http://localhost:5173>. The API runs at <http://localhost:3001>.
 
-## Accounts
+To browse the data safely, set up the [read-only inspection role](docs/DATABASE.md#looking-at-development-data).
 
-No account or password is built into this repository.
+## Configuration
 
-- **Artists and attendees** register in the app. Registration never accepts the administrator role.
-- **The first administrator** is created only by `admin:create`, run by someone with shell access. It refuses to run
-  if any administrator already exists, and there is no override. See [administrator recovery](DEPLOYMENT.md#administrator-recovery).
-- **Demo accounts** exist only in `eventora_dev`, if you run the seed.
+Development reads backend settings from `backend/.env`. The production server takes them from the process environment, and the
+test runner creates its own. The server stops at startup if a setting it uses is invalid, and never prints the value.
+
+**Backend**
+
+| Variable | Purpose | Required | Default |
+|---|---|---|---|
+| `NODE_ENV` | `development`, `test` or `production` | Set explicitly in production | `development` |
+| `DATABASE_URL` | Application connection, as `eventora_app` | Yes | |
+| `JWT_ACCESS_SECRET` | Signs access tokens | Yes | |
+| `JWT_REFRESH_SECRET` | Hashes refresh tokens | Yes | |
+| `FRONTEND_URL` | The one browser origin allowed to call the API | In production, as `https` | `http://localhost:5173` |
+| `PORT` | API port | No | `3001` |
+| `ACCESS_TOKEN_EXPIRES_IN` | Access token lifetime, `1m` to `24h` | No | `15m` |
+| `REFRESH_TOKEN_EXPIRES_IN` | Refresh token lifetime, `1h` to `90d` | No | `7d` |
+| `RESERVATION_EXPIRY_MINUTES` | How long tickets are held, 1 to 1440 | No | `10` |
+
+**Commands, frontend and tests**
+
+| Variable | Purpose | Used by |
+|---|---|---|
+| `MIGRATION_DATABASE_URL` | Schema owner connection, as `eventora_migrator` | `npm run db:migrate` |
+| `INSPECTION_DATABASE_URL` | Read-only connection, as `eventora_inspector` | `npm run db:studio`, development only |
+| `SEED_DEMO_PASSWORD` | Password for the demo accounts | `npm run db:seed`, development only |
+| `VITE_API_URL` | API address without `/api`, built into the frontend | Required by `npm run build`; optional in development |
+| `TEST_DATABASE_URL` | Disposable test database | `npm run test:integration` |
+| `LOGIN_EMAIL`, `LOGIN_PASSWORD` | Throwaway account | `k6/load.js` |
+
+**Security notes**
+
+- The two JWT secrets must differ and be at least 32 bytes. Startup can't tell whether a long value is random, so always generate them.
+- Use different secrets in each environment, and never commit an `.env` file.
+- Don't give `MIGRATION_DATABASE_URL` to the running application in production.
+- Everything in `VITE_API_URL` is visible to users, so never put a secret there.
 
 ## Commands
 
@@ -94,112 +197,75 @@ Run these from the repository root.
 | Command | Purpose |
 |---|---|
 | `npm run dev` | Start the backend and frontend |
-| `npm run build` | Build both for production |
+| `npm run build` | Build both for production. Needs `VITE_API_URL` |
 | `npm run typecheck` | Type-check the backend and its tests |
-| `npm test` | Unit tests; no database needed |
-| `npm run test:integration` | All database tests; needs an isolated test database |
+| `npm test` | Tests that need no database |
+| `npm run test:integration` | Database tests |
 | `npm run test:concurrency` | Only the booking concurrency tests |
-| `npm run db:provision:dev` | Create `eventora_dev` and the database roles |
+| `npm run db:provision:dev` | Create `eventora_dev` and its roles |
 | `npm run db:migrate` | Apply migrations and set the application role's access |
-| `npm run db:seed -- --confirm eventora_dev` | Add demo data; needs `NODE_ENV=development` set |
+| `npm run db:seed -- --confirm eventora_dev` | Add demo data. Needs `NODE_ENV=development` |
 | `npm run admin:create` | Create the first administrator |
-| `npm run db:inspect:setup` | Create or refresh the read-only inspection role in `eventora_dev` |
+| `npm run db:inspect:setup` | Create or refresh the read-only inspection role |
 | `npm run db:studio` | Browse `eventora_dev` read-only at <http://localhost:5556> |
 
-The frontend build needs `VITE_API_URL`; see `frontend/.env.example`.
+Never use `prisma db push`. It skips constraints that protect bookings; see [Database](docs/DATABASE.md#migrations-not-db-push).
 
-## Configuration
+## Testing
 
-All backend settings are validated at startup by `backend/src/config`. Invalid settings stop the process with a message
-that names each variable but never shows its value.
+The repository has 58 automated tests: 24 need no database, and 34 run against real PostgreSQL. They cover booking races,
+rollback, token rotation, administrator creation, constraints and role permissions.
 
-| Variable | Required | Default |
+All 58 passed on commit `0984a26` on 23 December 2026. There is no continuous integration, coverage figure or published
+performance result yet. See [Testing](docs/TESTING.md).
+
+## Project structure
+
+```
+backend/
+  db/            Role setup and read-only inspection
+  prisma/        Schema and migrations
+  scripts/       Demo seed and database test runner
+  src/
+    cli/         Migration and administrator commands
+    config/      Settings validation
+    db/          Application role permissions
+    jobs/        Reservation expiry
+    lib/         Transactions, tokens, passwords, audit
+    middleware/  Authentication and role checks
+    routes/      HTTP endpoints
+    services/    Business rules
+  tests/         Automated tests
+docs/            Detailed documentation
+frontend/
+  public/images/ Event images
+  src/           React application
+k6/              Load test scripts
+scripts/         Copies the shared image list into both applications
+shared/          Image list used by both applications
+```
+
+## Deployment
+
+Eventora is not deployed. The plan is an OVHcloud server running Ubuntu 24.04 LTS, with Docker Compose, Nginx, HTTPS, and
+PostgreSQL on a private container network with persistent storage. `https://eventora.alibekkerimov.dev` is reserved for it in the
+plan and is not a working address. The current `Dockerfile` does not build. See [Deployment](DEPLOYMENT.md).
+
+## Roadmap
+
+| Phase | Work | Status |
 |---|---|---|
-| `NODE_ENV` | no: `development`, `test` or `production` | `development` |
-| `DATABASE_URL` | yes, using `eventora_app` | |
-| `MIGRATION_DATABASE_URL` | for `db:migrate` only, using `eventora_migrator` | |
-| `INSPECTION_DATABASE_URL` | for `db:studio` only, using `eventora_inspector` | |
-| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | yes: different, random, at least 32 bytes | |
-| `FRONTEND_URL` | in production: exact `https` origin | `http://localhost:5173` |
-| `PORT` | no | `3001` |
-| `ACCESS_TOKEN_EXPIRES_IN` | no: `1m` to `24h` | `15m` |
-| `REFRESH_TOKEN_EXPIRES_IN` | no: `1h` to `90d`, longer than the access token | `7d` |
-| `RESERVATION_EXPIRY_MINUTES` | no: `1` to `1440` | `10` |
-| `SEED_DEMO_PASSWORD` | for `db:seed` only | |
+| 1 | Security foundations and verification | Completed locally; external security closure pending |
+| 2 | Genuine email verification and authentication security | Planned |
+| 3 | Authorisation and content moderation | Planned |
+| 4 | Booking and backend reliability | Planned |
+| 5 | Frontend architecture and usability | Planned |
+| 6 | Responsive desktop and mobile redesign | Planned |
+| 7 | Production Docker configuration | Planned |
+| 8 | Comprehensive quality assurance | Planned |
+| 9 | VPS deployment | Planned |
+| 10 | CI/CD, monitoring and maintenance | Planned |
 
-Only development reads `backend/.env`. Production takes its settings from the process environment, and tests generate
-their own secrets. The older names `JWT_SECRET`, `ACCESS_TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` no longer work.
-Startup can reject short or placeholder secrets, but length does not prove randomness, so always generate them.
+## Author
 
-## Database
-
-The schema changes only through the migrations in `backend/prisma/migrations`. Do not use `prisma db push`: it skips the
-CHECK constraints and the partial unique index that protect bookings, because Prisma's schema language cannot express them.
-
-- `eventora_migrator` owns the schema and is used only by `db:migrate`.
-- `eventora_app` runs the application. It can read and write data but cannot change the schema, and the audit log is append-only for it.
-
-### Looking at the data
-
-Browse the development database with a third role, `eventora_inspector`, which can only read. Set it up once, after migrating:
-
-```bash
-npm run db:inspect:setup
-```
-
-Add this line to `backend/.env` (include a password if your server requires one), then run `npm run db:studio`:
-
-```
-INSPECTION_DATABASE_URL=postgresql://eventora_inspector@localhost:5432/eventora_dev
-```
-
-Password hashes, tokens and verification codes are not visible, and any edit made in Studio is refused by PostgreSQL.
-For SQL, use `psql -d eventora_dev -U eventora_inspector`; on `"User"`, name the columns you want, because `SELECT *` includes the hidden password.
-
-Do not run `prisma studio` directly. It uses the application role, so it shows password and token hashes, can edit data, accepts
-connections from your network, and fails on `User` because the application has no access to the unused `OtpCode` table.
-
-To make a new column or table visible, add it to both `backend/db/inspection.sql` and `backend/db/inspection.prisma`, then run the setup again.
-A test keeps the two files in step.
-
-### Changing the schema
-
-To change the schema, edit `schema.prisma` and generate SQL with `npx prisma migrate diff`, or write it by hand. Review it,
-save it in a new migration folder, and list any new table in `backend/src/db/runtimeRole.ts`. Never edit an applied migration.
-Generated SQL currently also proposes dropping three unused legacy tables and the old `VerificationCode.code` column.
-Leave that out: their removal is planned with the email verification work.
-
-## Tests
-
-Integration tests run only against a database that is named `eventora_test_*` and carries a specific comment. The runner
-refuses anything else before connecting. Create one as a PostgreSQL superuser; the tests create a temporary role to check permissions.
-
-```bash
-createdb eventora_test_local
-psql -d postgres -c "COMMENT ON DATABASE eventora_test_local IS 'eventora isolated integration tests'"
-TEST_DATABASE_URL=postgresql://YOUR_SUPERUSER@localhost:5432/eventora_test_local npm run test:integration
-```
-
-Use a fresh database if a run is interrupted. Load tests are described in [k6/README.md](k6/README.md).
-
-## API overview
-
-All paths start with `/api`.
-
-- **Auth:** `POST /auth/register`, `/auth/verify-otp`, `/auth/login`, `/auth/refresh`, `/auth/logout`; `GET /auth/me`
-- **Public:** `GET /locations`, `/time-slots`, `/events`, `/events/:id`, `/events/:id/comments`, `/health`
-- **Artist:** `POST /events`, `GET /events/my/requests`
-- **Verified users:** `POST /reservations`, `GET /reservations/my`, `/reservations/:id`; `POST /tickets/purchase/:reservationId`, `GET /tickets/my`
-- **Signed-in users:** `POST /events/:id/comments`, `DELETE /events/:id/comments/:commentId`
-- **Administrator:** create, update and deactivate `/locations` and `/time-slots`; `GET /admin/events`, `/admin/reservations`, `/admin/purchases`, `/admin/audit`, `/users`; `POST /admin/events/:id/cancel`, `/admin/tickets/:id/refund`; `PATCH /admin/events/:id/capacity`, `/admin/users/:id/deactivate`
-
-## Business rules
-
-- Each attendee can hold at most two tickets per event and one active reservation per event.
-- Unpaid reservations expire after 10 minutes and release their tickets.
-- An event's capacity cannot exceed its venue's when created; an administrator can change it later.
-- A venue can host one event per date and time slot.
-- Cancelling an event deletes it with its reservations and tickets, which frees the slot.
-- People can reply to other people's comments, but not to their own.
-
-There is no password reset yet.
+Alibek Kerimov · [github.com/archila99](https://github.com/archila99)

@@ -1,11 +1,17 @@
-# Ticket Book – safe to push to GitHub
+# Eventora
 # Do not commit: secrets, env files with credentials, build output, or IDE/OS files.
 # Committed templates: backend/.env.example, frontend/.env.example (no real secrets).
 
 # Dependencies
 node_modules/
 
-docs/
+# docs/ also holds private working notes, so only these published documents are tracked
+/docs/*
+!/docs/API.md
+!/docs/ARCHITECTURE.md
+!/docs/AUTHENTICATION.md
+!/docs/DATABASE.md
+!/docs/TESTING.md
 
 # Build output
 dist/

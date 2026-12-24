@@ -21,6 +21,18 @@ It also does not set `VITE_API_URL`, which the frontend requires.
 
 ## Target design
 
+**Planned only. None of this has been built.**
+
+```mermaid
+flowchart TD
+    USER["Browser"] -->|"HTTPS"| NGINX["Nginx on the VPS"]
+    subgraph DOCKER["Docker Compose"]
+        APP["Eventora container: API and built frontend"] -->|"Private network"| PG[("PostgreSQL 16 container")]
+        PG --> VOL["Persistent storage"]
+    end
+    NGINX -->|"127.0.0.1 only"| APP
+```
+
 - OVHcloud VPS running Ubuntu 24.04 LTS, with Docker and Docker Compose
 - Nginx on the host, terminating TLS with a Let's Encrypt certificate
 - Application container published only on `127.0.0.1`, serving both the API and the built frontend
@@ -33,7 +45,8 @@ It also does not set `VITE_API_URL`, which the frontend requires.
 
 The README lists [every setting](README.md#configuration). In production:
 
-- `NODE_ENV=production` must be set explicitly. The app then ignores `backend/.env`.
+- `NODE_ENV=production` must be set explicitly. The server then ignores `backend/.env`, but the migration command can still pick up
+  missing settings from it, because Prisma loads that file itself. Don't keep a `backend/.env` in production.
 - `FRONTEND_URL=https://eventora.alibekkerimov.dev`, with no trailing slash.
 - Generate both JWT secrets on the server and use them nowhere else.
 - `DATABASE_URL` uses `eventora_app` with a password. `MIGRATION_DATABASE_URL` belongs only in the migration step, never in the running app's environment.
@@ -104,7 +117,7 @@ default); if it may be compromised, also replace `JWT_ACCESS_SECRET` and restart
 - Expired reservations are released by a timer inside the application process. No separate scheduler is needed.
 - New image uploads are not accepted. Events use the bundled images.
 
-## If a credential was ever committed
+## If a credential is ever committed
 
-Removing a file does not remove it from Git history. An early commit of this repository contained a database password and a
-JWT secret for the previous hosting setup. Treat both as public: revoke them at the provider and never reuse them.
+Removing a file does not remove it from Git history. Treat the credential as public: revoke it at the provider and never reuse it.
+Production must use newly generated credentials that have never appeared in this repository.
