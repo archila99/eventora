@@ -20,7 +20,7 @@ test('no secret, database dump or build cache is trackable', () => {
 
 test('secret files are ignored while templates and migrations are not', () => {
   const ignored = (f: string) => git('check-ignore', '--no-index', '-q', f).status === 0;
-  for (const f of ['.env', 'backend/.env', 'backend/.env.production', '.env.deploy', 'frontend/.env.local', 'backend/.env.backup-phase1', 'server.pem', '.npmrc', 'eventora.dump']) assert.ok(ignored(f), f);
+  for (const f of ['.env', 'backend/.env', 'backend/.env.production', '.env.deploy', 'frontend/.env.local', 'backend/.env.backup-phase1', 'server.pem', '.npmrc', 'backend/.mail/x.txt', 'eventora.dump']) assert.ok(ignored(f), f);
   for (const f of ['backend/.env.example', 'frontend/.env.example', 'backend/db/provision.sql', 'backend/prisma/migrations/20990101000000_backup/migration.sql']) assert.ok(!ignored(f), f);
 });
 
@@ -29,7 +29,7 @@ test('tracked text contains no credentials', () => {
   const published = ['password' + '123', 'admin@' + 'ticketbook.com', 'user@' + 'ticketbook.com'];
   const patterns: Array<[string, RegExp]> = [
     ['private key', new RegExp('-----BEGIN [A-Z ]*PRIVATE' + ' KEY-----')],
-    ['provider token', /\b(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk_live_[A-Za-z0-9]{16,})\b/],
+    ['provider token', /\b(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk_live_[A-Za-z0-9]{16,}|re_[A-Za-z0-9]{6,}_[A-Za-z0-9]{16,})\b/],
     ['assigned secret', /\b(JWT_\w*SECRET|\w+_TOKEN_SECRET|SEED_DEMO_PASSWORD)[ \t]*[=:][ \t]*["']?[A-Za-z0-9+/_-]{16,}/],
     // A literal password in a database URL; ${...} interpolation in tests is generated at run time.
     ['database password', /postgres(?:ql)?:\/\/[^\s:/@'"`$]+:(?!PASSWORD@)[^\s@'"`$]{6,}@/],
@@ -43,7 +43,7 @@ test('tracked text contains no credentials', () => {
 
 test('environment templates leave every secret empty', () => {
   const lines = text('backend/.env.example').split('\n');
-  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
+  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'RESEND_API_KEY', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
 });
 
 test('schema changes cannot bypass migrations and application code cannot bypass validated settings', () => {
@@ -61,6 +61,11 @@ test('the migration command reads its settings before Prisma can load backend/.e
   // Any import of a Prisma value at the top of the file would run first.
   assert.doesNotMatch(text('backend/src/cli/migrate.ts'), /^import (?!type).*@prisma\/client/m);
   assert.doesNotMatch(text('backend/src/db/runtimeRole.ts'), /^import (?!type).*@prisma\/client/m);
+});
+
+test('only the email service knows which provider sends the emails', () => {
+  const mentions = files.filter(f => f.startsWith('backend/src/') && /ResendSender|api\.resend\.com/.test(text(f)));
+  assert.deepEqual(mentions.sort(), ['backend/src/email/index.ts', 'backend/src/email/resendSender.ts']);
 });
 
 test('no HTTP code can reach administrator provisioning', () => {

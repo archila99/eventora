@@ -62,6 +62,9 @@ backend/backups
 # Prisma migrations must always be included
 !backend/prisma/migrations/**/*.sql
 
+# Development emails
+**/.mail
+
 # Legacy uploads (the server creates this directory at startup)
 backend/uploads
 

@@ -166,6 +166,9 @@ test runner creates its own. The server stops at startup if a setting it uses is
 | `FRONTEND_URL` | The one browser origin allowed to call the API | In production, as `https` | `http://localhost:5173` |
 | `PORT` | API port | No | `3001` |
 | `RESERVATION_EXPIRY_MINUTES` | How long tickets are held, 1 to 1440 | No | `10` |
+| `EMAIL_PROVIDER` | `resend` sends email; `file` saves it in `backend/.mail` | In production, as `resend` | `file` |
+| `EMAIL_FROM` | Sender, such as `Name <address@example.com>` | With `resend` | |
+| `RESEND_API_KEY` | Key for [Resend](https://resend.com) | With `resend` | |
 
 **Commands, frontend and tests**
 
@@ -180,7 +183,7 @@ test runner creates its own. The server stops at startup if a setting it uses is
 
 **Security notes**
 
-- Use different passwords in each environment, and never commit an `.env` file.
+- Use different passwords and API keys in each environment, and never commit an `.env` file.
 - Don't give `MIGRATION_DATABASE_URL` to the running application in production.
 - Everything in `VITE_API_URL` is visible to users, so never put a secret there.
 
@@ -200,6 +203,7 @@ Run these from the repository root.
 | `npm run db:migrate` | Apply migrations and set the application role's access |
 | `npm run db:seed -- --confirm eventora_dev` | Add demo data. Needs `NODE_ENV=development` |
 | `npm run admin:create` | Create the first administrator |
+| `npm run email:test` | Send one real email through Resend, to check its settings |
 | `npm run db:inspect:setup` | Create or refresh the read-only inspection role |
 | `npm run db:studio` | Browse `eventora_dev` read-only at <http://localhost:5556> |
 
@@ -224,6 +228,7 @@ backend/
     cli/         Migration and administrator commands
     config/      Settings validation
     db/          Application role permissions
+    email/       Templates and delivery
     jobs/        Reservation expiry
     lib/         Transactions, passwords, cookies, audit
     middleware/  Authentication and role checks

@@ -15,14 +15,15 @@ const valid = (overrides: Record<string, string | undefined> = {}) => ({
 });
 const production = (overrides: Record<string, string | undefined> = {}) => valid({
   NODE_ENV: 'production', FRONTEND_URL: 'https://tickets.test',
-  DATABASE_URL: `postgresql://app:${random()}@db:5432/eventora`, ...overrides,
+  DATABASE_URL: `postgresql://app:${random()}@db:5432/eventora`,
+  EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'Eventora <noreply@tickets.test>', RESEND_API_KEY: `re_${random()}`, ...overrides,
 });
 /** Asserts rejection names the variable and never echoes any supplied value. */
 function rejects(env: Record<string, string | undefined>, expected: RegExp) {
   assert.throws(() => parseEnv(env), (error: unknown) => {
     assert.ok(error instanceof ConfigError);
     assert.match(error.message, expected);
-    for (const name of ['DATABASE_URL']) {
+    for (const name of ['DATABASE_URL', 'RESEND_API_KEY']) {
       const value = env[name]?.trim();
       if (value) assert.ok(!`${error.message}${error.stack}${JSON.stringify(error)}`.includes(value), `${name} value leaked`);
     }
@@ -52,6 +53,18 @@ test('empty, short and placeholder secrets are rejected', () => {
   for (const value of ['change-me-in-production', 'CHANGE_ME_'.repeat(5), 'your-own-value-goes-here-please-1234567890',
     'my-super-secret-signing-key-for-tokens-0001']) assert.match(problem(value), /looks like a placeholder/);
   assert.equal(problem(randomBytes(16).toString('hex')), 'accepted', '32 bytes is accepted');
+});
+
+test('production sends real email or does not start; tests can never send any', () => {
+  for (const EMAIL_PROVIDER of [undefined, '', 'file', 'memory']) rejects(production({ EMAIL_PROVIDER }), /EMAIL_PROVIDER must be resend in production/);
+  rejects(production({ RESEND_API_KEY: undefined }), /RESEND_API_KEY must be/); rejects(production({ RESEND_API_KEY: random() }), /RESEND_API_KEY must be/);
+  rejects(production({ EMAIL_FROM: undefined }), /EMAIL_FROM is required/);
+  for (const EMAIL_FROM of ['Eventora', 'Eventora <x>', 'a@b.test\nBcc: c@d.test', 'A <a@b.test> <c@d.test>']) rejects(production({ EMAIL_FROM }), /EMAIL_FROM must look like/);
+  const isolated = { NODE_ENV: 'test', DATABASE_URL: 'postgresql://u@127.0.0.1/eventora_test_x' };
+  assert.deepEqual(parseEnv(valid(isolated)).email, { provider: 'memory' });
+  for (const EMAIL_PROVIDER of ['resend', 'file']) rejects(production({ ...isolated, EMAIL_PROVIDER }), /EMAIL_PROVIDER must be memory/);
+  assert.deepEqual(parseEnv(valid()).email, { provider: 'file' }); rejects(valid({ EMAIL_PROVIDER: 'memory' }), /only for tests/);
+  rejects(valid({ EMAIL_PROVIDER: 'smtp' }), /must be resend, file or memory/); rejects(valid({ EMAIL_PROVIDER: 'resend' }), /EMAIL_FROM is required/);
 });
 
 test('production requires an exact https origin; development also allows http', () => {

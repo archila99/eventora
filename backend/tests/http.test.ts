@@ -7,6 +7,7 @@ import type { Server } from 'node:http';
 Object.assign(process.env, {
   NODE_ENV: 'test', DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/eventora_test_unreachable', FRONTEND_URL: 'http://localhost:5173',
 });
+for (const name of ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY']) delete process.env[name];
 const ORIGIN = 'http://localhost:5173';
 const MARKER = 'Zebra7Marker';
 const logged: string[] = [];
@@ -74,7 +75,8 @@ test('the production session cookie is bound to this host and to HTTPS', () => {
   const script = `const { setSessionCookie } = await import('./src/lib/sessionCookie.ts');
     setSessionCookie({ cookie: (name, value, options) => console.log(JSON.stringify({ name, ...options })) }, 'x');`;
   const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 15000, env: {
-    PATH: process.env.PATH, NODE_ENV: 'production', FRONTEND_URL: 'https://tickets.test', DATABASE_URL: 'postgresql://app:x7Kq@127.0.0.1:1/eventora' } });
+    PATH: process.env.PATH, NODE_ENV: 'production', FRONTEND_URL: 'https://tickets.test', DATABASE_URL: 'postgresql://app:x7Kq@127.0.0.1:1/eventora',
+    EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'noreply@tickets.test', RESEND_API_KEY: 're_' + 'x'.repeat(24) } });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), { name: '__Host-session', httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 30 * 86_400_000 });
 });
