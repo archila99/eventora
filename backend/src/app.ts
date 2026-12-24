@@ -19,6 +19,8 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   app.disable("x-powered-by");
   // Makes req.ip the real client behind that many reverse proxies. Limits per address depend on it.
   app.set("trust proxy", config.trustedProxies);
+  // Without this, ?status[not]=x would become an object and reach a database filter.
+  app.set("query parser", "simple");
   app.use(securityHeaders);
 
   // Root health check for probes — no CORS required
@@ -40,7 +42,8 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   app.use(rejectNulInUrl);
   app.use(requireOwnOrigin);
   app.use(cookieParser());
-  app.use(express.json({ reviver: rejectNulInJson }));
+  // Our frontend never compresses request bodies, and body-parser has had security problems when unpacking them.
+  app.use(express.json({ reviver: rejectNulInJson, inflate: false }));
 
   // Static endpoint for legacy local uploads (no new uploads are accepted)
   app.use("/api/uploads", express.static(uploadsDir));

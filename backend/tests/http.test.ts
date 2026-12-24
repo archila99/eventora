@@ -4,6 +4,7 @@ import { deviceName } from '../src/lib/deviceName.js';
 import { addressGroup } from '../src/lib/clientAddress.js';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import type { Server } from 'node:http';
 
 // Nothing listens on port 1: these requests must be refused before the database is needed.
@@ -97,4 +98,29 @@ test('sessions are labelled with a browser and system, never the full header', (
     ['Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1', 'Safari on iPhone'],
     [`Mozilla/5.0 (Linux; Android 16) ${chrome}`, 'Chrome on Android'], ['Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0', 'Firefox on Linux'],
     ['curl/8 <script>', 'Unknown browser'], [undefined, 'Unknown browser']] as const) assert.equal(deviceName(header), label);
+});
+
+// GHSA-27r3-jxmh-p828 reports that bytes after a compressed body can crash body-parser before 1.20.9.
+test('compressed bodies are refused before they are unpacked', async () => {
+  for (const trailing of [0, 1, 70_000]) {
+    const body = Buffer.concat([gzipSync('{"email":"a@example.invalid","password":"x"}'), Buffer.alloc(trailing, 1)]);
+    const response = await fetch(base + '/api/auth/login', { method: 'POST', body, headers: { origin: ORIGIN, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' } });
+    assert.equal(response.status, 415); await response.text();
+  }
+  assert.equal((await fetch(base + '/health')).status, 200);
+});
+
+test('query parameters are plain text, never objects that could reach a database filter', async () => {
+  const { createApp } = await import('../src/app.js'); const app = createApp({ uploadsDir: '/private/tmp/eventora-test-no-uploads' });
+  const parse = app.get('query parser fn') as (query: string) => Record<string, unknown>;
+  assert.deepEqual({ ...parse('status[not]=PUBLISHED&date=2026-01-01') }, { 'status[not]': 'PUBLISHED', date: '2026-01-01' });
+});
+
+test('a visitor cannot choose their own address with X-Forwarded-For', async () => {
+  const { createApp } = await import('../src/app.js'); const app = createApp({ uploadsDir: '/private/tmp/eventora-test-no-uploads' });
+  const trusts = (address: string, hop: number) => (app.get('trust proxy fn') as (address: string, hop: number) => boolean)(address, hop);
+  const addresses = ['203.0.113.7', '::ffff:203.0.113.7', '127.0.0.1'];
+  for (const address of addresses) assert.equal(trusts(address, 0), false, 'the default trusts nobody');
+  app.set('trust proxy', 1); // TRUSTED_PROXIES=1, behind Nginx
+  for (const address of addresses) { assert.equal(trusts(address, 0), true); assert.equal(trusts(address, 1), false, 'only the nearest hop'); }
 });
