@@ -57,7 +57,7 @@ All tests share one network address, so repeating them more than twice in one ru
 
 ## Latest full run
 
-Commit `6927e3f`, 24 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24:
+Commit `7fd94bb`, 24 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24:
 
 - 47 of 47 tests without a database passed.
 - 73 of 73 database tests passed.
