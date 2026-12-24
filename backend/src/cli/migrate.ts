@@ -6,7 +6,6 @@
 import { spawnSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
-import { PrismaClient } from "@prisma/client";
 import { loadEnvFile } from "../config/loadEnvFile.js";
 import { applyRuntimePrivileges, assertDataOnlyRole } from "../db/runtimeRole.js";
 import { OperatorMessage } from "./terminalPrompt.js";
@@ -35,6 +34,9 @@ async function main() {
     throw new OperatorMessage("Migrations and the application must use different database roles");
   }
 
+  // Imported only now: loading Prisma reads backend/.env in every environment, and the URLs
+  // above must come from the real environment in production.
+  const { PrismaClient } = await import("@prisma/client");
   const db = new PrismaClient({ datasources: { db: { url: owner.href } } });
   try {
     // Check before changing anything.

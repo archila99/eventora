@@ -45,8 +45,8 @@ flowchart TD
 
 The README lists [every setting](README.md#configuration). In production:
 
-- `NODE_ENV=production` must be set explicitly. The server then ignores `backend/.env`, but the migration command can still pick up
-  missing settings from it, because Prisma loads that file itself. Don't keep a `backend/.env` in production.
+- `NODE_ENV=production` must be set explicitly. The server and the migration command then ignore
+  `backend/.env`. Don't keep that file in production.
 - `FRONTEND_URL=https://eventora.alibekkerimov.dev`, with no trailing slash.
 - Generate both JWT secrets on the server and use them nowhere else.
 - `DATABASE_URL` uses `eventora_app` with a password. `MIGRATION_DATABASE_URL` belongs only in the migration step, never in the running app's environment.

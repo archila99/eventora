@@ -45,7 +45,7 @@ eventsRouter.get("/", asyncHandler(async (req, res, next) => {
           ...(fromDate ? { date: { gte: fromDate } } : {}),
         },
         include: {
-          artist: { select: { id: true, name: true, email: true } },
+          artist: { select: { id: true, name: true } },
           location: { select: { id: true, name: true, maxCapacity: true } },
           timeSlot: { select: { id: true, name: true, startTime: true, endTime: true } },
         },
@@ -96,7 +96,7 @@ eventsRouter.get("/:id", asyncHandler(async (req, res, next) => {
       const event = await tx.event.findUnique({
         where: { id: req.params.id },
         include: {
-          artist: { select: { id: true, name: true, email: true } },
+          artist: { select: { id: true, name: true } },
           location: { select: { id: true, name: true, maxCapacity: true } },
           timeSlot: { select: { id: true, name: true, startTime: true, endTime: true } },
         },
@@ -209,7 +209,7 @@ eventsRouter.post(
           status: "APPROVED",
         },
         include: {
-          artist: { select: { id: true, name: true, email: true } },
+          artist: { select: { id: true, name: true } },
           location: { select: { id: true, name: true } },
           timeSlot: { select: { id: true, name: true, startTime: true, endTime: true } },
         },
@@ -232,7 +232,7 @@ eventsRouter.get(
       const list = await prisma.event.findMany({
         where: { artistId: req.user!.userId, status: "APPROVED" },
         include: {
-          artist: { select: { id: true, name: true, email: true } },
+          artist: { select: { id: true, name: true } },
           location: { select: { id: true, name: true } },
           timeSlot: { select: { id: true, name: true, startTime: true, endTime: true } },
         },

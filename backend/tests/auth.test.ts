@@ -7,7 +7,7 @@ import { createApp } from '../src/app.js';
 import { config } from '../src/config/env.js';
 import { hashPassword } from '../src/lib/password.js';
 import { prisma } from '../src/lib/prisma.js';
-import { verifyDatabase } from './helpers.js';
+import { cleanup, fixture, verifyDatabase } from './helpers.js';
 
 const password = 'Quartz-lemur-42-violin';
 let server: Server; let base: string;
@@ -92,4 +92,15 @@ test('access tokens use the configured lifetime and secret, and forgeries are re
     jwt.sign(claims, config.refreshTokenSecret), jwt.sign(claims, 'change-me-in-production'), jwt.sign(claims, '', { algorithm: 'none' }),
     jwt.sign(claims, config.accessTokenSecret, { expiresIn: -1 }),
   ]) assert.equal(await me(forged), 401);
+});
+
+test('public event responses contain no email address', async () => {
+  const f = await fixture(5);
+  try {
+    await prisma.eventComment.create({ data: { eventId: f.event.id, userId: f.attendees[0].id, content: 'Looking forward to it' } });
+    for (const path of ['/events', `/events/${f.event.id}`, `/events/${f.event.id}/comments`]) {
+      const body = await (await fetch(base + path)).text();
+      assert.ok(body.includes(f.event.id), path); assert.ok(!body.includes('@example.invalid') && !body.includes('"email"'), path);
+    }
+  } finally { await cleanup(f); }
 });

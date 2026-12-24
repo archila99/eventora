@@ -159,7 +159,8 @@ export interface EventItem {
   title?: string | null;
   description?: string | null;
   imageUrl?: string | null;
-  artist: { id: string; name: string; email: string };
+  /** The email is included only in administrator responses. */
+  artist: { id: string; name: string; email?: string };
   location: { id: string; name: string; maxCapacity: number };
   timeSlot: { id: string; name: string; startTime: string; endTime: string };
 }
