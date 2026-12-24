@@ -21,9 +21,9 @@ erDiagram
     Reservation |o--o{ Ticket : holds
 ```
 
-`SignupChallenge` holds sign-ups that are not verified yet, for at most an hour, `PasswordResetToken` holds reset links, and `AuthThrottle` counts attempts. `VerificationCode` belongs to an earlier purchase
-confirmation step that verified accounts skip. `PendingSignupSession`, `RefreshToken`, `OtpCode`, `EmailVerificationCode`, `PendingRegistration` and `PendingPasswordReset`
-are unused; a later migration will remove them.
+`SignupChallenge` holds sign-ups that are not verified yet, for at most an hour. `PasswordResetToken` holds reset links, and
+`AuthThrottle` counts attempts. `VerificationCode` belongs to an earlier purchase confirmation step that was removed. The booking code
+still clears it, so it stays until that code is next changed.
 
 ## Constraints and indexes
 
@@ -36,6 +36,8 @@ are unused; a later migration will remove them.
 | One active reservation per attendee and event | Partial unique index `Reservation_one_active_user_event` |
 | One event per venue, date and time slot | Unique index on `Event` |
 | One account per email address | Unique index on `User` |
+| Roles are known values | CHECK `User_role_valid` |
+| Email addresses are stored in lowercase | CHECK `User_email_normalised` |
 
 Five more indexes support the booking and expiry queries. All of these rules are checked against a real database by
 [`database.test.ts`](../backend/tests/database.test.ts).
@@ -52,13 +54,16 @@ npm run db:migrate
 This applies pending migrations as the schema owner, then gives the application role exactly the access listed in
 [`runtimeRole.ts`](../backend/src/db/runtimeRole.ts). It fails if a new table isn't listed there.
 
+The migration `20261224160000_drop_unused_auth_tables` permanently deletes six old authentication tables. They hold only old login
+tokens, expired codes and unfinished sign-ups. To keep a copy, run `pg_dump` before migrating a database that was used before Phase 2.
+
 To change the schema:
 
 1. Edit `schema.prisma`, then write the SQL by hand or draft it with `npx prisma migrate diff`.
 2. Review it and save it in a new migration folder. Never edit an applied migration.
 3. List any new table in `runtimeRole.ts`.
 
-`migrate diff` currently also proposes dropping three unused tables and the old `VerificationCode.code` column. Leave that out.
+`migrate diff` currently also proposes dropping the old `VerificationCode.code` column. Leave that out.
 
 ## Roles
 
@@ -101,7 +106,7 @@ For SQL, use `psql -d eventora_dev -U eventora_inspector`. Name the `"User"` col
 hidden password column and is refused.
 
 Don't run `prisma studio` directly. It uses the application role, so it shows password and token hashes, can edit data, listens
-on all network interfaces, and fails on `User` because the application has no access to `OtpCode`.
+on all network interfaces.
 
 To make a new column or table visible, add it to both [`inspection.sql`](../backend/db/inspection.sql) and
 [`inspection.prisma`](../backend/db/inspection.prisma), then run the setup again. A test keeps the two in step.

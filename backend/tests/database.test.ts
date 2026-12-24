@@ -16,6 +16,8 @@ const MIGRATIONS = {
   '20261224120000_sessions': 'ec175181cf3e9e3613975db49064f34d051880385850a8045a97b03eb423bf08',
   '20261224130000_signup_challenges': '5e7d57bcdafab39cd91f3c34593d882ef19e91b846988c8edd82a8cc8b9a1c8a',
   '20261224140000_password_reset': '80e9b9a66ffd762d6b565489cca52b1d482c4ab268b513683bb2a560e7a81136',
+  '20261224150000_account_rules': '790a7b9ca71e26f6152d6d4a835c83fca08f915197f7e8975f1dfa6735ae40e3',
+  '20261224160000_drop_unused_auth_tables': '7af4fc1415ca8922d7a68056314d6d9cd21fbf9134f1804e0652013cdf6be0f6',
 };
 const names = async (query: Promise<Array<{ name: string }>>) => (await query).map(r => r.name).sort();
 
@@ -32,10 +34,10 @@ test('original migrations are unedited, recorded in order and finished', async (
   });
 });
 
-test('all five CHECK constraints exist and are validated', async () => {
+test('all seven CHECK constraints exist and are validated', async () => {
   assert.deepEqual(await names(prisma.$queryRaw`SELECT conname::text AS name FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype = 'c' AND convalidated`), [
-    'Event_capacity_positive', 'Reservation_quantity_range', 'Reservation_status_valid', 'Ticket_sold_owner', 'Ticket_status_valid']);
+    'Event_capacity_positive', 'Reservation_quantity_range', 'Reservation_status_valid', 'Ticket_sold_owner', 'Ticket_status_valid', 'User_email_normalised', 'User_role_valid']);
 });
 
 test('the one-active-reservation rule is a valid partial unique index', async () => {
@@ -50,11 +52,11 @@ test('foreign keys, unique constraints and booking indexes exist', async () => {
   const foreignKeys = await names(prisma.$queryRaw`SELECT conname::text AS name FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype = 'f' AND convalidated`);
   for (const key of ['AuditLog_userId', 'Event_artistId', 'Event_locationId', 'Event_timeSlotId', 'EventComment_eventId', 'EventComment_parentId',
-    'EventComment_userId', 'PasswordResetToken_userId', 'RefreshToken_userId', 'Reservation_eventId', 'Reservation_userId', 'Session_userId', 'Ticket_eventId', 'Ticket_reservationId',
+    'EventComment_userId', 'PasswordResetToken_userId', 'Reservation_eventId', 'Reservation_userId', 'Session_userId', 'Ticket_eventId', 'Ticket_reservationId',
     'Ticket_userId', 'VerificationCode_reservationId', 'VerificationCode_userId']) assert.ok(foreignKeys.includes(`${key}_fkey`), key);
   const unique = await names(prisma.$queryRaw`SELECT indexrelid::regclass::text AS name FROM pg_index
     WHERE indisunique AND NOT indisprimary AND indrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`);
-  for (const key of ['User_email_key', 'RefreshToken_tokenHash_key', 'Session_tokenHash_key', 'SignupChallenge_secretHash_key', 'PasswordResetToken_tokenHash_key', 'PendingSignupSession_email_key', 'Event_locationId_date_timeSlotId_key',
+  for (const key of ['User_email_key', 'Session_tokenHash_key', 'SignupChallenge_secretHash_key', 'PasswordResetToken_tokenHash_key', 'Event_locationId_date_timeSlotId_key',
     'VerificationCode_reservationId_key']) assert.ok(unique.includes(`"${key}"`), key);
   const indexes = await names(prisma.$queryRaw`SELECT indexname::text AS name FROM pg_indexes WHERE schemaname = 'public'`);
   for (const key of ['Reservation_status_expiresAt_idx', 'Reservation_eventId_userId_idx', 'Ticket_eventId_status_idx', 'Ticket_reservationId_idx',
@@ -75,6 +77,8 @@ test('PostgreSQL itself rejects invalid records', async () => {
     await rejects(prisma.ticket.create({ data: { eventId: randomUUID() } }), /Foreign key constraint/);
     await rejects(prisma.event.create({ data: { artistId: f.artist.id, locationId: f.location.id, timeSlotId: f.slot.id, date: f.event.date, capacity: 1 } }), /Unique constraint/);
     await rejects(prisma.user.create({ data: { email: f.artist.email, name: 'x', role: 'USER', password: 'unused' } }), /Unique constraint/);
+    await rejects(prisma.user.update({ where: { id: user }, data: { role: 'SUPERUSER' } }), /User_role_valid/);
+    for (const email of [f.artist.email.toUpperCase(), ` ${f.artist.email}`]) await rejects(prisma.user.create({ data: { email, name: 'x', role: 'USER', password: 'unused' } }), /User_email_normalised/);
     await prisma.reservation.create({ data: { eventId, userId: user, quantity: 1, expiresAt } });
     await rejects(prisma.reservation.create({ data: { eventId, userId: user, quantity: 1, expiresAt } }), /Unique constraint/);
     // History is unrestricted: only one ACTIVE hold is limited.
@@ -106,14 +110,14 @@ test('the runtime role can work with data but not administer or rewrite the data
     await allowed(tx => tx.$queryRaw`SELECT id FROM "Location" WHERE id = ${f.location.id} FOR SHARE`);
     await allowed(tx => tx.auditLog.create({ data: { action: 'TEST', entityType: 'Test', entityId: 'x' } }));
     await allowed(async tx => {
-      await lockUser(tx, f.artist.id); await insertSession(tx, f.artist.id);
+      await lockUser(tx, f.artist.id); await insertSession(tx, f.artist.id, 'Test');
       assert.equal((await tx.session.deleteMany({ where: { userId: f.artist.id } })).count, 1);
     });
     await allowed(tx => tx.event.delete({ where: { id: f.event.id } }));
     for (const sql of ['CREATE TABLE intruder (id int)', 'ALTER TABLE "User" ADD COLUMN x int', 'DROP TABLE "Ticket"', 'TRUNCATE "Ticket"',
       'ALTER TABLE "Reservation" DROP CONSTRAINT "Reservation_quantity_range"', 'DROP INDEX "Reservation_one_active_user_event"',
       'DELETE FROM "AuditLog"', `UPDATE "AuditLog" SET action = 'x'`, 'DELETE FROM "User"', 'DELETE FROM _prisma_migrations',
-      'SELECT * FROM _prisma_migrations', 'SELECT * FROM "PendingRegistration"']) await denied(sql);
+      'SELECT * FROM _prisma_migrations', 'DROP TABLE "Session"']) await denied(sql);
   } finally {
     await cleanup(f);
     await prisma.$executeRawUnsafe(`DROP OWNED BY "${role}"`);
@@ -159,8 +163,8 @@ test('the inspection role can read only what the inspection schema shows, and ca
     assert.equal(writes.count, 0n);
 
     assert.equal((await as(`SELECT id, email FROM "User" WHERE id = '${f.artist.id}'`) as unknown[]).length, 1);
-    for (const sql of ['SELECT password FROM "User"', 'SELECT * FROM "User"', 'SELECT * FROM "Session"', 'SELECT * FROM "SignupChallenge"', 'SELECT * FROM "AuthThrottle"', 'SELECT * FROM "PasswordResetToken"', 'SELECT * FROM "RefreshToken"', 'SELECT * FROM "OtpCode"', 'SELECT * FROM "VerificationCode"',
-      'SELECT * FROM "PendingSignupSession"', 'SELECT * FROM _prisma_migrations', `INSERT INTO "Location" (id, name, "maxCapacity", "updatedAt") VALUES ('x', 'x', 1, now())`,
+    for (const sql of ['SELECT password FROM "User"', 'SELECT * FROM "User"', 'SELECT * FROM "Session"', 'SELECT * FROM "SignupChallenge"', 'SELECT * FROM "AuthThrottle"', 'SELECT * FROM "PasswordResetToken"', 'SELECT * FROM "VerificationCode"',
+      'SELECT * FROM _prisma_migrations', `INSERT INTO "Location" (id, name, "maxCapacity", "updatedAt") VALUES ('x', 'x', 1, now())`,
       `UPDATE "User" SET role = 'ADMIN'`, 'DELETE FROM "Ticket"', 'TRUNCATE "Event"', 'CREATE TABLE intruder (id int)', 'ALTER TABLE "Event" ADD COLUMN x int',
       'DROP TABLE "Event"', 'CREATE ROLE intruder']) await assert.rejects(as(sql), /permission denied|must be owner/, sql);
     // A grant without grant option is a warning, not an error, so check that it had no effect.

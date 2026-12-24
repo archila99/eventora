@@ -55,6 +55,14 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   return data as T;
 }
 
+export interface UserSession {
+  id: string;
+  device: string;
+  createdAt: string;
+  lastUsedAt: string;
+  current: boolean;
+}
+
 /** A sign-up waiting for its emailed code. */
 export interface PendingSignup {
   email: string;
@@ -77,6 +85,9 @@ export const auth = {
     api<{ ok: boolean }>("/auth/password/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
   changePassword: (currentPassword: string, newPassword: string) =>
     api<{ ok: boolean }>("/auth/password/change", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) }),
+  sessions: (signal?: AbortSignal) => api<UserSession[]>("/auth/sessions", { signal }),
+  endSession: (id: string) => api<{ ok: boolean }>("/auth/sessions/" + id, { method: "DELETE" }),
+  logoutEverywhere: () => api<{ ok: boolean }>("/auth/logout-everywhere", { method: "POST" }),
   logout: () => api<{ ok: boolean }>("/auth/logout", { method: "POST" }),
 };
 

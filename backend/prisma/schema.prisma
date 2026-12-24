@@ -25,26 +25,8 @@ model User {
   comments              EventComment[]
   auditLogs             AuditLog[]
   verificationCodes     VerificationCode[]
-  refreshTokens         RefreshToken[]
   sessions              Session[]
   passwordResetTokens   PasswordResetToken[]
-  otpCodes              OtpCode[]
-}
-
-model OtpCode {
-  id        String   @id @default(cuid())
-  userId    String
-  email     String
-  codeHash  String
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, createdAt])
-  @@index([email, createdAt])
-  @@index([expiresAt])
 }
 
 /// One attempt to sign up, tied to the browser that started it. Deleted once used or an hour old.
@@ -87,27 +69,12 @@ model AuthThrottle {
   @@index([expiresAt])
 }
 
-/// Unused since SignupChallenge replaced it.
-model PendingSignupSession {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
-  name         String
-  role         String
-  otpHash      String
-  expiresAt    DateTime
-  usedAt       DateTime?
-  createdAt    DateTime @default(now())
-
-  @@index([expiresAt])
-  @@index([email, createdAt])
-}
-
 /// A signed-in browser. How long it lasts depends on the user's role: see sessionService.ts.
 model Session {
   id         String   @id @default(cuid())
   userId     String
   tokenHash  String   @unique
+  device     String   @default("Unknown browser") // such as "Chrome on Mac"
   createdAt  DateTime @default(now())
   lastUsedAt DateTime @default(now())
 
@@ -115,20 +82,6 @@ model Session {
 
   @@index([userId])
   @@index([lastUsedAt])
-}
-
-/// Unused since Session replaced it.
-model RefreshToken {
-  id        String    @id @default(cuid())
-  userId    String
-  tokenHash String    @unique
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime  @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
 }
 
 model Location {

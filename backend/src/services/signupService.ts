@@ -120,7 +120,7 @@ export async function resendCode(secret: string): Promise<{ emailSent: boolean }
 }
 
 /** Creates the account and its first session, and deletes the sign-up, or does none of these. */
-export async function verifySignup(secret: string, code: string): Promise<{ sessionToken: string }> {
+export async function verifySignup(secret: string, code: string, device: string): Promise<{ sessionToken: string }> {
   const now = new Date();
   // The attempt is counted and committed before the code is compared, so parallel guesses can't
   // exceed the limit and no later failure can give an attempt back.
@@ -145,7 +145,7 @@ export async function verifySignup(secret: string, code: string): Promise<{ sess
       if (used.count !== 1) throw new RequestError(400, "This code was already used or replaced.");
       const user = await createVerifiedUser(tx, challenge);
       await auditLog("ACCOUNT_CREATED", "User", user.id, user.id, undefined, tx);
-      return { sessionToken: await insertSession(tx, user.id) };
+      return { sessionToken: await insertSession(tx, user.id, device) };
     });
   } catch (error) {
     // Another sign-up for this address finished first. The right code proves the user owns it.

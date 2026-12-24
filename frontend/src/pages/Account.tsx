@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { auth } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { auth, type UserSession } from "../api";
 import { useAuth } from "../AuthContext";
 import { NewPasswordFields } from "../components/NewPasswordFields";
 import { Button } from "../components/ui/button";
@@ -8,6 +9,8 @@ import { Input } from "../components/ui/input";
 
 export default function Account() {
   const { user } = useAuth();
+  // Changing the password ends other sessions, so the list must be loaded again.
+  const [changes, setChanges] = useState(0);
   return (
     <>
       <div className="page-header">
@@ -15,13 +18,14 @@ export default function Account() {
         <p className="break-words">{user?.name} · {user?.email}</p>
       </div>
       <div className="max-w-md space-y-6">
-        <ChangePassword />
+        <ChangePassword onChanged={() => setChanges((n) => n + 1)} />
+        <Sessions reloadKey={changes} />
       </div>
     </>
   );
 }
 
-function ChangePassword() {
+function ChangePassword({ onChanged }: { onChanged: () => void }) {
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [repeated, setRepeated] = useState("");
@@ -41,6 +45,7 @@ function ChangePassword() {
       setPassword("");
       setRepeated("");
       setSaved(true);
+      onChanged();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Request failed");
     } finally {
@@ -67,6 +72,75 @@ function ChangePassword() {
             {loading ? "Saving…" : "Change password"}
           </Button>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Sessions({ reloadKey }: { reloadKey: number }) {
+  const [list, setList] = useState<UserSession[] | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  const { sessionStarted } = useAuth();
+
+  const load = useCallback((signal?: AbortSignal) => auth.sessions(signal).then(setList).catch((err: unknown) => {
+    if ((err as { name?: string })?.name !== "AbortError") setError("Could not load your sessions");
+  }), []);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    void load(ac.signal);
+    return () => ac.abort();
+  }, [load, reloadKey]);
+
+  const run = async (action: () => Promise<unknown>) => {
+    setError("");
+    setBusy(true);
+    try {
+      await action();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const end = (id: string) => run(() => auth.endSession(id).finally(() => load()));
+  const endAll = () => run(async () => {
+    await auth.logoutEverywhere();
+    await sessionStarted();
+    navigate("/login");
+  });
+
+  return (
+    <Card className="shadow-sm">
+      <CardHeader className="space-y-2">
+        <CardTitle>Where you&apos;re logged in</CardTitle>
+        <CardDescription>If you don&apos;t recognise something here, log it out and change your password.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <ul className="space-y-3">
+          {list?.map((s) => (
+            <li key={s.id} className="flex items-center justify-between gap-3 text-sm">
+              <div>
+                <div className="font-medium">{s.device}{s.current && " (this browser)"}</div>
+                <div className="text-muted-foreground">
+                  Since {new Date(s.createdAt).toLocaleDateString()} · Last used {new Date(s.lastUsedAt).toLocaleString()}
+                </div>
+              </div>
+              {!s.current && (
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void end(s.id)} aria-label={`Log out ${s.device}`}>
+                  Log out
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <Button type="button" variant="outline" className="min-h-[44px]" disabled={busy} onClick={() => void endAll()}>
+          Log out everywhere
+        </Button>
       </CardContent>
     </Card>
   );
