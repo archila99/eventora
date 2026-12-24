@@ -10,7 +10,7 @@ let decoyHash: Promise<string> | undefined;
 const decoy = () => (decoyHash ??= hashPassword(randomBytes(32).toString("base64url")));
 
 /** Returns the session token and user, or null for any wrong combination, without saying which part was wrong. */
-export async function login(email: string, password: string, clientAddress: string) {
+export async function login(email: string, password: string, clientAddress: string, device: string) {
   // Counted before the password is checked, so parallel guesses can't all pass an unchanged counter.
   const address = await countUse(LIMITS.loginPerAddress, clientAddress);
   if (!address.allowed) throw tooManyAttempts(address.retryAfter);
@@ -31,7 +31,7 @@ export async function login(email: string, password: string, clientAddress: stri
     if (user) await auditLog("LOGIN_FAILED", "User", user.id, user.id);
     return null;
   }
-  const token = await createSession(user.id, user.password, needsRehash(user.password) ? await hashPassword(password) : undefined);
+  const token = await createSession(user.id, device, user.password, needsRehash(user.password) ? await hashPassword(password) : undefined);
   if (!token) return null;
   await Promise.all([resetUses(pair), refundUse(account), refundUse(address)]);
   return { token, user };

@@ -1,14 +1,15 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import { authMiddleware, type AuthRequest } from "../middleware/auth.js";
 import { emailAddress } from "../lib/emailAddress.js";
 import { auditLog } from "../lib/audit.js";
 import { clientAddress } from "../lib/clientAddress.js";
+import { deviceName } from "../lib/deviceName.js";
 import { clearSessionCookie, clearSignupCookie, sessionToken, setSessionCookie, setSignupCookie, signupSecret } from "../lib/sessionCookie.js";
 import { login } from "../services/loginService.js";
 import { changePassword, requestPasswordReset, resetPassword } from "../services/passwordService.js";
-import { endSession } from "../services/sessionService.js";
+import { endAllSessions, endOwnSession, endSession, listSessions } from "../services/sessionService.js";
 import { findSignup, resendCode, startSignup, verifySignup } from "../services/signupService.js";
 
 // The real rules are in passwordProblem; this only refuses absurd sizes early.
@@ -30,6 +31,8 @@ const loginSchema = z.object({
   email: emailAddress,
   password: z.string().max(1000),
 });
+
+const device = (req: Request) => deviceName(req.headers["user-agent"]);
 
 export const authRouter = Router();
 
@@ -66,7 +69,7 @@ authRouter.post("/register/resend", asyncHandler(async (req, res) => {
 authRouter.post("/register/verify", asyncHandler(async (req, res) => {
   const parsed = verifySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Enter the 6-digit code" });
-  const { sessionToken: token } = await verifySignup(signupSecret(req) ?? "", parsed.data.code);
+  const { sessionToken: token } = await verifySignup(signupSecret(req) ?? "", parsed.data.code, device(req));
   const previous = sessionToken(req);
   if (previous) await endSession(previous);
   clearSignupCookie(res);
@@ -77,7 +80,7 @@ authRouter.post("/register/verify", asyncHandler(async (req, res) => {
 authRouter.post("/login", asyncHandler(async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Enter a valid email address and password" });
-  const result = await login(parsed.data.email, parsed.data.password, clientAddress(req));
+  const result = await login(parsed.data.email, parsed.data.password, clientAddress(req), device(req));
   if (!result) return res.status(401).json({ error: "Invalid credentials" });
   const { token, user } = result;
   // Always a new token, never one the browser already held.
@@ -104,8 +107,23 @@ authRouter.post("/password/reset", asyncHandler(async (req, res) => {
 authRouter.post("/password/change", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
   const parsed = z.object({ currentPassword: z.string().max(1000), newPassword }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid request" });
-  const { userId, email, role } = req.user!;
-  setSessionCookie(res, await changePassword(userId, email, role, parsed.data.currentPassword, parsed.data.newPassword));
+  setSessionCookie(res, await changePassword(req.user!, parsed.data.currentPassword, parsed.data.newPassword, device(req)));
+  return res.json({ ok: true });
+}));
+
+authRouter.get("/sessions", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
+  return res.json(await listSessions(req.user!));
+}));
+
+authRouter.delete("/sessions/:id", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
+  if (!(await endOwnSession(req.user!.userId, req.params.id))) return res.status(404).json({ error: "This session has already ended" });
+  if (req.params.id === req.user!.sessionId) clearSessionCookie(res);
+  return res.json({ ok: true });
+}));
+
+authRouter.post("/logout-everywhere", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
+  await endAllSessions(req.user!.userId);
+  clearSessionCookie(res);
   return res.json({ ok: true });
 }));
 

@@ -9,11 +9,7 @@ export const RUNTIME_PRIVILEGES: Record<string, string> = {
   SignupChallenge: "SELECT, INSERT, UPDATE, DELETE",
   PasswordResetToken: "SELECT, INSERT, UPDATE, DELETE",
   AuthThrottle: "SELECT, INSERT, UPDATE, DELETE",
-  // Replaced by SignupChallenge. Access stays until the table is dropped, so that a rollback still works.
-  PendingSignupSession: "SELECT, INSERT, UPDATE",
   Session: "SELECT, INSERT, UPDATE, DELETE",
-  // Replaced by Session. Access stays until the table is dropped, so that a rollback still works.
-  RefreshToken: "SELECT, INSERT, UPDATE",
   Location: "SELECT, INSERT, UPDATE",
   TimeSlot: "SELECT, INSERT, UPDATE",
   Event: "SELECT, INSERT, UPDATE, DELETE",
@@ -23,11 +19,6 @@ export const RUNTIME_PRIVILEGES: Record<string, string> = {
   VerificationCode: "SELECT, INSERT, UPDATE, DELETE",
   // Append-only: the application can never rewrite its own history.
   AuditLog: "SELECT, INSERT",
-  // Unused or legacy tables, due for removal by a reviewed migration.
-  OtpCode: "",
-  EmailVerificationCode: "",
-  PendingRegistration: "",
-  PendingPasswordReset: "",
   _prisma_migrations: "",
 };
 

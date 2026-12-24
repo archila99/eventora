@@ -1,5 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { deviceName } from '../src/lib/deviceName.js';
 import { addressGroup } from '../src/lib/clientAddress.js';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -88,4 +89,12 @@ test('limits treat an IPv6 network as one client', () => {
   const group = addressGroup('2001:db8:1:2::1'); assert.equal(group, '2001:db8:1:2::/64');
   assert.equal(addressGroup('2001:0db8:0001:0002:ffff:1:2:3'), group); assert.notEqual(addressGroup('2001:db8:1:3::1'), group);
   assert.equal(addressGroup('2001:db8::5'), '2001:db8:0:0::/64'); assert.equal(addressGroup('::1'), '0:0:0:0::/64');
+});
+
+test('sessions are labelled with a browser and system, never the full header', () => {
+  const chrome = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  for (const [header, label] of [[`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${chrome}`, 'Chrome on Mac'], [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} Edg/140.0`, 'Edge on Windows'],
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1', 'Safari on iPhone'],
+    [`Mozilla/5.0 (Linux; Android 16) ${chrome}`, 'Chrome on Android'], ['Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0', 'Firefox on Linux'],
+    ['curl/8 <script>', 'Unknown browser'], [undefined, 'Unknown browser']] as const) assert.equal(deviceName(header), label);
 });

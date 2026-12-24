@@ -26,6 +26,9 @@ curl must add it.
 | `POST /auth/password/forgot` | Public | Email a reset link to `email`, if it has an account. Always the same reply |
 | `POST /auth/password/reset` | Public | Set `password` using the `token` from the link |
 | `POST /auth/password/change` | Signed in | Change password: `currentPassword`, `newPassword` |
+| `GET /auth/sessions` | Signed in | The user's active sessions |
+| `DELETE /auth/sessions/:id` | Signed in | End one of them |
+| `POST /auth/logout-everywhere` | Signed in | End all of them |
 | `GET /auth/me` | Signed in | The current user |
 
 ## Events and comments

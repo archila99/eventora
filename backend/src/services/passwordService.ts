@@ -8,7 +8,7 @@ import { newPasswordProblem } from "../lib/breachCheck.js";
 import { hashPassword, passwordProblem, verifyPassword } from "../lib/password.js";
 import { prisma } from "../lib/prisma.js";
 import { Role } from "../types.js";
-import { hashSessionToken, insertSession, lockUser } from "./sessionService.js";
+import { hashSessionToken, insertSession, lockUser, type SessionUser } from "./sessionService.js";
 import { countUse, enforce, forgetUses, LIMITS, resetUses, tooManyAttempts } from "./throttleService.js";
 
 export const RESET_MINUTES = 30;
@@ -64,7 +64,9 @@ export async function resetPassword(token: string, password: string, clientAddre
 }
 
 /** Changes the password of a signed-in user, ends all sessions and returns a new one for this browser. */
-export async function changePassword(userId: string, email: string, role: string, current: string, next: string): Promise<string> {
+export async function changePassword(
+  { userId, email, role }: Pick<SessionUser, "userId" | "email" | "role">, current: string, next: string, device: string,
+): Promise<string> {
   // Cheap checks before anything is counted or hashed.
   const simple = passwordProblem(next, email);
   if (simple) throw new RequestError(400, simple);
@@ -83,7 +85,7 @@ export async function changePassword(userId: string, email: string, role: string
     const user = await lockUser(tx, userId);
     if (!user || user.deletedAt || user.password !== oldHash) throw new RequestError(409, "Your account changed meanwhile. Please try again.");
     await setPassword(tx, userId, passwordHash, "PASSWORD_CHANGED");
-    return insertSession(tx, userId);
+    return insertSession(tx, userId, device);
   });
   notifyChanged(email, userId, role !== Role.ADMIN);
   return session;

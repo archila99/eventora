@@ -33,7 +33,7 @@ Run one suite by name:
 | Command | Tests | Covers |
 |---|---|---|
 | `npm run test:concurrency` | 13 | Last-ticket races, purchase against expiry, capacity changes, rollback, deadlock retry |
-| `npm run test:integration -- auth` | 17 | Password guessing, session limits, logout, deactivation, overlapping logins, requests from other sites |
+| `npm run test:integration -- auth` | 18 | Password guessing, session limits, logout, deactivation, overlapping logins, requests from other sites |
 | `npm run test:integration -- signup` | 15 | Codes, takeover attempts, parallel guesses, limits, failed emails, cleanup |
 | `npm run test:integration -- password` | 11 | Reset links, changing a password, leaked passwords, hash upgrades |
 | `npm run test:integration -- admin` | 8 | First administrator, concurrent runs, rollback, no administrator through registration |

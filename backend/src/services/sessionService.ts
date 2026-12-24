@@ -44,11 +44,11 @@ export async function lockUser(tx: Prisma.TransactionClient, userId: string) {
 }
 
 /** Must run in a transaction that holds `lockUser`. Returns the token to put in the cookie. */
-export async function insertSession(tx: Prisma.TransactionClient, userId: string): Promise<string> {
+export async function insertSession(tx: Prisma.TransactionClient, userId: string, device: string): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   const now = new Date();
   await tx.session.deleteMany({ where: { userId, ...expired(now) } });
-  await tx.session.create({ data: { userId, tokenHash: hashSessionToken(token), createdAt: now, lastUsedAt: now } });
+  await tx.session.create({ data: { userId, device, tokenHash: hashSessionToken(token), createdAt: now, lastUsedAt: now } });
   return token;
 }
 
@@ -57,14 +57,14 @@ export async function insertSession(tx: Prisma.TransactionClient, userId: string
  * the account was deactivated meanwhile, there is no session and the result is null.
  * `upgradedPassword` is a stronger hash of the same password, saved at the same time.
  */
-export async function createSession(userId: string, checkedPassword: string, upgradedPassword?: string): Promise<string | null> {
+export async function createSession(userId: string, device: string, checkedPassword: string, upgradedPassword?: string): Promise<string | null> {
   return prisma.$transaction(async (tx) => {
     const user = await lockUser(tx, userId);
     if (!user || user.deletedAt) return null;
     if (user.password !== checkedPassword) return null;
     if (upgradedPassword) await tx.user.update({ where: { id: userId }, data: { password: upgradedPassword } });
     await auditLog("LOGIN", "User", userId, userId, undefined, tx);
-    return insertSession(tx, userId);
+    return insertSession(tx, userId, device);
   });
 }
 
@@ -87,6 +87,36 @@ export async function findSession(token: string, now = new Date()): Promise<Sess
   }
   const { id, deletedAt: _, role, ...user } = session.user;
   return { userId: id, sessionId: session.id, role: role as Role, ...user };
+}
+
+/** The user's live sessions, most recently used first. */
+export async function listSessions(user: Pick<SessionUser, "userId" | "sessionId" | "role">) {
+  const { idle, max } = limitsFor(user.role);
+  const now = Date.now();
+  const rows = await prisma.session.findMany({
+    where: { userId: user.userId, lastUsedAt: { gt: new Date(now - idle) }, createdAt: { gt: new Date(now - max) } },
+    orderBy: { lastUsedAt: "desc" },
+    select: { id: true, device: true, createdAt: true, lastUsedAt: true },
+  });
+  return rows.map((row) => ({ ...row, current: row.id === user.sessionId }));
+}
+
+/** Ends one of the user's own sessions. False if there is no such session. */
+export async function endOwnSession(userId: string, sessionId: string): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.session.deleteMany({ where: { id: sessionId, userId } });
+    if (count) await auditLog("SESSION_ENDED", "User", userId, userId, undefined, tx);
+    return count > 0;
+  });
+}
+
+/** The lock makes a login that is under way finish before or after this, never in the middle. */
+export async function endAllSessions(userId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockUser(tx, userId);
+    await tx.session.deleteMany({ where: { userId } });
+    await auditLog("LOGOUT_EVERYWHERE", "User", userId, userId, undefined, tx);
+  });
 }
 
 export async function deleteExpiredSessions(now: Date): Promise<void> {

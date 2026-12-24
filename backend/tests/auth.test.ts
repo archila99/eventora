@@ -77,7 +77,7 @@ test('twenty parallel guesses get five answers, then even the right password mus
   const blocked = await attempt(user.email, password); assert.equal(blocked.status, 429); assert.equal(setCookie(blocked), '');
   assert.ok(Number(blocked.headers.get('retry-after')) > 0 && Number(blocked.headers.get('retry-after')) <= 900); assert.match(await blocked.text(), /try again in \d+ minutes?/);
   // The user is not locked out: another connection still works, and so does this one in the next window.
-  assert.ok(await logIn(user.email, password, '203.0.113.7'));
+  assert.ok(await logIn(user.email, password, '203.0.113.7', 'Test'));
   assert.equal((await countUse(LIMITS.loginPerAccountAndAddress, JSON.stringify([user.email, '127.0.0.1']), Date.now() + 15 * 60_000)).count, 1);
   assert.deepEqual((await actions(user.id)).sort(), ['LOGIN', 'LOGIN_BLOCKED', ...Array(5).fill('LOGIN_FAILED')]);
 });
@@ -94,9 +94,9 @@ test('a successful login clears the failures and does not use up the wider limit
 test('guesses spread over many clients or many accounts are limited too', async () => {
   const user = await newUser(); const tries = (n: number, work: (i: number) => Promise<unknown>) => Promise.allSettled(Array.from({ length: n }, (_, i) => work(i)));
   await Promise.all(Array.from({ length: 100 }, () => countUse(LIMITS.loginPerAccount, user.email)));
-  await assert.rejects(logIn(user.email, password, '203.0.113.8'), /Too many attempts/);
+  await assert.rejects(logIn(user.email, password, '203.0.113.8', 'Test'), /Too many attempts/);
   await Promise.all(Array.from({ length: 100 }, () => countUse(LIMITS.loginPerAddress, '203.0.113.9')));
-  const spread = await tries(5, i => logIn(`auth_${i}@example.invalid`, 'x', '203.0.113.9')); assert.ok(spread.every(r => r.status === 'rejected'));
+  const spread = await tries(5, i => logIn(`auth_${i}@example.invalid`, 'x', '203.0.113.9', 'Test')); assert.ok(spread.every(r => r.status === 'rejected'));
 });
 
 test('replies do not reveal whether an account exists', async () => {
@@ -149,6 +149,20 @@ test('logout ends that session at once and leaves other browsers signed in', asy
   assert.equal(response.status, 200); assert.match(setCookie(response), /^eventora_session=; .*Expires=Thu, 01 Jan 1970/);
   assert.equal(await me(here), 401); assert.equal(await me(elsewhere), 200);
   assert.equal((await send('POST', '/auth/logout', here)).status, 200, 'repeating it is harmless');
+});
+
+test('users can see and end their own sessions, and nobody else\'s', async () => {
+  const [user, other] = [await newUser(), await newUser()]; const [here, phone, theirs] = [await login(user.email), await login(user.email), await login(other.email)];
+  await prisma.session.updateMany({ where: { userId: user.id }, data: { device: 'Chrome on Mac' } }); await sessionCookie(user.id);
+  await prisma.session.updateMany({ where: { userId: user.id, device: 'Unknown browser' }, data: { lastUsedAt: new Date(Date.now() - 8 * 86_400_000) } });
+  const list = async (cookie: string) => await (await send('GET', '/auth/sessions', cookie)).json() as Array<{ id: string; device: string; current: boolean }>;
+  const mine = await list(here); assert.equal(mine.length, 2, 'the expired one is not shown'); assert.equal(mine.filter(s => s.current).length, 1);
+  assert.deepEqual(Object.keys(mine[0]).sort(), ['createdAt', 'current', 'device', 'id', 'lastUsedAt']);
+  const [stranger] = await list(theirs); assert.equal((await send('DELETE', `/auth/sessions/${stranger.id}`, here)).status, 404); assert.equal(await me(theirs), 200);
+  assert.equal((await send('DELETE', `/auth/sessions/${mine.find(s => !s.current)!.id}`, here)).status, 200); assert.equal(await me(phone), 401); assert.equal(await me(here), 200);
+  const third = await login(user.email); const all = await send('POST', '/auth/logout-everywhere', here); assert.equal(all.status, 200); assert.match(setCookie(all), /Expires=Thu, 01 Jan 1970/);
+  for (const cookie of [here, third]) assert.equal(await me(cookie), 401); assert.equal(await me(theirs), 200);
+  assert.deepEqual((await actions(user.id)).slice(-2), ['LOGIN', 'LOGOUT_EVERYWHERE']);
 });
 
 test('signing in replaces the session the browser had, and clears expired ones', async () => {

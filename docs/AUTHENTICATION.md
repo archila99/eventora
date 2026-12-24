@@ -44,6 +44,8 @@ only a SHA-256 hash of them, and scripts in the page can't read the cookie.
 - Logging out deletes that session. Deactivating a user deletes all of theirs, together with the audit record.
 - Signing in always creates a new session and ends the one that browser had. Other browsers stay signed in.
 - Tabs share the session. Signing in or out in one tab updates the others.
+- The account page lists the user's sessions by browser and system, such as "Chrome on Mac", and can end one or all of them. The full
+  browser header and the IP address are not stored.
 - A login locks the user row before creating its session, so it can't slip past a deactivation or password change.
 
 In production the cookie is named `__Host-session` and is `Secure`, `HttpOnly` and `SameSite=Lax`, so it needs HTTPS and is sent
