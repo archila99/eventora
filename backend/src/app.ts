@@ -4,6 +4,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import { config } from "./config/env.js";
 import { apiRouter } from "./routes/api.js";
+import { clientError, noStore, rejectNulInJson, rejectNulInUrl, RequestError, securityHeaders } from "./lib/httpSecurity.js";
 import { BookingError, databaseBusy } from "./lib/bookingTransaction.js";
 
 type CreateAppOptions = {
@@ -14,6 +15,8 @@ type CreateAppOptions = {
 
 export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   const app = express();
+  app.disable("x-powered-by");
+  app.use(securityHeaders);
 
   // Root health check for probes — no CORS required
   app.get("/health", (_req, res) => {
@@ -26,19 +29,20 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
         // Allow non-browser requests (no Origin) like curl, server-to-server, health checks.
         if (!origin) return cb(null, true);
         if (origin === config.frontendOrigin) return cb(null, true);
-        return cb(new Error(`CORS blocked origin: ${origin}`));
+        return cb(new RequestError(403, "Origin not allowed"));
       },
       credentials: true,
     })
   );
+  app.use(rejectNulInUrl);
   app.use(cookieParser());
-  app.use(express.json());
+  app.use(express.json({ reviver: rejectNulInJson }));
 
   // Static endpoint for legacy local uploads (no new uploads are accepted)
   app.use("/api/uploads", express.static(uploadsDir));
 
   // Main API router
-  app.use("/api", apiRouter);
+  app.use("/api", noStore, apiRouter);
 
   // Production: serve built frontend and SPA fallback
   if (frontendDir) {
@@ -59,6 +63,8 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
       res.setHeader("Retry-After", "1");
       return res.status(503).json({ error: "Database is busy. Please try again." });
     }
+    const refused = clientError(err);
+    if (refused) return res.status(refused.status).json({ error: refused.message });
     const msg = err instanceof Error ? err.message : String(err);
     const stack = err instanceof Error ? err.stack : undefined;
     console.error("[Error]", req.method, req.path, msg, stack || "");

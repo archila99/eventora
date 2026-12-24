@@ -57,6 +57,12 @@ test('schema changes cannot bypass migrations and application code cannot bypass
   assert.deepEqual(direct.sort(), ['backend/src/cli/migrate.ts', 'backend/src/config/env.ts', 'backend/src/config/loadEnvFile.ts']);
 });
 
+test('the migration command reads its settings before Prisma can load backend/.env', () => {
+  // Any import of a Prisma value at the top of the file would run first.
+  assert.doesNotMatch(text('backend/src/cli/migrate.ts'), /^import (?!type).*@prisma\/client/m);
+  assert.doesNotMatch(text('backend/src/db/runtimeRole.ts'), /^import (?!type).*@prisma\/client/m);
+});
+
 test('no HTTP code can reach administrator provisioning', () => {
   const importers = files.filter(f => f.startsWith('backend/src/') && /adminService|createInitialAdmin/.test(text(f)) && !f.endsWith('services/adminService.ts'));
   assert.deepEqual(importers, ['backend/src/cli/createAdmin.ts']);

@@ -88,12 +88,8 @@ Errors have an `error` field: a message, or field details for some validation fa
 |---|---|
 | 400 | Invalid input, or the action isn't allowed in the current state |
 | 401 | Not signed in, or the token is invalid or expired |
-| 403 | Wrong role, unverified account, or not your comment |
+| 403 | Wrong role, unverified account, not your comment, or a request from another website |
 | 404 | Not found, or it belongs to someone else |
 | 409 | Not enough tickets, or the email is already registered |
+| 413 | Request body too large |
 | 503 | Database busy. Wait for the `Retry-After` time, then try again |
-
-## Known issues
-
-- Public event responses include the artist's email address as well as their name.
-- A request body that isn't valid JSON returns 500 instead of 400.

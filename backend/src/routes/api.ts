@@ -29,7 +29,7 @@ apiRouter.get("/health/db", asyncHandler(async (_req, res) => {
     return res.json({ ok: true, db: "connected" });
   } catch (e) {
     console.error("[health/db]", e instanceof Error ? e.message : e);
-    return res.status(503).json({ ok: false, db: "error", message: (e instanceof Error ? e.message : String(e)).slice(0, 100) });
+    return res.status(503).json({ ok: false, db: "error" });
   }
 }));
 
