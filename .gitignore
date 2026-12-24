@@ -74,6 +74,8 @@ dump*.sql
 backend/node_modules/
 backend/dist/
 backend/uploads/
+# Development emails, which contain working codes and links
+.mail/
 
 # Frontend
 frontend/node_modules/

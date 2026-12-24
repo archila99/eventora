@@ -71,6 +71,10 @@ const schema = z
     }, "must be a PostgreSQL URL that includes a host and database name"),
     FRONTEND_URL: z.string().optional(),
     RESERVATION_EXPIRY_MINUTES: integer(1, 1440, 10),
+    EMAIL_PROVIDER: z.enum(["resend", "file", "memory"], { errorMap: () => ({ message: "must be resend, file or memory" }) }).optional(),
+    EMAIL_FROM: z.string().regex(/^(?:[^<>"\r\n]+ <[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)$/,
+      "must look like: Name <address@example.com>").optional(),
+    RESEND_API_KEY: z.string().optional(),
   });
 
 export type AppConfig = Readonly<{
@@ -81,6 +85,7 @@ export type AppConfig = Readonly<{
   /** The single browser origin allowed to call the API with credentials. */
   frontendOrigin: string;
   reservationExpiryMinutes: number;
+  email: Readonly<{ provider: "file" | "memory" } | { provider: "resend"; apiKey: string; from: string }>;
 }>;
 
 export function parseEnv(source: Record<string, string | undefined>): AppConfig {
@@ -122,6 +127,17 @@ export function parseEnv(source: Record<string, string | undefined>): AppConfig 
     }
   }
 
+  // There is no fallback: production must not start while unable to send, or while only pretending to.
+  const provider = source.EMAIL_PROVIDER?.trim() || (production ? undefined : source.NODE_ENV === "test" ? "memory" : "file");
+  const apiKey = source.RESEND_API_KEY?.trim() ?? "";
+  if (production && provider !== "resend") problems.push("EMAIL_PROVIDER must be resend in production");
+  if (source.NODE_ENV === "test" && provider !== "memory") problems.push("EMAIL_PROVIDER must be memory when NODE_ENV=test");
+  if (!production && source.NODE_ENV !== "test" && provider === "memory") problems.push("EMAIL_PROVIDER=memory is only for tests");
+  if (provider === "resend") {
+    if (!source.EMAIL_FROM?.trim()) problems.push("EMAIL_FROM is required when EMAIL_PROVIDER=resend");
+    if (!/^re_\w{16,}$/.test(apiKey)) problems.push("RESEND_API_KEY must be a Resend API key when EMAIL_PROVIDER=resend");
+  }
+
   if (!parsed.success || problems.length) throw new ConfigError(problems);
   const env = parsed.data;
 
@@ -132,5 +148,8 @@ export function parseEnv(source: Record<string, string | undefined>): AppConfig 
     databaseUrl: env.DATABASE_URL,
     frontendOrigin: origin ?? "http://localhost:5173",
     reservationExpiryMinutes: env.RESERVATION_EXPIRY_MINUTES,
+    email: Object.freeze(provider === "resend"
+      ? { provider, apiKey, from: env.EMAIL_FROM! }
+      : { provider: provider as "file" | "memory" }),
   });
 }

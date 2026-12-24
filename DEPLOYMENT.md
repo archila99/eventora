@@ -48,6 +48,8 @@ The README lists [every setting](README.md#configuration). In production:
 - `NODE_ENV=production` must be set explicitly. The server and the migration command then ignore
   `backend/.env`. Don't keep that file in production.
 - `FRONTEND_URL=https://eventora.alibekkerimov.dev`, with no trailing slash.
+- `EMAIL_PROVIDER=resend`, with `EMAIL_FROM` and a `RESEND_API_KEY` used only in production. The server refuses to start without them.
+  Keep click tracking off in Resend, because it rewrites links. Check delivery with `node dist/cli/testEmail.js`.
 - `DATABASE_URL` uses `eventora_app` with a password. `MIGRATION_DATABASE_URL` belongs only in the migration step, never in the running app's environment.
 - `VITE_API_URL=https://eventora.alibekkerimov.dev` must be set when the frontend is **built**, because Vite embeds it.
 

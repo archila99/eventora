@@ -20,6 +20,7 @@ flowchart TD
 | Frontend | [`frontend/src`](../frontend/src) | Pages, role-based navigation, signed-in state shared between tabs |
 | Routes | [`backend/src/routes`](../backend/src/routes) | Validation, access checks, HTTP responses |
 | Services | [`backend/src/services`](../backend/src/services) | Business rules and transactions |
+| Email | [`backend/src/email`](../backend/src/email) | Templates, and delivery through Resend, a local folder or test memory |
 | Expiry worker | [`expireReservations.ts`](../backend/src/jobs/expireReservations.ts) | Releases overdue reservations |
 | Configuration | [`backend/src/config`](../backend/src/config) | Validates settings before anything else loads |
 | Operator commands | [`backend/src/cli`](../backend/src/cli) | Migrations and creating the first administrator |
