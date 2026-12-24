@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
@@ -31,19 +32,24 @@ try {
     throw new Error('Database identity/purpose check failed. Mark only a newly created dedicated test database.');
   }
   console.log(`Verified isolated database: ${database}`);
+  // Dates are stored in UTC. A server in another time zone reveals code that forgets it.
+  await db.$executeRawUnsafe(`ALTER DATABASE "${database}" SET timezone TO 'Asia/Kolkata'`);
 } finally { await db.$disconnect(); }
 // Application settings are set here explicitly so none can leak in from the caller's shell.
-const env = { ...process.env, DATABASE_URL: raw, EVENTORA_TEST_DATABASE_VERIFIED: database, NODE_ENV: 'test' };
+const env = { ...process.env, DATABASE_URL: raw, EVENTORA_TEST_DATABASE_VERIFIED: database, NODE_ENV: 'test',
+  // A fresh key per run: tests never share one with development or production.
+  OTP_HMAC_SECRET: randomBytes(48).toString('hex') };
 for (const name of ['PORT', 'FRONTEND_URL', 'RESERVATION_EXPIRY_MINUTES', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL',
   // Tests keep emails in memory and must not even hold a key that could send one.
-  'EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY']) delete env[name];
+  'EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES']) delete env[name];
 function run(args) {
   const result = spawnSync(process.execPath, args, { env, stdio: 'inherit', timeout: 120000 });
   if (result.status !== 0) process.exit(result.status || 1);
 }
 run(['node_modules/prisma/build/index.js', 'migrate', 'deploy']);
 // Optional suite names narrow the run, e.g. `run-db-tests.mjs concurrency`.
-const suites = { concurrency: 'tests/concurrency.test.ts', admin: 'tests/admin.test.ts', database: 'tests/database.test.ts', auth: 'tests/auth.test.ts' };
+const suites = { concurrency: 'tests/concurrency.test.ts', admin: 'tests/admin.test.ts', database: 'tests/database.test.ts', auth: 'tests/auth.test.ts',
+  signup: 'tests/signup.test.ts' };
 const selected = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(suites);
 if (selected.some(name => !suites[name])) throw new Error(`Unknown suite. Choose from: ${Object.keys(suites).join(', ')}.`);
 run(['--import', 'tsx', '--test', '--test-concurrency=1', ...selected.map(name => suites[name])]);

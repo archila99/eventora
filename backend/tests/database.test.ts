@@ -14,6 +14,7 @@ const MIGRATIONS = {
   '20260505102400_pending_signup_session': '7327e349804a055400a51c5a5e48ebfac1554092448101ad48cd8a84b37bcdfe',
   '20261115120000_booking_integrity': 'c3e4a9ad559d6a0eb9fb5da3c3828e7cfb6c9d0278b659f013edc8d54ec2cfac',
   '20261224120000_sessions': 'ec175181cf3e9e3613975db49064f34d051880385850a8045a97b03eb423bf08',
+  '20261224130000_signup_challenges': '5e7d57bcdafab39cd91f3c34593d882ef19e91b846988c8edd82a8cc8b9a1c8a',
 };
 const names = async (query: Promise<Array<{ name: string }>>) => (await query).map(r => r.name).sort();
 
@@ -52,7 +53,7 @@ test('foreign keys, unique constraints and booking indexes exist', async () => {
     'Ticket_userId', 'VerificationCode_reservationId', 'VerificationCode_userId']) assert.ok(foreignKeys.includes(`${key}_fkey`), key);
   const unique = await names(prisma.$queryRaw`SELECT indexrelid::regclass::text AS name FROM pg_index
     WHERE indisunique AND NOT indisprimary AND indrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`);
-  for (const key of ['User_email_key', 'RefreshToken_tokenHash_key', 'Session_tokenHash_key', 'PendingSignupSession_email_key', 'Event_locationId_date_timeSlotId_key',
+  for (const key of ['User_email_key', 'RefreshToken_tokenHash_key', 'Session_tokenHash_key', 'SignupChallenge_secretHash_key', 'PendingSignupSession_email_key', 'Event_locationId_date_timeSlotId_key',
     'VerificationCode_reservationId_key']) assert.ok(unique.includes(`"${key}"`), key);
   const indexes = await names(prisma.$queryRaw`SELECT indexname::text AS name FROM pg_indexes WHERE schemaname = 'public'`);
   for (const key of ['Reservation_status_expiresAt_idx', 'Reservation_eventId_userId_idx', 'Ticket_eventId_status_idx', 'Ticket_reservationId_idx',
@@ -157,7 +158,7 @@ test('the inspection role can read only what the inspection schema shows, and ca
     assert.equal(writes.count, 0n);
 
     assert.equal((await as(`SELECT id, email FROM "User" WHERE id = '${f.artist.id}'`) as unknown[]).length, 1);
-    for (const sql of ['SELECT password FROM "User"', 'SELECT * FROM "User"', 'SELECT * FROM "Session"', 'SELECT * FROM "RefreshToken"', 'SELECT * FROM "OtpCode"', 'SELECT * FROM "VerificationCode"',
+    for (const sql of ['SELECT password FROM "User"', 'SELECT * FROM "User"', 'SELECT * FROM "Session"', 'SELECT * FROM "SignupChallenge"', 'SELECT * FROM "AuthThrottle"', 'SELECT * FROM "RefreshToken"', 'SELECT * FROM "OtpCode"', 'SELECT * FROM "VerificationCode"',
       'SELECT * FROM "PendingSignupSession"', 'SELECT * FROM _prisma_migrations', `INSERT INTO "Location" (id, name, "maxCapacity", "updatedAt") VALUES ('x', 'x', 1, now())`,
       `UPDATE "User" SET role = 'ADMIN'`, 'DELETE FROM "Ticket"', 'TRUNCATE "Event"', 'CREATE TABLE intruder (id int)', 'ALTER TABLE "Event" ADD COLUMN x int',
       'DROP TABLE "Event"', 'CREATE ROLE intruder']) await assert.rejects(as(sql), /permission denied|must be owner/, sql);

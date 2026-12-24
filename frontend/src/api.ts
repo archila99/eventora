@@ -55,25 +55,23 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   return data as T;
 }
 
+/** A sign-up waiting for its emailed code. */
+export interface PendingSignup {
+  email: string;
+  expiresInSeconds: number;
+  resendInSeconds: number;
+  canResend: boolean;
+}
+
 export const auth = {
   register: (body: { email: string; password: string; name: string; role: Role }) =>
-    api<{
-      message: string;
-      sessionId: string;
-      otpPreview: string;
-      expiresInMinutes?: number;
-    }>("/auth/register", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    api<{ emailSent: boolean; pending: PendingSignup | null }>("/auth/register", { method: "POST", body: JSON.stringify(body) }),
+  pendingSignup: () => api<{ pending: PendingSignup | null }>("/auth/register"),
+  resendCode: () => api<{ emailSent: boolean; pending: PendingSignup | null }>("/auth/register/resend", { method: "POST" }),
+  verifySignup: (code: string) => api<{ ok: boolean }>("/auth/register/verify", { method: "POST", body: JSON.stringify({ code }) }),
   login: (email: string, password: string) =>
     api<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   me: (signal?: AbortSignal) => api<User>("/auth/me", signal ? { signal } : {}),
-  verifyOtp: (sessionId: string, code: string) =>
-    api<{ success: boolean }>("/auth/verify-otp", {
-      method: "POST",
-      body: JSON.stringify({ sessionId, code }),
-    }),
   logout: () => api<{ ok: boolean }>("/auth/logout", { method: "POST" }),
 };
 
@@ -196,16 +194,8 @@ export const tickets = {
         event: EventItem;
       }>
     >("/tickets/my", signal ? { signal } : {}),
-  sendVerificationCode: (reservationId: string) =>
-    api<{ message: string; expiresInMinutes?: number; skipVerification?: boolean }>(
-      "/tickets/send-verification-code/" + reservationId,
-      { method: "POST" }
-    ),
-  purchase: (reservationId: string, code?: string) =>
-    api<{ message: string; tickets: unknown[] }>("/tickets/purchase/" + reservationId, {
-      method: "POST",
-      body: JSON.stringify(code != null && code.length === 6 ? { code } : {}),
-    }),
+  purchase: (reservationId: string) =>
+    api<{ message: string; tickets: unknown[] }>("/tickets/purchase/" + reservationId, { method: "POST" }),
 };
 
 export const admin = {

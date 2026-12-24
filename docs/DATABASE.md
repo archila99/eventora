@@ -21,8 +21,8 @@ erDiagram
     Reservation |o--o{ Ticket : holds
 ```
 
-`PendingSignupSession` holds sign-ups that are not verified yet. `VerificationCode` belongs to an earlier purchase
-confirmation step that verified accounts skip. `RefreshToken`, `OtpCode`, `EmailVerificationCode`, `PendingRegistration` and `PendingPasswordReset`
+`SignupChallenge` holds sign-ups that are not verified yet, for at most an hour, and `AuthThrottle` counts attempts. `VerificationCode` belongs to an earlier purchase
+confirmation step that verified accounts skip. `PendingSignupSession`, `RefreshToken`, `OtpCode`, `EmailVerificationCode`, `PendingRegistration` and `PendingPasswordReset`
 are unused; a later migration will remove them.
 
 ## Constraints and indexes

@@ -6,15 +6,15 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import dotenv from 'dotenv';
-import { ConfigError, parseEnv, secret } from '../src/config/parseEnv.js';
+import { ConfigError, parseEnv } from '../src/config/parseEnv.js';
 
 const random = () => randomBytes(48).toString('hex');
 const valid = (overrides: Record<string, string | undefined> = {}) => ({
-  DATABASE_URL: 'postgresql://user@127.0.0.1:5432/eventora_dev',
+  DATABASE_URL: 'postgresql://user@127.0.0.1:5432/eventora_dev', OTP_HMAC_SECRET: random(),
   ...overrides,
 });
 const production = (overrides: Record<string, string | undefined> = {}) => valid({
-  NODE_ENV: 'production', FRONTEND_URL: 'https://tickets.test',
+  NODE_ENV: 'production', FRONTEND_URL: 'https://tickets.test', TRUSTED_PROXIES: '1',
   DATABASE_URL: `postgresql://app:${random()}@db:5432/eventora`,
   EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'Eventora <noreply@tickets.test>', RESEND_API_KEY: `re_${random()}`, ...overrides,
 });
@@ -23,7 +23,7 @@ function rejects(env: Record<string, string | undefined>, expected: RegExp) {
   assert.throws(() => parseEnv(env), (error: unknown) => {
     assert.ok(error instanceof ConfigError);
     assert.match(error.message, expected);
-    for (const name of ['DATABASE_URL', 'RESEND_API_KEY']) {
+    for (const name of ['DATABASE_URL', 'RESEND_API_KEY', 'OTP_HMAC_SECRET']) {
       const value = env[name]?.trim();
       if (value) assert.ok(!`${error.message}${error.stack}${JSON.stringify(error)}`.includes(value), `${name} value leaked`);
     }
@@ -38,21 +38,22 @@ test('valid configuration keeps the documented defaults', () => {
   assert.equal(config.port, 3001);
   assert.equal(config.frontendOrigin, 'http://localhost:5173');
   assert.equal(config.reservationExpiryMinutes, 10);
+  assert.equal(config.trustedProxies, 0); assert.equal(config.signupEmailsPerDay, 70);
   assert.ok(Object.isFrozen(config));
   assert.equal(parseEnv(production()).isProduction, true);
 });
 
 test('missing configuration is reported by name', () => {
-  rejects({}, /DATABASE_URL is required/); rejects({ DATABASE_URL: ' ' }, /DATABASE_URL is required/);
+  rejects({}, /DATABASE_URL is required[\s\S]*OTP_HMAC_SECRET is required/); rejects({ DATABASE_URL: ' ' }, /DATABASE_URL is required/);
 });
 
 test('empty, short and placeholder secrets are rejected', () => {
-  const problem = (value: string) => secret.safeParse(value).error?.issues[0].message ?? 'accepted';
-  for (const value of ['', '   ']) assert.match(problem(value), /must not be empty/);
-  assert.match(problem('k7'.repeat(15) + 'x'), /at least 32 bytes/);
+  const rejected = (OTP_HMAC_SECRET: string, expected: RegExp) => rejects(valid({ OTP_HMAC_SECRET }), expected);
+  for (const value of ['', '   ']) rejected(value, /OTP_HMAC_SECRET is required/);
+  rejected('k7'.repeat(15) + 'x', /OTP_HMAC_SECRET must be at least 32 bytes/);
   for (const value of ['change-me-in-production', 'CHANGE_ME_'.repeat(5), 'your-own-value-goes-here-please-1234567890',
-    'my-super-secret-signing-key-for-tokens-0001']) assert.match(problem(value), /looks like a placeholder/);
-  assert.equal(problem(randomBytes(16).toString('hex')), 'accepted', '32 bytes is accepted');
+    'my-super-secret-signing-key-for-tokens-0001']) rejected(value, /OTP_HMAC_SECRET looks like a placeholder/);
+  assert.doesNotThrow(() => parseEnv(valid({ OTP_HMAC_SECRET: randomBytes(16).toString('hex') })), '32 bytes is accepted');
 });
 
 test('production sends real email or does not start; tests can never send any', () => {
@@ -60,6 +61,7 @@ test('production sends real email or does not start; tests can never send any', 
   rejects(production({ RESEND_API_KEY: undefined }), /RESEND_API_KEY must be/); rejects(production({ RESEND_API_KEY: random() }), /RESEND_API_KEY must be/);
   rejects(production({ EMAIL_FROM: undefined }), /EMAIL_FROM is required/);
   for (const EMAIL_FROM of ['Eventora', 'Eventora <x>', 'a@b.test\nBcc: c@d.test', 'A <a@b.test> <c@d.test>']) rejects(production({ EMAIL_FROM }), /EMAIL_FROM must look like/);
+  rejects(production({ TRUSTED_PROXIES: undefined }), /TRUSTED_PROXIES is required in production/); assert.equal(parseEnv(production()).trustedProxies, 1);
   const isolated = { NODE_ENV: 'test', DATABASE_URL: 'postgresql://u@127.0.0.1/eventora_test_x' };
   assert.deepEqual(parseEnv(valid(isolated)).email, { provider: 'memory' });
   for (const EMAIL_PROVIDER of ['resend', 'file']) rejects(production({ ...isolated, EMAIL_PROVIDER }), /EMAIL_PROVIDER must be memory/);

@@ -16,6 +16,8 @@ type CreateAppOptions = {
 export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   const app = express();
   app.disable("x-powered-by");
+  // Makes req.ip the real client behind that many reverse proxies. Limits per address depend on it.
+  app.set("trust proxy", config.trustedProxies);
   app.use(securityHeaders);
 
   // Root health check for probes — no CORS required
@@ -65,6 +67,7 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
       return res.status(503).json({ error: "Database is busy. Please try again." });
     }
     const refused = clientError(err);
+    if (err instanceof RequestError && err.retryAfterSeconds) res.setHeader("Retry-After", String(err.retryAfterSeconds));
     if (refused) return res.status(refused.status).json({ error: refused.message });
     const msg = err instanceof Error ? err.message : String(err);
     const stack = err instanceof Error ? err.stack : undefined;

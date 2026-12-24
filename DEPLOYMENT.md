@@ -10,8 +10,8 @@ what is only planned.
 | Startup validation of origin and database settings | Implemented and tested |
 | Migrations with separate owner and application roles | Implemented; tested on PostgreSQL 14, not yet on 16 |
 | First-administrator command | Implemented and tested |
-| Email verification | **Not implemented.** Codes are returned to the browser. Blocks public launch |
-| Login and code attempt limits | **Not implemented.** Blocks public launch |
+| Email verification and sign-up limits | Implemented and tested with a simulated provider; not yet with Resend |
+| Login attempt limits and password reset | **Not implemented.** Block public launch |
 | Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
 | Server, Nginx, TLS and DNS | Planned, not verified |
 | Backups, restore tests and monitoring | **Not implemented** |
@@ -48,6 +48,9 @@ The README lists [every setting](README.md#configuration). In production:
 - `NODE_ENV=production` must be set explicitly. The server and the migration command then ignore
   `backend/.env`. Don't keep that file in production.
 - `FRONTEND_URL=https://eventora.alibekkerimov.dev`, with no trailing slash.
+- Generate `OTP_HMAC_SECRET` on the server and use it nowhere else.
+- `TRUSTED_PROXIES=1` behind Nginx, which must send `X-Forwarded-For` with `$proxy_add_x_forwarded_for`. If Cloudflare's proxy is ever turned on
+  as well, use 2. A wrong value makes all visitors share one limit, or lets them avoid it.
 - `EMAIL_PROVIDER=resend`, with `EMAIL_FROM` and a `RESEND_API_KEY` used only in production. The server refuses to start without them.
   Keep click tracking off in Resend, because it rewrites links. Check delivery with `node dist/cli/testEmail.js`.
 - `DATABASE_URL` uses `eventora_app` with a password. `MIGRATION_DATABASE_URL` belongs only in the migration step, never in the running app's environment.
@@ -114,6 +117,8 @@ with a **different** email address. The old account is signed out everywhere imm
 
 - The session cookie works only over HTTPS and only on the exact host that set it, so the frontend and API must share one address.
 - Expired reservations are released by a timer inside the application process. No separate scheduler is needed.
+- Resend's free plan sends 100 emails a day. Automated sign-ups could use up the sign-up share, so before launch move to a paid plan or add
+  a bot check.
 - New image uploads are not accepted. Events use the bundled images.
 
 ## If a credential is ever committed

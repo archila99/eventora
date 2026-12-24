@@ -30,7 +30,7 @@ export function looksLikePlaceholder(value: string): boolean {
  * Length is a floor, not proof of strength: 32 predictable bytes still pass.
  * Secrets must come from a cryptographic generator, e.g. `openssl rand -base64 48`.
  */
-export const secret = z
+const secret = z
   .string({ required_error: "is required" })
   .superRefine((value, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
@@ -71,6 +71,9 @@ const schema = z
     }, "must be a PostgreSQL URL that includes a host and database name"),
     FRONTEND_URL: z.string().optional(),
     RESERVATION_EXPIRY_MINUTES: integer(1, 1440, 10),
+    TRUSTED_PROXIES: integer(0, 3, 0),
+    OTP_HMAC_SECRET: secret,
+    SIGNUP_EMAILS_PER_DAY: integer(1, 1_000_000, 70),
     EMAIL_PROVIDER: z.enum(["resend", "file", "memory"], { errorMap: () => ({ message: "must be resend, file or memory" }) }).optional(),
     EMAIL_FROM: z.string().regex(/^(?:[^<>"\r\n]+ <[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)$/,
       "must look like: Name <address@example.com>").optional(),
@@ -85,6 +88,10 @@ export type AppConfig = Readonly<{
   /** The single browser origin allowed to call the API with credentials. */
   frontendOrigin: string;
   reservationExpiryMinutes: number;
+  /** How many reverse proxies stand between clients and this server. */
+  trustedProxies: number;
+  otpHmacSecret: string;
+  signupEmailsPerDay: number;
   email: Readonly<{ provider: "file" | "memory" } | { provider: "resend"; apiKey: string; from: string }>;
 }>;
 
@@ -112,6 +119,9 @@ export function parseEnv(source: Record<string, string | undefined>): AppConfig 
       problems.push(`FRONTEND_URL must be an exact ${production ? "https" : "http(s)"} origin with no path or trailing slash`);
     }
   }
+
+  // Guessing wrong would count every visitor as one client, or let clients forge their address.
+  if (production && !source.TRUSTED_PROXIES?.trim()) problems.push("TRUSTED_PROXIES is required in production; use 1 behind Nginx");
 
   const database = databaseName(source.DATABASE_URL ?? "");
   if (source.NODE_ENV === "test" && database && !TEST_DATABASE.test(database)) {
@@ -148,6 +158,9 @@ export function parseEnv(source: Record<string, string | undefined>): AppConfig 
     databaseUrl: env.DATABASE_URL,
     frontendOrigin: origin ?? "http://localhost:5173",
     reservationExpiryMinutes: env.RESERVATION_EXPIRY_MINUTES,
+    trustedProxies: env.TRUSTED_PROXIES,
+    otpHmacSecret: env.OTP_HMAC_SECRET.trim(),
+    signupEmailsPerDay: env.SIGNUP_EMAILS_PER_DAY,
     email: Object.freeze(provider === "resend"
       ? { provider, apiKey, from: env.EMAIL_FROM! }
       : { provider: provider as "file" | "memory" }),

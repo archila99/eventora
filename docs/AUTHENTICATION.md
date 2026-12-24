@@ -1,14 +1,34 @@
 # Authentication and access
 
-> **Email verification is not real yet.** Eventora sends no email. The sign-up code is returned by the API and shown on
-> screen, so it does not prove that someone owns the address. This is the main reason the application is not public.
-
 ## Registration
 
-1. The user submits a name, email, password and role. Only `USER` and `ARTIST` are accepted.
-2. The API stores a pending sign-up with a bcrypt hash of the password and of a random 6-digit code. No account exists yet.
-3. The code is shown on screen and expires after 5 minutes.
-4. A correct code creates the account, then signs the user in. Each pending sign-up can create only one account.
+1. The visitor submits a name, email, password and role. Only `USER` and `ARTIST` are accepted.
+2. The API stores a **sign-up**: the details, a password hash and a keyed hash of a random 6-digit code. No account exists yet.
+3. The code is emailed. The browser gets a separate random secret in an `HttpOnly` cookie.
+4. The right code, from that browser, creates the account, signs the user in and deletes the sign-up, all in one transaction.
+
+| Limit | Value |
+|---|---|
+| Code lifetime | 10 minutes |
+| Attempts per code | 5 |
+| Codes per sign-up | 3, at least a minute apart. A new code replaces the old one |
+| Sign-ups per address | 5 an hour and 10 a day |
+| Sign-ups per client | 10 an hour. An IPv6 /64 network counts as one client |
+| Sign-up emails in total | `SIGNUP_EMAILS_PER_DAY`, so that password resets always have some quota left |
+
+- **Sign-ups are separate.** Someone else registering your address can't change your password or role, and their code doesn't work
+  in your browser.
+- **Attempts are counted before the code is compared**, in their own committed statement, so parallel guesses can't get extra tries.
+- **The page never says whether an address is registered.** An existing user gets an email saying that they already have an account.
+- **Email can't be part of a database transaction.** The sign-up is saved first, then the email is sent. If sending fails, the page
+  says so and offers another try.
+- Unused sign-ups are deleted after an hour, with their password hashes. Limits are stored under keyed hashes, not addresses.
+
+## Email
+
+[`backend/src/email`](../backend/src/email) sends through [Resend](https://resend.com) with a 5-second timeout and one retry. An
+idempotency key stops a retry from sending twice. Logs show the template, result and provider ID, never the address or code.
+Development saves emails in `backend/.mail` instead, and tests keep them in memory. Production refuses to start without Resend.
 
 ## Sessions
 
@@ -61,9 +81,8 @@ also requires an exact HTTPS frontend address.
 
 ## Not implemented yet
 
-- Delivering verification codes by email
 - Password reset. The "Forgot password" page only explains that it is unavailable
-- Limits on repeated login, sign-up and code attempts
+- Limits on repeated login attempts
 - Stronger password rules for ordinary accounts, which need only 6 characters
 - A second administrator, or a dedicated recovery command
 

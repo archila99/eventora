@@ -9,7 +9,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 **Status: in development and not deployed.**
 
 - Purchases are simulated. No payment is taken.
-- Email verification is not real yet: sign-up codes are shown on screen instead of being emailed. The application must not be opened to the public until this changes.
+- Sign-up codes are emailed, but login limits and password reset are not finished, so the application must not be opened to the public yet.
 
 **Contents:** [Features](#features) · [Technology](#technology) · [Architecture](#architecture) ·
 [Engineering highlights](#engineering-highlights) · [Local setup](#local-setup) · [Configuration](#configuration) ·
@@ -33,7 +33,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 | Artists | Publish events into free venue slots without prior approval; view their own events; comment and reply |
 | Administrators | Manage venues and time slots; change capacity; cancel events; refund tickets; deactivate users; delete comments; read the audit log |
 
-**Not available yet:** emailed verification codes, password reset, real payments, image uploads and editing a published event.
+**Not available yet:** password reset, real payments, image uploads and editing a published event.
 
 ## Technology
 
@@ -113,9 +113,10 @@ You need Git, Node.js 20 or later, npm, and a running PostgreSQL server with its
    chmod 600 backend/.env
    ```
 
-   In `backend/.env`, set the database URLs. For a local server without passwords:
+   In `backend/.env`, set the secret and the database URLs. For a local server without passwords:
 
    ```
+   OTP_HMAC_SECRET=<output of: openssl rand -hex 48>
    DATABASE_URL=postgresql://eventora_app@localhost:5432/eventora_dev
    MIGRATION_DATABASE_URL=postgresql://eventora_migrator@localhost:5432/eventora_dev
    ```
@@ -148,7 +149,8 @@ You need Git, Node.js 20 or later, npm, and a running PostgreSQL server with its
    npm run dev
    ```
 
-   Open <http://localhost:5173>. The API runs at <http://localhost:3001>.
+   Open <http://localhost:5173>. The API runs at <http://localhost:3001>. Emails, including sign-up codes, are saved in
+   `backend/.mail` instead of being sent.
 
 To browse the data safely, set up the [read-only inspection role](docs/DATABASE.md#looking-at-development-data).
 
@@ -166,9 +168,12 @@ test runner creates its own. The server stops at startup if a setting it uses is
 | `FRONTEND_URL` | The one browser origin allowed to call the API | In production, as `https` | `http://localhost:5173` |
 | `PORT` | API port | No | `3001` |
 | `RESERVATION_EXPIRY_MINUTES` | How long tickets are held, 1 to 1440 | No | `10` |
+| `OTP_HMAC_SECRET` | Protects stored codes; at least 32 random bytes | Yes | |
+| `TRUSTED_PROXIES` | Reverse proxies in front of the server, 0 to 3 | In production, `1` behind Nginx | `0` |
 | `EMAIL_PROVIDER` | `resend` sends email; `file` saves it in `backend/.mail` | In production, as `resend` | `file` |
 | `EMAIL_FROM` | Sender, such as `Name <address@example.com>` | With `resend` | |
 | `RESEND_API_KEY` | Key for [Resend](https://resend.com) | With `resend` | |
+| `SIGNUP_EMAILS_PER_DAY` | Daily limit on sign-up emails. Keep it below the provider's quota | No | `70` |
 
 **Commands, frontend and tests**
 
@@ -183,7 +188,7 @@ test runner creates its own. The server stops at startup if a setting it uses is
 
 **Security notes**
 
-- Use different passwords and API keys in each environment, and never commit an `.env` file.
+- Use different secrets, passwords and API keys in each environment, and never commit an `.env` file.
 - Don't give `MIGRATION_DATABASE_URL` to the running application in production.
 - Everything in `VITE_API_URL` is visible to users, so never put a secret there.
 
@@ -229,7 +234,7 @@ backend/
     config/      Settings validation
     db/          Application role permissions
     email/       Templates and delivery
-    jobs/        Reservation expiry
+    jobs/        Reservation expiry and authentication cleanup
     lib/         Transactions, passwords, cookies, audit
     middleware/  Authentication and role checks
     routes/      HTTP endpoints

@@ -7,8 +7,7 @@ export default function VerifyEmail() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    // This app now enforces OTP verification during signup with a sessionId.
-    // The verification UI lives in the Register flow (it displays OTP preview).
+    // The code form is part of the sign-up page, which finds an unfinished sign-up by itself.
     if (user?.emailVerifiedAt) {
       navigate("/dashboard", { replace: true });
     } else {
