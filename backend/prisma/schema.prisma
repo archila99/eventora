@@ -46,6 +46,34 @@ model OtpCode {
   @@index([expiresAt])
 }
 
+/// One attempt to sign up, tied to the browser that started it. Deleted once used or an hour old.
+model SignupChallenge {
+  id            String   @id
+  secretHash    String   @unique
+  email         String
+  passwordHash  String
+  name          String
+  role          String
+  codeHash      String
+  attempts      Int      @default(0)
+  codesSent     Int      @default(1)
+  codeSentAt    DateTime
+  codeExpiresAt DateTime
+  createdAt     DateTime
+
+  @@index([createdAt])
+}
+
+/// Counts attempts in a time window. The key is a keyed hash, so no address is stored.
+model AuthThrottle {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+/// Unused since SignupChallenge replaced it.
 model PendingSignupSession {
   id           String   @id @default(cuid())
   email        String   @unique

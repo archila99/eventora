@@ -1,13 +1,15 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { addressGroup } from '../src/lib/clientAddress.js';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 
 // Nothing listens on port 1: these requests must be refused before the database is needed.
 Object.assign(process.env, {
-  NODE_ENV: 'test', DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/eventora_test_unreachable', FRONTEND_URL: 'http://localhost:5173',
+  NODE_ENV: 'test', OTP_HMAC_SECRET: randomBytes(48).toString('hex'), DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/eventora_test_unreachable', FRONTEND_URL: 'http://localhost:5173',
 });
-for (const name of ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY']) delete process.env[name];
+for (const name of ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES']) delete process.env[name];
 const ORIGIN = 'http://localhost:5173';
 const MARKER = 'Zebra7Marker';
 const logged: string[] = [];
@@ -76,7 +78,14 @@ test('the production session cookie is bound to this host and to HTTPS', () => {
     setSessionCookie({ cookie: (name, value, options) => console.log(JSON.stringify({ name, ...options })) }, 'x');`;
   const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 15000, env: {
     PATH: process.env.PATH, NODE_ENV: 'production', FRONTEND_URL: 'https://tickets.test', DATABASE_URL: 'postgresql://app:x7Kq@127.0.0.1:1/eventora',
-    EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'noreply@tickets.test', RESEND_API_KEY: 're_' + 'x'.repeat(24) } });
+    OTP_HMAC_SECRET: randomBytes(48).toString('hex'), TRUSTED_PROXIES: '1', EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'noreply@tickets.test', RESEND_API_KEY: 're_' + 'x'.repeat(24) } });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), { name: '__Host-session', httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 30 * 86_400_000 });
+});
+
+test('limits treat an IPv6 network as one client', () => {
+  assert.equal(addressGroup('203.0.113.9'), '203.0.113.9'); assert.equal(addressGroup('::ffff:203.0.113.9'), '203.0.113.9');
+  const group = addressGroup('2001:db8:1:2::1'); assert.equal(group, '2001:db8:1:2::/64');
+  assert.equal(addressGroup('2001:0db8:0001:0002:ffff:1:2:3'), group); assert.notEqual(addressGroup('2001:db8:1:3::1'), group);
+  assert.equal(addressGroup('2001:db8::5'), '2001:db8:0:0::/64'); assert.equal(addressGroup('::1'), '0:0:0:0::/64');
 });

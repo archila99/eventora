@@ -30,7 +30,7 @@ test('tracked text contains no credentials', () => {
   const patterns: Array<[string, RegExp]> = [
     ['private key', new RegExp('-----BEGIN [A-Z ]*PRIVATE' + ' KEY-----')],
     ['provider token', /\b(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk_live_[A-Za-z0-9]{16,}|re_[A-Za-z0-9]{6,}_[A-Za-z0-9]{16,})\b/],
-    ['assigned secret', /\b(JWT_\w*SECRET|\w+_TOKEN_SECRET|SEED_DEMO_PASSWORD)[ \t]*[=:][ \t]*["']?[A-Za-z0-9+/_-]{16,}/],
+    ['assigned secret', /\b(JWT_\w*SECRET|OTP_HMAC_SECRET|\w+_TOKEN_SECRET|SEED_DEMO_PASSWORD)[ \t]*[=:][ \t]*["']?[A-Za-z0-9+/_-]{16,}/],
     // A literal password in a database URL; ${...} interpolation in tests is generated at run time.
     ['database password', /postgres(?:ql)?:\/\/[^\s:/@'"`$]+:(?!PASSWORD@)[^\s@'"`$]{6,}@/],
   ];
@@ -43,7 +43,7 @@ test('tracked text contains no credentials', () => {
 
 test('environment templates leave every secret empty', () => {
   const lines = text('backend/.env.example').split('\n');
-  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'RESEND_API_KEY', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
+  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'OTP_HMAC_SECRET', 'RESEND_API_KEY', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
 });
 
 test('schema changes cannot bypass migrations and application code cannot bypass validated settings', () => {

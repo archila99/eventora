@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import { createApp } from "./app.js";
 import { assertDataOnlyRole } from "./db/runtimeRole.js";
 import { startReservationExpiryJob } from "./jobs/expireReservations.js";
+import { startAuthCleanupJob } from "./jobs/cleanupAuth.js";
 import { config } from "./config/env.js";
 import { prisma } from "./lib/prisma.js";
 
@@ -43,6 +44,7 @@ export async function startServer() {
     console.log("[server] Binding port:", PORT);
 
     startReservationExpiryJob();
+    startAuthCleanupJob();
 
     app.listen(PORT, "0.0.0.0", () => {
       console.log(`[server] SERVER RUNNING on port ${PORT}`);

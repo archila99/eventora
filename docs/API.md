@@ -17,8 +17,10 @@ curl must add it.
 
 | Method and path | Access | Purpose |
 |---|---|---|
-| `POST /auth/register` | Public | Start sign-up. Returns a `sessionId` and, for now, the code itself |
-| `POST /auth/verify-otp` | Public | Submit `sessionId` and `code` to create the account and sign in |
+| `POST /auth/register` | Public | Start sign-up and email a code. Sets a sign-up cookie |
+| `GET /auth/register` | Sign-up cookie | The unfinished sign-up of this browser, or `null` |
+| `POST /auth/register/resend` | Sign-up cookie | Email a new code |
+| `POST /auth/register/verify` | Sign-up cookie | Submit `code` to create the account and sign in |
 | `POST /auth/login` | Public | Sign in |
 | `POST /auth/logout` | Public | End the current session, if there is one |
 | `GET /auth/me` | Signed in | The current user |
@@ -45,7 +47,6 @@ curl must add it.
 | `GET /reservations/:id` | Verified | One of your reservations |
 | `POST /tickets/purchase/:reservationId` | Verified | Complete a simulated purchase of your own reservation |
 | `GET /tickets/my` | Verified | Your purchased tickets |
-| `POST /tickets/send-verification-code/:reservationId` | Verified | Left from an earlier flow. Verified accounts are told to skip it |
 
 ## Venues and time slots
 
@@ -92,7 +93,9 @@ Errors have an `error` field: a message, or field details for some validation fa
 | 401 | Not signed in, or the session has ended |
 | 403 | Wrong role, unverified account, not your comment, or an `Origin` that isn't allowed |
 | 404 | Not found, or it belongs to someone else |
-| 409 | Not enough tickets, or the email is already registered |
+| 409 | Not enough tickets, or the email got an account during sign-up |
+| 410 | The sign-up has expired |
 | 413 | Request body too large |
 | 415 | Request body is not JSON |
-| 503 | Database busy. Wait for the `Retry-After` time, then try again |
+| 429 | Too many attempts. Wait for the `Retry-After` time |
+| 503 | Database busy, or no sign-up emails left today. Wait for the `Retry-After` time |

@@ -5,9 +5,10 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { authMiddleware, type AuthRequest } from "../middleware/auth.js";
 import { emailAddress } from "../lib/emailAddress.js";
-import { clearSessionCookie, sessionToken, setSessionCookie } from "../lib/sessionCookie.js";
-import { startSignupSession, verifySignupSession } from "../services/authService.js";
+import { clientAddress } from "../lib/clientAddress.js";
+import { clearSessionCookie, clearSignupCookie, sessionToken, setSessionCookie, setSignupCookie, signupSecret } from "../lib/sessionCookie.js";
 import { createSession, endSession } from "../services/sessionService.js";
+import { findSignup, resendCode, startSignup, verifySignup } from "../services/signupService.js";
 
 /** Always a new token, never one the browser already held. Returns false if the account can't sign in. */
 async function signIn(req: express.Request, res: express.Response, userId: string, checkedPassword?: string) {
@@ -22,16 +23,13 @@ async function signIn(req: express.Request, res: express.Response, userId: strin
 const registerSchema = z.object({
   email: emailAddress,
   password: z.string().min(6),
-  name: z.string().min(1),
+  name: z.string().trim().min(1).max(100),
   role: z.enum(["USER", "ARTIST"]),
 });
 
-const otpVerifySchema = z.object({
-  sessionId: z.string().min(1),
-  code: z
-    .string()
-    .transform((s) => s.trim().replace(/\D/g, "").slice(0, 6))
-    .refine((s) => s.length === 6, "Code must be 6 digits"),
+const verifySchema = z.object({
+  // Codes are often pasted with spaces.
+  code: z.string().max(20).transform((s) => s.replace(/\s/g, "")).refine((s) => /^\d{6}$/.test(s)),
 });
 
 const loginSchema = z.object({
@@ -49,59 +47,36 @@ authRouter.post("/logout", asyncHandler(async (req, res) => {
   return res.json({ ok: true });
 }));
 
-// --- SIGNUP: create pending verification session only (no User row) ---
-authRouter.post("/register", asyncHandler(async (req, res, next) => {
-  try {
-    const parsed = registerSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.flatten() });
-    }
-    const { email, password, name, role } = parsed.data;
-
-    const result = await startSignupSession({ email, password, name, role });
-    if (!result.ok && result.reason === "EMAIL_TAKEN") return res.status(409).json({ error: "Email already registered" });
-    if (!result.ok) return res.status(400).json({ error: "Could not start signup session" });
-    return res.status(201).json({ message: "OTP generated", sessionId: result.sessionId, otpPreview: result.otpPreview, expiresInMinutes: 5 });
-  } catch (e) {
-    console.error("[register] error:", e instanceof Error ? e.message : e);
-    next(e);
-  }
+// The replies below are the same whether or not the address already has an account.
+authRouter.post("/register", asyncHandler(async (req, res) => {
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const { secret, emailSent } = await startSignup(parsed.data, clientAddress(req), signupSecret(req));
+  setSignupCookie(res, secret);
+  return res.status(201).json({ emailSent, pending: await findSignup(secret) });
 }));
 
-// --- VERIFY OTP: create final User + sign in ---
-authRouter.post("/verify-otp", asyncHandler(async (req, res, next) => {
-  try {
-    const parsed = otpVerifySchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.errors[0]?.message ?? "Invalid input" });
-    }
-    const { sessionId, code } = parsed.data;
+/** The sign-up this browser started, so that reloading the page does not lose it. */
+authRouter.get("/register", asyncHandler(async (req, res) => {
+  const secret = signupSecret(req);
+  return res.json({ pending: secret ? await findSignup(secret) : null });
+}));
 
-    const result = await verifySignupSession({ sessionId, code });
-    if (!result.ok) {
-      const msg =
-        result.reason === "EXPIRED"
-          ? "OTP expired. Please sign up again to generate a new one."
-          : result.reason === "MISMATCH"
-            ? "Code does not match. Please check and try again."
-            : "OTP could not be verified.";
-      return res.status(400).json({ error: msg });
-    }
+authRouter.post("/register/resend", asyncHandler(async (req, res) => {
+  const secret = signupSecret(req) ?? "";
+  const { emailSent } = await resendCode(secret);
+  return res.json({ emailSent, pending: await findSignup(secret) });
+}));
 
-    if (!(await signIn(req, res, result.user.id))) return res.status(401).json({ error: "Please log in" });
-    return res.status(201).json({
-      success: true,
-      user: {
-        id: result.user.id,
-        email: result.user.email,
-        role: result.user.role,
-        emailVerifiedAt: result.user.emailVerifiedAt?.toISOString() ?? null,
-      },
-    });
-  } catch (e) {
-    console.error("[verify-otp] error:", e instanceof Error ? e.message : e);
-    next(e);
-  }
+authRouter.post("/register/verify", asyncHandler(async (req, res) => {
+  const parsed = verifySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Enter the 6-digit code" });
+  const { sessionToken: token } = await verifySignup(signupSecret(req) ?? "", parsed.data.code);
+  const previous = sessionToken(req);
+  if (previous) await endSession(previous);
+  clearSignupCookie(res);
+  setSessionCookie(res, token);
+  return res.status(201).json({ ok: true });
 }));
 
 authRouter.post("/login", asyncHandler(async (req, res, next) => {

@@ -28,7 +28,6 @@ afterEach(async () => {
   const mine = { email: { startsWith: 'auth_', endsWith: '@example.invalid' } };
   const ids = (await prisma.user.findMany({ where: mine, select: { id: true } })).map(u => u.id);
   await prisma.auditLog.deleteMany({ where: { OR: [{ userId: { in: ids } }, { entityId: { in: ids } }] } });
-  await prisma.pendingSignupSession.deleteMany({ where: mine });
   // Sessions cascade with their user.
   await prisma.user.deleteMany({ where: mine });
 });
@@ -48,17 +47,6 @@ const login = async (email: string, cookie = '') => {
 };
 const me = async (cookie: string) => (await send('GET', '/auth/me', cookie)).status;
 const sessions = (userId: string) => prisma.session.count({ where: { userId } });
-
-test('registration signs the new user in, and login works afterwards', async () => {
-  const email = `auth_${randomUUID()}@example.invalid`;
-  const started = await (await send('POST', '/auth/register', '', { email, password, name: 'New', role: 'ARTIST' })).json() as { sessionId: string; otpPreview: string };
-  const verified = await send('POST', '/auth/verify-otp', '', { sessionId: started.sessionId, code: started.otpPreview });
-  assert.equal(verified.status, 201); assert.ok(!('token' in (await verified.json() as object)));
-  const profile = await (await send('GET', '/auth/me', setCookie(verified).split(';')[0])).json() as Record<string, unknown>;
-  assert.equal(profile.email, email); assert.equal(profile.role, 'ARTIST'); assert.ok(profile.emailVerifiedAt);
-  assert.deepEqual(Object.keys(profile).sort(), ['createdAt', 'email', 'emailVerifiedAt', 'id', 'name', 'role']);
-  await login(email);
-});
 
 test('the session token exists only in an HttpOnly cookie and is stored only as a hash', async () => {
   const user = await newUser(); const response = await tryLogin(user.email);

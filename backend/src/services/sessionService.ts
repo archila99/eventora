@@ -85,6 +85,10 @@ export async function findSession(token: string, now = new Date()): Promise<Sess
   return { userId: id, sessionId: session.id, role: role as Role, ...user };
 }
 
+export async function deleteExpiredSessions(now: Date): Promise<void> {
+  await prisma.session.deleteMany({ where: expired(now) });
+}
+
 export async function endSession(token: string): Promise<void> {
   await prisma.session.deleteMany({ where: { tokenHash: hashSessionToken(token) } });
 }

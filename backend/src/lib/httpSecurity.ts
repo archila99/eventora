@@ -32,7 +32,7 @@ export function noStore(_req: Request, res: Response, next: NextFunction) {
 
 /** A request refused before it reaches a route. The message is always safe to show. */
 export class RequestError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public retryAfterSeconds?: number) { super(message); }
 }
 
 /** PostgreSQL cannot store NUL characters, so refuse them instead of failing at the database. */
