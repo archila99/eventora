@@ -4,8 +4,9 @@ import { config } from "../config/env.js";
 import { emailSender } from "../email/index.js";
 import { auditLog } from "../lib/audit.js";
 import { authHmac, sameHash } from "../lib/authHmac.js";
-import { RequestError } from "../lib/httpSecurity.js";
-import { hashPassword } from "../lib/password.js";
+import { RequestError } from "../lib/requestError.js";
+import { newPasswordProblem } from "../lib/breachCheck.js";
+import { hashPassword, passwordProblem } from "../lib/password.js";
 import { prisma, utc } from "../lib/prisma.js";
 import { hashSessionToken, insertSession } from "./sessionService.js";
 import { countUse, enforce, LIMITS } from "./throttleService.js";
@@ -65,10 +66,14 @@ async function deliver(challenge: Challenge, code: string): Promise<boolean> {
 export async function startSignup(
   input: { email: string; password: string; name: string; role: string }, clientAddress: string, previousSecret?: string,
 ): Promise<{ secret: string; emailSent: boolean }> {
-  // Limits come first: hashing a password is deliberately expensive.
+  const simple = passwordProblem(input.password, input.email);
+  if (simple) throw new RequestError(400, simple);
+  // Limits come before the expensive work: asking another service, hashing and sending.
   await enforce(LIMITS.signupPerAddressHour, clientAddress);
   await enforce(LIMITS.signupPerEmailHour, input.email);
   await enforce(LIMITS.signupPerEmailDay, input.email);
+  const problem = await newPasswordProblem(input.password, input.email);
+  if (problem) throw new RequestError(400, problem);
   await reserveEmail();
 
   const passwordHash = await hashPassword(input.password);

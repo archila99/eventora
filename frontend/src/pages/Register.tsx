@@ -5,6 +5,7 @@ import { useAuth } from "../AuthContext";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../components/ui/card";
 import { Input } from "../components/ui/input";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PASSWORD_HINT } from "../lib/passwordRules";
 
 const messageOf = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
@@ -189,8 +190,8 @@ function SignupForm({ onStarted }: { onStarted: (pending: PendingSignup | null, 
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-muted-foreground">Password</label>
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete="new-password" />
-              <p className="text-xs text-muted-foreground">Minimum 6 characters.</p>
+              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" />
+              <p className="text-xs text-muted-foreground">{PASSWORD_HINT}</p>
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-muted-foreground">Role</label>

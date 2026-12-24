@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
+import { auth } from "../api";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../components/ui/card";
 import { Input } from "../components/ui/input";
@@ -9,14 +10,13 @@ export default function ForgotPassword() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
-  const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
-      // Email-based password reset was removed in the OTP-only auth flow.
+      await auth.forgotPassword(email.trim());
       setSent(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Request failed");
@@ -25,64 +25,37 @@ export default function ForgotPassword() {
     }
   };
 
-  if (sent) {
-    return (
-      <div className="mx-auto mt-6 w-full max-w-sm px-1 sm:mt-10">
-        <Card className="shadow-sm">
-          <CardHeader className="space-y-2">
-            <CardTitle>Reset not available</CardTitle>
-            <CardDescription className="space-y-2">
-              <p>
-                Password reset via email has been removed in this OTP-only demo. Create a new account instead.
-              </p>
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Button
-              className="w-full min-h-[44px] text-base"
-              onClick={() => navigate("/register", { replace: true })}
-            >
-              Go to register
-            </Button>
-            <p className="text-sm text-muted-foreground text-center">
-              <Link to="/login">Back to login</Link>
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto mt-6 w-full max-w-sm px-1 sm:mt-10">
       <Card className="shadow-sm">
         <CardHeader className="space-y-2">
-          <CardTitle>Forgot password</CardTitle>
-          <CardDescription>
-            Password reset is not available in the OTP-only demo.
+          <CardTitle>{sent ? "Check your email" : "Forgot password"}</CardTitle>
+          <CardDescription className="break-words">
+            {sent
+              ? <>If <strong>{email.trim()}</strong> has an account, we sent a link for choosing a new password. It works for 30 minutes. If nothing arrives, check your spam folder and the address.</>
+              : "We'll email you a link for choosing a new password."}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Email</label>
-              <Input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                autoComplete="email"
-                placeholder="you@example.com"
-              />
-            </div>
-            <Button type="submit" className="w-full min-h-[44px] text-base" disabled={loading}>
-              {loading ? "Sending…" : "Send reset code"}
-            </Button>
-            <p className="text-sm text-muted-foreground text-center">
-              <Link to="/login">Back to login</Link>
+          {sent ? (
+            <p className="text-sm text-muted-foreground">
+              <button type="button" className="underline" onClick={() => setSent(false)}>Try again</button> · <Link to="/login">Back to login</Link>
             </p>
-          </form>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+              <div className="space-y-2">
+                <label htmlFor="forgot-email" className="text-sm font-medium text-muted-foreground">Email</label>
+                <Input id="forgot-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
+              </div>
+              <Button type="submit" className="w-full min-h-[44px] text-base" disabled={loading}>
+                {loading ? "Sending…" : "Send link"}
+              </Button>
+              <p className="text-sm text-muted-foreground">
+                <Link to="/login">Back to login</Link>
+              </p>
+            </form>
+          )}
         </CardContent>
       </Card>
     </div>

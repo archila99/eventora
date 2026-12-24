@@ -4,7 +4,8 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import { config } from "./config/env.js";
 import { apiRouter } from "./routes/api.js";
-import { clientError, noStore, rejectNulInJson, rejectNulInUrl, RequestError, requireOwnOrigin, securityHeaders } from "./lib/httpSecurity.js";
+import { clientError, noStore, rejectNulInJson, rejectNulInUrl, requireOwnOrigin, securityHeaders } from "./lib/httpSecurity.js";
+import { RequestError } from "./lib/requestError.js";
 import { BookingError, databaseBusy } from "./lib/bookingTransaction.js";
 
 type CreateAppOptions = {

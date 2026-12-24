@@ -23,9 +23,9 @@ async function main() {
   const problem = seedTargetProblem(process.env, process.argv.slice(2));
   if (problem) refuse(problem);
 
-  const { hashPassword, privilegedPasswordProblem } = await import("../src/lib/password.js");
+  const { hashPassword, passwordProblem: problemWith } = await import("../src/lib/password.js");
   const demoPassword = process.env.SEED_DEMO_PASSWORD ?? "";
-  const passwordProblem = privilegedPasswordProblem(demoPassword, ARTIST) ?? privilegedPasswordProblem(demoPassword, ATTENDEE);
+  const passwordProblem = problemWith(demoPassword, ARTIST) ?? problemWith(demoPassword, ATTENDEE);
   if (passwordProblem) refuse(`SEED_DEMO_PASSWORD is not acceptable (${passwordProblem.toLowerCase()})`);
 
   const { prisma } = await import("../src/lib/prisma.js");

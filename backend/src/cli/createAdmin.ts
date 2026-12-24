@@ -22,7 +22,7 @@ async function main() {
     console.log(`Creating the first administrator in database "${databaseName(config.databaseUrl)}" (${config.nodeEnv}).`);
     const email = await ask("Email: ");
     const name = await ask("Name: ");
-    const password = await ask("Password (hidden, 14+ characters): ", { hidden: true });
+    const password = await ask("Password (hidden, 15+ characters): ", { hidden: true });
     if (password !== await ask("Repeat password (hidden): ", { hidden: true })) {
       throw new AdminProvisioningError("Passwords do not match");
     }

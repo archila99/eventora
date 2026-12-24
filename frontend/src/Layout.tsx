@@ -127,6 +127,7 @@ export default function Layout() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => navigate("/")}>Events</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => navigate("/account")}>Account</DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}>
                     {themeLabel}
@@ -208,6 +209,7 @@ export default function Layout() {
             {user ? (
               <>
                 <div className="my-2 border-t pt-2" />
+                <Link to="/account" onClick={closeMenu} className="flex min-h-[48px] items-center rounded-lg px-3 py-3 text-base font-medium text-foreground/80 hover:bg-accent hover:text-foreground">Account</Link>
                 <button
                   type="button"
                   onClick={() => { setTheme((t) => (t === "dark" ? "light" : "dark")); closeMenu(); }}

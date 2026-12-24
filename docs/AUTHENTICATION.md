@@ -66,6 +66,27 @@ change whose `Origin` header isn't exactly `FRONTEND_URL`, and any body that isn
 - The audit log records sign-ups, logins, failed and blocked logins, and logouts by user. For unknown accounts nothing is recorded, because
   people sometimes type a password into the email field.
 
+## Passwords
+
+- **Length:** 15 to 128 characters, in any alphabet. There are no "one symbol, one digit" rules.
+- **Predictable passwords** are refused, such as repeated characters, or the email name with a number.
+- **Leaked passwords** are refused using [Have I Been Pwned](https://haveibeenpwned.com/Passwords). Only the first five characters of
+  the password's SHA-1 hash are sent. If the service doesn't answer, the other rules still apply.
+- **Storage:** scrypt with a random salt (N=2^15, r=8, p=3, as OWASP recommends). It runs outside the main thread, at most three at a time.
+  Older bcrypt hashes still work and are replaced at the next login.
+
+**Forgotten password.** The user gets a link with 32 random bytes, valid for 30 minutes and one use. Only a hash is stored. The token
+comes after `#` in the link, so browsers never send it to a server while loading the page. The reply is the same for every address, and is
+sent before the email so that its timing reveals nothing. Limits: 3 links an hour per address, and 10 per client.
+
+**Changing a password** requires the current one, with 5 attempts in 15 minutes.
+
+Both end every session, cancel unused links, write an audit record and email a notice to the owner. After a change, only the browser that made it
+stays signed in. After a reset, the user logs in normally.
+
+Administrators can change their password but can't reset it by email, because access to their mailbox would then be enough to control
+Eventora.
+
 ## Permissions
 
 | Role | Granted by |
@@ -82,7 +103,7 @@ also checks them inside its transaction. The frontend hides pages by role, but o
 The first administrator is created from a terminal by someone with server access:
 
 - The password is typed at a hidden prompt, never passed as an argument.
-- It needs at least 14 characters and at most 72 bytes, bcrypt's limit. Predictable passwords are refused.
+- It follows the same rules as every other password.
 - The command refuses to run once any administrator exists, even a deactivated one.
 - A database lock stops two simultaneous runs from both succeeding, and the account and audit record are saved together.
 
@@ -95,8 +116,6 @@ also requires an exact HTTPS frontend address.
 
 ## Not implemented yet
 
-- Password reset. The "Forgot password" page only explains that it is unavailable
-- Stronger password rules for ordinary accounts, which need only 6 characters
 - A second administrator, or a dedicated recovery command
 
 The [roadmap](../README.md#roadmap) covers these.

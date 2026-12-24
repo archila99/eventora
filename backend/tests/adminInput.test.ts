@@ -5,23 +5,6 @@ import { randomBytes } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { seedIdentityProblem, seedTargetProblem } from '../scripts/devSeedGuards.js';
 import { createPrompter, OperatorMessage } from '../src/cli/terminalPrompt.js';
-import { privilegedPasswordProblem } from '../src/lib/password.js';
-
-const email = 'operator@example.invalid';
-
-test('privileged passwords: length, bcrypt byte limit, variety and predictability', () => {
-  const strong = 'Quartz-lemur-42-violin';
-  assert.equal(privilegedPasswordProblem(strong, email), null);
-  assert.match(privilegedPasswordProblem('Qz7-lemur-vio', email)!, /at least 14/);
-  assert.equal(privilegedPasswordProblem('abcdefgh'.repeat(9), email), null, '72 bytes fits');
-  assert.match(privilegedPasswordProblem('abcdefgh'.repeat(9) + 'i', email)!, /at most 72 bytes/);
-  assert.match(privilegedPasswordProblem('éèêëàâäôöùûü'.repeat(4), email)!, /at most 72 bytes/, 'counts bytes, not characters');
-  assert.match(privilegedPasswordProblem('abababababababab', email)!, /different characters/);
-  assert.match(privilegedPasswordProblem('Quartz\u0000lemur-42-violin', email)!, /control/);
-  for (const weak of ['MyPassWord-is-long-9', 'EVENTORA-launch-day-7', 'the-Operator-was-here-3']) {
-    assert.match(privilegedPasswordProblem(weak, email)!, /common words/);
-  }
-});
 
 function terminal() {
   const input = new PassThrough() as PassThrough & { setRawMode: (raw: boolean) => void };

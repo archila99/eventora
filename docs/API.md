@@ -23,6 +23,9 @@ curl must add it.
 | `POST /auth/register/verify` | Sign-up cookie | Submit `code` to create the account and sign in |
 | `POST /auth/login` | Public | Sign in |
 | `POST /auth/logout` | Public | End the current session, if there is one |
+| `POST /auth/password/forgot` | Public | Email a reset link to `email`, if it has an account. Always the same reply |
+| `POST /auth/password/reset` | Public | Set `password` using the `token` from the link |
+| `POST /auth/password/change` | Signed in | Change password: `currentPassword`, `newPassword` |
 | `GET /auth/me` | Signed in | The current user |
 
 ## Events and comments
@@ -98,4 +101,4 @@ Errors have an `error` field: a message, or field details for some validation fa
 | 413 | Request body too large |
 | 415 | Request body is not JSON |
 | 429 | Too many attempts. Wait for the `Retry-After` time |
-| 503 | Database busy, or no sign-up emails left today. Wait for the `Retry-After` time |
+| 503 | Database busy, or too many passwords to check, or no sign-up emails left today. Wait for the `Retry-After` time |

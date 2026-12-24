@@ -6,7 +6,7 @@ export type TemplateData = {
   verificationCode: { code: string; minutes: number };
   existingAccount: { loginUrl: string; resetUrl: string };
   passwordReset: { url: string; minutes: number };
-  passwordChanged: { resetUrl: string };
+  passwordChanged: { resetUrl: string | null };
 };
 export type Template = keyof TemplateData;
 export type RenderedEmail = { subject: string; text: string; html: string };
@@ -46,7 +46,7 @@ const content: { [T in Template]: (data: TemplateData[T]) => Content } = {
     subject: "Your Eventora password was changed",
     blocks: [
       "The password of your Eventora account was just changed, and other devices were signed out.",
-      `If this wasn't you, reset your password now: ${resetUrl}`,
+      resetUrl ? `If this wasn't you, reset your password now: ${resetUrl}` : "If this wasn't you, contact the person who runs the server now.",
     ],
   }),
 };
