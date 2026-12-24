@@ -1,0 +1,78 @@
+import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
+
+export { expect };
+type Account = { email: string; password: string };
+type Email = { template: string; data: { code?: string; url?: string } };
+
+/** Fails the test on script errors and on anything the content security policy blocks. */
+async function watch(context: BrowserContext, problems: string[]) {
+  // The tests must not depend on Google Fonts being reachable.
+  await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ body: "", contentType: "text/css" }));
+  context.on("page", (page) => {
+    page.on("pageerror", (error) => problems.push(error.message));
+    // Chrome and api.ts also log refused requests, such as a wrong password. Each test checks those itself.
+    page.on("console", (m) => { if (m.type() === "error" && !/^(Failed to load resource|API \d{3} )/.test(m.text())) problems.push(m.text()); });
+  });
+}
+
+export const test = base.extend<{
+  problems: string[];
+  /** Another person or device, with its own cookies. */
+  otherBrowser: () => Promise<Page>;
+  newAccount: (role?: string) => Promise<Account>;
+  emailTo: (address: string, template: string) => Promise<Email["data"]>;
+}>({
+  problems: async ({}, use) => {
+    const problems: string[] = [];
+    await use(problems);
+    expect(problems).toEqual([]);
+  },
+  context: async ({ context, problems }, use) => { await watch(context, problems); await use(context); },
+  otherBrowser: async ({ browser, problems, baseURL, viewport, isMobile, hasTouch }, use) => {
+    const opened: BrowserContext[] = [];
+    await use(async () => {
+      const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch });
+      opened.push(context);
+      await watch(context, problems);
+      return context.newPage();
+    });
+    for (const context of opened) await context.close();
+  },
+  newAccount: async ({ request }, use) => use(async (role = "USER") => (await request.get(`/__test/account?role=${role}`)).json()),
+  emailTo: async ({ request }, use) => use(async (address, template) => {
+    let found: Email | undefined;
+    await expect.poll(async () => {
+      const sent = (await (await request.get("/__test/emails", { params: { to: address } })).json()) as Email[];
+      return (found = sent.filter((m) => m.template === template).at(-1));
+    }).toBeTruthy();
+    return found!.data;
+  }),
+});
+
+export async function logIn(page: Page, { email, password }: Account) {
+  await page.goto("/login");
+  await page.locator("input[type=email]").fill(email);
+  await page.locator("input[type=password]").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).not.toHaveURL(/login/);
+}
+
+const openMenu = (page: Page) =>
+  page.viewportSize()!.width < 768 ? page.getByRole("button", { name: "Open menu" }).click() : page.locator("header [aria-haspopup=menu]").click();
+
+export async function logOut(page: Page) {
+  await openMenu(page);
+  const name = { name: "Log out", exact: true };
+  await page.getByRole("menuitem", name).or(page.getByRole("button", name)).click();
+}
+
+/** Opens a page that needs a session, and checks whether there is one. */
+export async function expectSignedIn(page: Page, signedIn: boolean) {
+  await page.goto("/account");
+  if (signedIn) await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+  else await expect(page).toHaveURL(/\/login$/);
+}
+
+export async function expectFits(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+}

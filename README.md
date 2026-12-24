@@ -45,7 +45,7 @@ Versions are the ones installed from the lockfiles.
 | Backend | Express 4.22, TypeScript 5.9, Zod 3.25 |
 | Database | PostgreSQL, Prisma 5.22 |
 | Authentication and security | Server-side sessions in HttpOnly cookies, scrypt password hashes, [Resend](https://resend.com) for email |
-| Testing | Node.js test runner, k6 for load testing |
+| Testing | Node.js test runner, Playwright, k6 for load testing |
 | Deployment | Docker and Nginx are planned, not working yet |
 
 Tested with Node.js 22.21 and PostgreSQL 14.24. PostgreSQL 16 is the planned production version and has not been tested.
@@ -183,7 +183,7 @@ test runner creates its own. The server stops at startup if a setting it uses is
 | `INSPECTION_DATABASE_URL` | Read-only connection, as `eventora_inspector` | `npm run db:studio`, development only |
 | `SEED_DEMO_PASSWORD` | Password for the demo accounts | `npm run db:seed`, development only |
 | `VITE_API_URL` | API address without `/api`, built into the frontend | Required by `npm run build`; optional in development |
-| `TEST_DATABASE_URL` | Disposable test database | `npm run test:integration` |
+| `TEST_DATABASE_URL` | Disposable test database | `npm run test:integration`, `npm run test:browser` |
 | `LOGIN_EMAIL`, `LOGIN_PASSWORD` | Throwaway account | `k6/load.js` |
 
 **Security notes**
@@ -204,6 +204,7 @@ Run these from the repository root.
 | `npm test` | Tests that need no database |
 | `npm run test:integration` | Database tests |
 | `npm run test:concurrency` | Only the booking concurrency tests |
+| `npm run test:browser` | Browser tests, in the installed Chrome |
 | `npm run db:provision:dev` | Create `eventora_dev` and its roles |
 | `npm run db:migrate` | Apply migrations and set the application role's access |
 | `npm run db:seed -- --confirm eventora_dev` | Add demo data. Needs `NODE_ENV=development` |
@@ -216,10 +217,10 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 
 ## Testing
 
-The repository has 58 automated tests: 24 need no database, and 34 run against real PostgreSQL. They cover booking races,
-rollback, sessions, administrator creation, constraints and role permissions.
+The repository has 134 automated tests: 47 need no database, 73 run against real PostgreSQL, and 14 run in Chrome. They cover booking races,
+rollback, sign-up, login limits, sessions, password reset, administrator creation, constraints and role permissions.
 
-All 58 passed on commit `0984a26` on 23 December 2026. There is no continuous integration, coverage figure or published
+All 134 passed on commit `7fd94bb` on 24 December 2026. There is no continuous integration, coverage figure or published
 performance result yet. See [Testing](docs/TESTING.md).
 
 ## Project structure
@@ -241,6 +242,7 @@ backend/
     services/    Business rules
   tests/         Automated tests
 docs/            Detailed documentation
+e2e/             Browser tests
 frontend/
   public/images/ Event images
   src/           React application

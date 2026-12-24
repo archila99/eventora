@@ -13,6 +13,7 @@ what is only planned.
 | Email verification and sign-up limits | Implemented and tested with a simulated provider; not yet with Resend |
 | Login attempt limits | Implemented and tested |
 | Password reset and change | Implemented; tested with a simulated email provider |
+| Dependency updates | Compatible security updates applied. Vite, React Router and Zod still need major versions; check `npm audit` before launch |
 | Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
 | Server, Nginx, TLS and DNS | Planned, not verified |
 | Backups, restore tests and monitoring | **Not implemented** |

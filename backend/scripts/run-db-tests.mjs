@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import dotenv from 'dotenv';
@@ -42,11 +44,20 @@ const env = { ...process.env, DATABASE_URL: raw, EVENTORA_TEST_DATABASE_VERIFIED
 for (const name of ['PORT', 'FRONTEND_URL', 'RESERVATION_EXPIRY_MINUTES', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL',
   // Tests keep emails in memory and must not even hold a key that could send one.
   'EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES']) delete env[name];
-function run(args) {
-  const result = spawnSync(process.execPath, args, { env, stdio: 'inherit', timeout: 120000 });
+function run(args, options = {}) {
+  const result = spawnSync(process.execPath, args, { env, stdio: 'inherit', timeout: 120000, ...options });
   if (result.status !== 0) process.exit(result.status || 1);
 }
 run(['node_modules/prisma/build/index.js', 'migrate', 'deploy']);
+if (process.argv[2] === 'browser') {
+  const origin = 'http://127.0.0.1:3997';
+  const dist = mkdtempSync(path.join(tmpdir(), 'eventora-browser-tests-'));
+  process.on('exit', () => rmSync(dist, { recursive: true, force: true }));
+  run(['node_modules/vite/bin/vite.js', 'build', '--outDir', dist, '--logLevel', 'warn'], { cwd: '../frontend', env: { ...env, NODE_ENV: 'production', VITE_API_URL: origin } });
+  Object.assign(env, { FRONTEND_URL: origin, E2E_BASE_URL: origin, E2E_FRONTEND_DIR: dist });
+  run(['node_modules/@playwright/test/cli.js', 'test', '--config', 'e2e/playwright.config.ts', ...process.argv.slice(3)], { cwd: '..' });
+  process.exit(0);
+}
 // Optional suite names narrow the run, e.g. `run-db-tests.mjs concurrency`.
 const suites = { concurrency: 'tests/concurrency.test.ts', admin: 'tests/admin.test.ts', database: 'tests/database.test.ts', auth: 'tests/auth.test.ts',
   signup: 'tests/signup.test.ts', password: 'tests/passwordReset.test.ts' };

@@ -106,6 +106,7 @@ Thumbs.db
 
 # Test / coverage
 coverage/
+/e2e/test-results/
 .nyc_output/
 
 # Misc
