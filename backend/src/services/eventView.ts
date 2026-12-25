@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { canViewEvent, isPublic, type Actor } from "../lib/policy.js";
 import { withDisplayImage } from "../lib/storage.js";
+import { COUNTED, ticketCounts, type TicketCounts } from "../lib/ticketCounts.js";
 
 /*
  * What each reader sees of an event. Every query names its columns, so that a new one, such as a
@@ -27,12 +28,9 @@ export const bookedEvent = {
   location: { select: { id: true, name: true } }, timeSlot: names.timeSlot, ...restrictions,
 } satisfies Prisma.EventSelect;
 
-type Counts = { reserved: number; sold: number; refunded: number };
-
-async function countTickets(tx: Prisma.TransactionClient, eventIds: string[]): Promise<(id: string) => Counts> {
-  const rows = await tx.ticket.groupBy({ by: ["eventId", "status"], where: { eventId: { in: eventIds } }, _count: true });
-  const count = (id: string, status: string) => rows.find((r) => r.eventId === id && r.status === status)?._count ?? 0;
-  return (id) => ({ reserved: count(id, "RESERVED"), sold: count(id, "SOLD"), refunded: count(id, "REFUNDED") });
+async function countTickets(tx: Prisma.TransactionClient, eventIds: string[]) {
+  const groups = await tx.ticket.groupBy({ by: ["eventId", "status"], where: { eventId: { in: eventIds }, status: { in: COUNTED } }, _count: true });
+  return ticketCounts(groups);
 }
 
 /** Replaces the restrictions with the one thing the customer needs to know about them. */
@@ -43,7 +41,7 @@ export function forCustomer<T extends { event: { hiddenAt: Date | null; accountR
 
 type Row = { id: string; capacity: number; status: string; startsAt: Date; imageUrl: string | null; hiddenAt: Date | null; accountRestrictedAt: Date | null };
 
-function present<T extends Row>({ hiddenAt, accountRestrictedAt, ...event }: T, { reserved, sold }: Counts) {
+function present<T extends Row>({ hiddenAt, accountRestrictedAt, ...event }: T, { reserved, sold }: TicketCounts) {
   const taken = reserved + sold;
   const visible = isPublic({ hiddenAt, accountRestrictedAt });
   return withDisplayImage({
