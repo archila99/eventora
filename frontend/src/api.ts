@@ -294,7 +294,7 @@ export const tickets = {
       }>
     >("/tickets/my" + query({ cursor }), signal ? { signal } : {}),
   purchase: (reservationId: string) =>
-    api<{ message: string; tickets: unknown[] }>("/tickets/purchase/" + reservationId, { method: "POST" }),
+    api<{ message: string; tickets: Array<{ id: string }> }>("/tickets/purchase/" + reservationId, { method: "POST" }),
 };
 
 export interface AdminReservation {
