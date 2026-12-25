@@ -1,0 +1,45 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as policy from '../src/lib/policy.js';
+import type { Actor, Refusal } from '../src/lib/policy.js';
+
+const actor = (role: Actor['role'], changes: Partial<Actor> = {}): Actor => ({ id: role, role, active: true, verified: true, ...changes });
+const [customer, artist, admin] = [actor('USER'), actor('ARTIST'), actor('ADMIN')];
+const event = { artistId: artist.id, status: 'APPROVED' };
+const cancelled = { ...event, status: 'CANCELLED' };
+/** 200 stands for allowed. */
+const codes = (rule: (a: Actor) => Refusal) => [customer, artist, admin].map(a => rule(a)?.status ?? 200);
+
+test('each kind of change is open to the right roles only', () => {
+  assert.deepEqual(codes(policy.canPublishEvent), [403, 200, 403]);
+  assert.deepEqual(codes(policy.canManageVenues), [403, 403, 200]);
+  assert.deepEqual(codes(policy.canRefundTicket), [403, 403, 200]);
+  assert.deepEqual(codes(a => policy.canChangeCapacity(a, event)), [403, 403, 200]);
+  assert.deepEqual(codes(a => policy.canReserveEvent(a, event)), [200, 403, 403]);
+  assert.deepEqual(codes(a => policy.canPurchaseReservation(a, { userId: a.id }, event)), [200, 403, 403]);
+  assert.deepEqual(codes(a => policy.canComment(a, event)), [200, 200, 200]);
+  assert.deepEqual(codes(a => policy.canManageAccount(a, { role: 'USER' })), [403, 403, 200]);
+});
+
+test('a deactivated account may do nothing, whatever its role', () => {
+  const off = (role: Actor['role']) => actor(role, { active: false });
+  for (const refusal of [policy.canPublishEvent(off('ARTIST')), policy.canManageVenues(off('ADMIN')), policy.canRefundTicket(off('ADMIN')), policy.canCancelEvent(off('ADMIN'), event),
+    policy.canChangeCapacity(off('ADMIN'), event), policy.canReserveEvent(off('USER'), event), policy.canPurchaseReservation(off('USER'), { userId: 'USER' }, event),
+    policy.canComment(off('USER'), event), policy.canManageAccount(off('ADMIN'), { role: 'USER' })]) assert.equal(refusal?.status, 401);
+});
+
+test('bookings need a verified customer, their own reservation and an open event', () => {
+  const unverified = actor('USER', { verified: false });
+  assert.equal(policy.canReserveEvent(unverified, event)?.status, 403);
+  assert.equal(policy.canPurchaseReservation(unverified, { userId: unverified.id }, event)?.status, 403);
+  assert.equal(policy.canReserveEvent(customer, cancelled)?.status, 409);
+  assert.equal(policy.canPurchaseReservation(customer, { userId: customer.id }, cancelled)?.status, 409);
+  // The same answer for both, so that nobody learns which reservations exist.
+  assert.deepEqual(policy.canPurchaseReservation(customer, { userId: 'someone else' }, event), policy.canPurchaseReservation(customer, undefined, event));
+});
+
+test('administrator accounts cannot be managed, and refusals carry their status', () => {
+  assert.equal(policy.canManageAccount(admin, { role: 'ADMIN' })?.status, 403);
+  assert.doesNotThrow(() => policy.authorize(null));
+  assert.throws(() => policy.authorize({ status: 409, message: 'no' }), { status: 409, message: 'no' });
+});

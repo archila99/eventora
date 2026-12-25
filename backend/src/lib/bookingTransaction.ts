@@ -1,9 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
+import { RequestError } from "./requestError.js";
 
-export class BookingError extends Error {
-  constructor(public status: number, message: string) { super(message); }
-}
+export class BookingError extends RequestError {}
 
 function sqlState(error: unknown): string | undefined {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -23,6 +22,7 @@ export function databaseBusy(error: unknown): boolean {
     (["P2028", "P2024"].includes(error.code) || ["55P03", "57014"].includes(sqlState(error) || ""));
 }
 
+// For every change to bookings, events, comments and venues. See locks.ts for the lock order.
 // Only callbacks containing transactional DB work belong here: no mail, HTTP, or other side effects.
 // Retry only explicit transaction aborts, never errors with an ambiguous commit outcome.
 export async function bookingTransaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
@@ -40,8 +40,8 @@ export async function bookingTransaction<T>(work: (tx: Prisma.TransactionClient)
 }
 
 export async function lockEvent(tx: Prisma.TransactionClient, eventId: string) {
-  const [event] = await tx.$queryRaw<Array<{ id: string; capacity: number; status: string; locationId: string }>>`
-    SELECT id, capacity, status, "locationId" FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
+  const [event] = await tx.$queryRaw<Array<{ id: string; capacity: number; status: string; locationId: string; artistId: string }>>`
+    SELECT id, capacity, status, "locationId", "artistId" FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
   if (!event) throw new BookingError(404, "Event not found");
   return event;
 }

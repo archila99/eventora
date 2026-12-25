@@ -2,7 +2,8 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import express, { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { authMiddleware, requireEmailVerified } from "../middleware/auth.js";
+import { Role } from "../types.js";
+import { authMiddleware, requireEmailVerified, requireRole } from "../middleware/auth.js";
 import { createReservation } from "../services/bookingService.js";
 import { MAX_TICKETS_PER_USER_PER_EVENT, MIN_TICKETS_PER_RESERVATION } from "../constants.js";
 
@@ -14,6 +15,8 @@ const createSchema = z.object({
 export const reservationsRouter = Router();
 
 reservationsRouter.use(authMiddleware);
+// Only customers book. Administrators read bookings through /admin.
+reservationsRouter.use(requireRole(Role.USER));
 reservationsRouter.use(requireEmailVerified);
 
 reservationsRouter.get("/my", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
@@ -60,11 +63,6 @@ reservationsRouter.post("/", asyncHandler(async (req: express.Request & { user?:
   }
   const { eventId, quantity } = parsed.data;
   const userId = req.user!.userId;
-
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
-  if (!user || user.role !== "USER") {
-    return res.status(403).json({ error: "Only user accounts can reserve tickets. Artists and admins can view events only." });
-  }
 
   const result = await createReservation(eventId, userId, quantity);
   return res.status(201).json(result);

@@ -1,10 +1,10 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
-import express, { Router } from "express";
+import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { authMiddleware, requireRole } from "../middleware/auth.js";
+import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
 import { Role } from "../types.js";
-import { auditLog } from "../lib/audit.js";
+import { createTimeSlot, updateTimeSlot } from "../services/venueService.js";
 
 const createSchema = z.object({
   name: z.string().min(1),
@@ -34,45 +34,22 @@ timeSlotsRouter.get("/:id", asyncHandler(async (req, res) => {
   return res.json(slot);
 }));
 
-timeSlotsRouter.post(
-  "/",
-  authMiddleware,
-  requireRole(Role.ADMIN),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    const parsed = createSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-    const slot = await prisma.timeSlot.create({ data: parsed.data });
-    await auditLog("TIME_SLOT_CREATED", "TimeSlot", slot.id, req.user?.userId);
-    return res.status(201).json(slot);
-  })
-);
+const admin = [authMiddleware, requireRole(Role.ADMIN)];
 
-timeSlotsRouter.patch(
-  "/:id",
-  authMiddleware,
-  requireRole(Role.ADMIN),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    const parsed = updateSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-    const slot = await prisma.timeSlot.update({
-      where: { id: req.params.id },
-      data: parsed.data,
-    });
-    await auditLog("TIME_SLOT_UPDATED", "TimeSlot", slot.id, req.user?.userId);
-    return res.json(slot);
-  })
-);
+timeSlotsRouter.post("/", admin, asyncHandler(async (req: AuthRequest, res) => {
+  const parsed = createSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  return res.status(201).json(await createTimeSlot(req.user!.userId, parsed.data));
+}));
 
-timeSlotsRouter.delete(
-  "/:id",
-  authMiddleware,
-  requireRole(Role.ADMIN),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    await prisma.timeSlot.update({
-      where: { id: req.params.id },
-      data: { isActive: false },
-    });
-    await auditLog("TIME_SLOT_DEACTIVATED", "TimeSlot", req.params.id, req.user?.userId);
-    return res.status(204).send();
-  })
-);
+timeSlotsRouter.patch("/:id", admin, asyncHandler(async (req: AuthRequest, res) => {
+  const parsed = updateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  return res.json(await updateTimeSlot(req.user!.userId, req.params.id, parsed.data));
+}));
+
+/** Deactivates it. The record stays, because events refer to it. */
+timeSlotsRouter.delete("/:id", admin, asyncHandler(async (req: AuthRequest, res) => {
+  await updateTimeSlot(req.user!.userId, req.params.id, { isActive: false });
+  return res.status(204).send();
+}));

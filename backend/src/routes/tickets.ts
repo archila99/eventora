@@ -1,12 +1,15 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
 import express, { Router } from "express";
 import { prisma } from "../lib/prisma.js";
-import { authMiddleware, requireEmailVerified } from "../middleware/auth.js";
+import { Role } from "../types.js";
+import { authMiddleware, requireEmailVerified, requireRole } from "../middleware/auth.js";
 import { purchaseReservation } from "../services/bookingService.js";
 
 export const ticketsRouter = Router();
 
 ticketsRouter.use(authMiddleware);
+// Only customers book. Administrators read bookings through /admin.
+ticketsRouter.use(requireRole(Role.USER));
 ticketsRouter.use(requireEmailVerified);
 
 ticketsRouter.get("/my", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {

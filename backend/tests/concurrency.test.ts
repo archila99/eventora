@@ -127,10 +127,10 @@ test('C: duplicate requests and sold tickets preserve per-user limits', async t 
     const f = await make(10);
     const results = await Promise.all(Array.from({ length: 10 }, () => reserve(f, 0, 2)));
     assert.equal(results.filter(r => r.status === 201).length, 1);
-    assert.ok(results.every(r => [201, 400].includes(r.status)));
+    assert.ok(results.every(r => [201, 409].includes(r.status)));
     const id = results.find(r => r.status === 201)!.body.id;
     assert.equal((await request(f.attendees[0], `/tickets/purchase/${id}`, {})).status, 200);
-    assert.equal((await reserve(f, 0)).status, 400);
+    assert.equal((await reserve(f, 0)).status, 409);
     await invariant(f);
   }
   t.diagnostic('5 rounds of 10 duplicates; final per user: 1 converted reservation, 2 sold tickets');
@@ -155,7 +155,7 @@ test('D: purchase-first and expiry-first ordering, duplicates, deadline after lo
       await Promise.all([firstOutcome, secondOutcome]); hook = undefined;
       const row = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } });
       assert.equal(row.status, order === 'purchase' ? 'CONVERTED' : 'EXPIRED');
-      assert.equal((await request(f.attendees[0], `/tickets/purchase/${r.id}`, {})).status, order === 'purchase' ? 404 : 400);
+      assert.equal((await request(f.attendees[0], `/tickets/purchase/${r.id}`, {})).status, 409);
       await invariant(f);
     }
   }
@@ -174,7 +174,7 @@ test('D: purchase-first and expiry-first ordering, duplicates, deadline after lo
   };
   const purchase = request(f.attendees[0], `/tickets/purchase/${r.id}`, {});
   await attempted.promise; release.resolve(); await holder;
-  assert.equal((await purchase).status, 400); hook = undefined;
+  assert.equal((await purchase).status, 409); hook = undefined;
   assert.equal((await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).status, 'EXPIRED');
   t.diagnostic('10 ordered races + 1 deadline crossing; final tickets agree with CONVERTED/SOLD or EXPIRED/EXPIRED');
 });
@@ -192,7 +192,7 @@ test('E: capacity reduction versus reservation, both lock orders', { timeout: 30
       await control.contended;
       control.release(); const [a, b] = await Promise.all([first, second]); hook = undefined;
       assert.equal(a.status, order === 'capacity' ? 200 : 201);
-      assert.equal(b.status, order === 'capacity' ? 409 : 400);
+      assert.equal(b.status, 409);
       const event = await prisma.event.findUniqueOrThrow({ where: { id: f.event.id } });
       assert.equal(event.capacity, order === 'capacity' ? 8 : 10); await invariant(f);
     }
@@ -303,7 +303,7 @@ test('related writers: duplicate refunds, cancellation versus purchase, unrelate
   const f = await make(2); const r = await createReservation(f.event.id, f.attendees[0].id, 1);
   const sold = await purchaseReservation(r.id, f.attendees[0].id);
   const refunds = await Promise.all([0, 1].map(() => request(f.admin, `/admin/tickets/${sold[0].id}/refund`, {})));
-  assert.deepEqual(refunds.map(r => r.status).sort(), [200, 400]);
+  assert.deepEqual(refunds.map(r => r.status).sort(), [200, 409]);
   assert.equal(await prisma.auditLog.count({ where: { entityId: sold[0].id, action: 'TICKET_REFUNDED' } }), 1);
   const next = await createReservation(f.event.id, f.attendees[1].id, 1);
   const control = pauseFirstEventLock();
@@ -344,9 +344,8 @@ test('availability reads keep capacity and occupancy in one snapshot during writ
   assert.equal(result.body.capacity, 1); assert.equal(result.body.taken, 0); assert.equal(result.body.available, 1);
   const current = await request(f.attendees[0], `/events/${f.event.id}`, undefined, 'GET');
   assert.equal(current.body.capacity, 2); assert.equal(current.body.taken, 2); assert.equal(current.body.available, 0);
-  for (const path of ['/events', '/reservations/my', '/admin/events']) {
-    assert.equal((await request(f.admin, path, undefined, 'GET')).status, 200);
-  }
+  for (const path of ['/events', '/admin/events']) assert.equal((await request(f.admin, path, undefined, 'GET')).status, 200);
+  assert.equal((await request(f.attendees[0], '/reservations/my', undefined, 'GET')).status, 200);
 });
 
 test('API preserves authentication, role, quantity and reservation ownership checks', async () => {
