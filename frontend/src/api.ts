@@ -192,11 +192,21 @@ export interface EventComment {
   hiddenReason?: string;
 }
 
+/** Part of a list. `nextCursor` asks for the next part, and is null when there is none. */
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/** "?a=1&b=2" from the values that are set. */
+const query = (params: Record<string, string | null | undefined>) => {
+  const q = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => !!entry[1])).toString();
+  return q && "?" + q;
+};
+
 export const events = {
-  list: (params?: { status?: string; date?: string; fromDate?: string }, signal?: AbortSignal) => {
-    const q = new URLSearchParams(params as Record<string, string>).toString();
-    return api<EventItem[]>("/events" + (q ? "?" + q : ""), signal ? { signal } : {});
-  },
+  list: (params: { when?: "upcoming" | "past"; date?: string; fromDate?: string; cursor?: string }, signal?: AbortSignal) =>
+    api<Page<EventItem>>("/events" + query(params), signal ? { signal } : {}),
   get: (id: string, signal?: AbortSignal) =>
     api<EventItem & { taken: number; available: number }>("/events/" + id, signal ? { signal } : {}),
   create: (body: {

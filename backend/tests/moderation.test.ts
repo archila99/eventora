@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prisma } from '../src/lib/prisma.js';
 import { createReservation, purchaseReservation } from '../src/services/bookingService.js';
-import { auditCount, make, overlap, send, setClock, uploads, useApi, withFailingAudit } from './harness.js';
+import { auditCount, everyPage, make, overlap, send, setClock, uploads, useApi, withFailingAudit } from './harness.js';
 
 useApi();
 type F = Awaited<ReturnType<typeof make>>;
@@ -27,7 +27,7 @@ test('a hidden event disappears from every public address, for everyone but its 
   assert.equal((await moderate(f, 'hide')).status, 200);
   for (const who of [null, f.attendees[0], rival.artist]) assert.deepEqual(await see(who), [404, 404, 404]);
   for (const who of [f.artist, f.admin]) assert.deepEqual(await see(who), [200, 200, 200]);
-  for (const list of ['/events', `/events?date=${f.event.date}`, '/events?status=CANCELLED']) assert.ok(!JSON.stringify((await send(null, 'GET', list)).body).includes(id), list);
+  for (const list of ['/events', `/events?date=${f.event.date}`, '/events?status=CANCELLED', '/events?when=past']) assert.ok(!JSON.stringify(await everyPage(null, list)).includes(id), list);
   const mine = (await send(f.artist, 'GET', '/events/my/requests')).body[0];
   assert.deepEqual([mine.isPublic, mine.hiddenReason], [false, reason]);
   const [row] = (await send(f.admin, 'GET', '/admin/events')).body.filter((e: any) => e.id === id);

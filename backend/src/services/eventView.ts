@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { beyond, toPage, type Paging } from "../lib/paging.js";
 import { canViewEvent, isPublic, type Actor } from "../lib/policy.js";
 import { withDisplayImage } from "../lib/storage.js";
 import { COUNTED, ticketCounts, type TicketCounts } from "../lib/ticketCounts.js";
@@ -49,12 +50,22 @@ function present<T extends Row>({ hiddenAt, accountRestrictedAt, ...event }: T, 
   });
 }
 
-export async function publicEvents(tx: Prisma.TransactionClient, where: Prisma.EventWhereInput) {
+/** Upcoming events have not started yet, which is also how long they can be booked. The rest are past, latest first. */
+export type When = "upcoming" | "past";
+function inTime(when: When) {
+  const now = new Date();
+  return when === "upcoming" ? { order: "asc" as const, where: { startsAt: { gt: now } } } : { order: "desc" as const, where: { startsAt: { lte: now } } };
+}
+
+/** One page of the events that everyone may see. Tickets are counted only for the events on it. */
+export async function publicEvents(tx: Prisma.TransactionClient, when: When, where: Prisma.EventWhereInput, { limit, cursor }: Paging) {
+  const time = inTime(when);
   const list = await tx.event.findMany({
-    where: { ...where, hiddenAt: null, accountRestrictedAt: null }, select: { ...publicFields, ...restrictions }, orderBy: { startsAt: "asc" },
+    where: { AND: [where, time.where, { hiddenAt: null, accountRestrictedAt: null }, beyond("startsAt", time.order, cursor)] },
+    select: { ...publicFields, ...restrictions }, orderBy: [{ startsAt: time.order }, { id: time.order }], take: limit + 1,
   });
-  const counts = await countTickets(tx, list.map((e) => e.id));
-  return list.map((e) => present(e, counts(e.id)));
+  const counts = await countTickets(tx, list.slice(0, limit).map((e) => e.id));
+  return toPage(list, limit, (e) => e.startsAt, (e) => present(e, counts(e.id)));
 }
 
 /** One event, or null if it doesn't exist or this person may not see it. Its artist also learns why it is hidden. */

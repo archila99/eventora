@@ -8,5 +8,6 @@ export const MAX_EVENT_DESCRIPTION = 2000;
 export const MAX_COMMENT_LENGTH = 500;
 /** A comment, a reply to it, a reply to that, and so on. */
 export const MAX_COMMENT_DEPTH = 5;
+export const EVENTS_PER_PAGE = 24;
 export const MAX_NAME = 100;
 export const MAX_VENUE_CAPACITY = 1_000_000;

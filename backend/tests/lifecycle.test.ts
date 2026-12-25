@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma.js';
 import { createReservation, expireReservation, purchaseReservation } from '../src/services/bookingService.js';
-import { auditCount, make, overlap, send, setClock, useApi, withFailingAudit } from './harness.js';
+import { auditCount, everyPage, make, overlap, send, setClock, useApi, withFailingAudit } from './harness.js';
 
 useApi();
 type F = Awaited<ReturnType<typeof make>>;
@@ -52,7 +52,7 @@ test('customers keep seeing what happened to their bookings', async () => {
   const page = (await send(null, 'GET', `/events/${f.event.id}`)).body;
   assert.deepEqual([page.status, page.bookingOpen], ['CANCELLED', false]);
   assert.ok(!JSON.stringify(page).includes(reason), 'the reason is for the people involved');
-  assert.ok(!(await send(null, 'GET', '/events')).body.some((e: any) => e.id === f.event.id));
+  assert.ok(!(await everyPage(null, '/events')).some(e => e.id === f.event.id));
 });
 
 test('only the owner or an administrator can cancel, with a reason, before the start', async () => {
