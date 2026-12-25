@@ -3,7 +3,7 @@
 -- be read. The tables come in the order in which a booking uses them, so the two can't deadlock.
 
 -- Public and administrator event lists. The ID keeps events with the same start in a fixed order.
--- Not limited to public events: PostgreSQL ignores such an index once it reuses a plan for any status.
+-- It covers events in every state, because administrators list those too.
 CREATE INDEX "Event_startsAt_id_idx" ON "Event" ("startsAt", "id");
 
 -- One customer's reservations, latest first. The existing index starts with the event.

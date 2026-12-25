@@ -24,7 +24,7 @@ const MIGRATIONS = {
   '20261225190000_event_visibility': 'aa3b6b6b364d370d944fefe68ee2fc8075d87bc619a4dc53941084097183330b',
   '20261225200000_comment_moderation': '2df6284d6be6806481c6fbe19e744678e1abe81a980cde890311ae0308f01811',
   '20261225210000_domain_integrity': 'f7d3eb87a88d961efaca720a1f9e785ee13591551e47a00137b162e2339d3e26',
-  '20261225220000_list_indexes': '42db285cea9e584ff8c7efbfb7a3e4f527112172071ed94d18904bc510b7b20d',
+  '20261225220000_list_indexes': '2e847cee7a9b810c7555868cd70057f41793b20636e76d24070d75ecfa605d4b',
 };
 const names = async (query: Promise<Array<{ name: string }>>) => (await query).map(r => r.name).sort();
 
