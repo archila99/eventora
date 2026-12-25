@@ -31,7 +31,11 @@ export const bookedEvent = {
 
 async function countTickets(tx: Prisma.TransactionClient, eventIds: string[]) {
   const groups = await tx.ticket.groupBy({ by: ["eventId", "status"], where: { eventId: { in: eventIds }, status: { in: COUNTED } }, _count: true });
-  return ticketCounts(groups);
+  // Holds whose time ran out are free again, also before the job has come round to them.
+  const overdue = await tx.reservation.groupBy({ by: ["eventId"], where: { eventId: { in: eventIds }, status: "ACTIVE", expiresAt: { lte: new Date() } }, _sum: { quantity: true } });
+  const counts = ticketCounts(groups);
+  const free = new Map(overdue.map((o) => [o.eventId, o._sum.quantity ?? 0]));
+  return (id: string): TicketCounts => ({ ...counts(id), reserved: Math.max(0, counts(id).reserved - (free.get(id) ?? 0)) });
 }
 
 /** Replaces the restrictions with the one thing the customer needs to know about them. */
