@@ -23,6 +23,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 | [Authorisation](docs/AUTHORIZATION.md) | Permissions, moderation, cancellation, accounts, limits and event times |
 | [API](docs/API.md) | Every endpoint and who can use it |
 | [Testing](docs/TESTING.md) | Running the tests and the latest results |
+| [Performance](docs/PERFORMANCE.md) | Measurements with much data, before and after paging |
 | [Deployment](DEPLOYMENT.md) | Planned production setup and what blocks it |
 
 ## Features
@@ -79,6 +80,7 @@ This is how the application runs today. The expiry worker is a timer inside the 
 | Releases expired reservations in the background, re-checking each one under lock | [`expireReservations.ts`](backend/src/jobs/expireReservations.ts) |
 | Backs up application rules with CHECK constraints, and lets PostgreSQL refuse overlapping events | [`booking_integrity`](backend/prisma/migrations/20261115120000_booking_integrity/migration.sql), [`domain_integrity`](backend/prisma/migrations/20261225210000_domain_integrity/migration.sql) |
 | Checks the session, role and account status on every protected request, so access ends immediately | [`sessionService.ts`](backend/src/services/sessionService.ts), [`auth.ts`](backend/src/middleware/auth.ts) |
+| Sends long lists one page at a time, with the same number of queries whatever the amount of data | [`paging.ts`](backend/src/lib/paging.ts), [`eventView.ts`](backend/src/services/eventView.ts) |
 | Refuses to start with missing, weak or unsafe settings | [`parseEnv.ts`](backend/src/config/parseEnv.ts) |
 | Creates the first administrator only from a terminal, never through the API | [`createAdmin.ts`](backend/src/cli/createAdmin.ts) |
 | Runs as a database role that cannot change the schema, delete sales or rewrite the audit log | [`runtimeRole.ts`](backend/src/db/runtimeRole.ts) |
@@ -226,11 +228,11 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 
 ## Testing
 
-The repository has 217 automated tests: 59 need no database, 126 run against real PostgreSQL, and 32 run in Chrome. They cover booking races,
-rollback, permissions on every endpoint, moderation, cancellation, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, administrator creation, constraints and role permissions.
+The repository has 244 automated tests: 65 need no database, 139 run against real PostgreSQL, and 40 run in Chrome. They cover booking races,
+rollback, permissions on every endpoint, moderation, cancellation, long lists, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, administrator creation, constraints and role permissions.
 
-All 217 passed on commit `b9a3a70` on 25 December 2026. There is no continuous integration, coverage figure or published
-performance result yet. See [Testing](docs/TESTING.md).
+All 244 passed on commit `bbd20c8` on 25 December 2026. There is no continuous integration or coverage figure yet. See
+[Testing](docs/TESTING.md) and [Performance](docs/PERFORMANCE.md).
 
 ## Project structure
 

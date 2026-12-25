@@ -45,8 +45,19 @@ its rows any more, and the booking code clears old ones.
 | Roles are known values | CHECK `User_role_valid` |
 | Email addresses are stored in lowercase | CHECK `User_email_normalised` |
 
-Five more indexes support the booking and expiry queries. All of these rules are checked against a real database by
+Five more indexes support the booking and expiry queries, and three the [lists](#indexes-for-lists). All of these rules are checked against a real database by
 [`database.test.ts`](../backend/tests/database.test.ts).
+
+## Indexes for lists
+
+| Index | Serves | Why this one |
+|---|---|---|
+| `Event_startsAt_id_idx` (`startsAt`, `id`) | Public and administrator event lists | Many events start at the same time, so the ID is part of it. It is not limited to public events, because administrators list the others too |
+| `Reservation_userId_createdAt_idx` (`userId`, `createdAt`) | One customer's reservations | The older index starts with the event, so it can't find a customer |
+| `AuditLog_createdAt_idx` (`createdAt`) | The latest audit records | Adding the ID made it eight times larger in the tests and saved 0.04 ms |
+
+Administrator lists of all reservations, purchases and accounts have no index of their own. Reading them takes 1 to 25 ms with 200,000 reservations, only
+administrators do it, and every index takes space and has to be kept up to date.
 
 ## Migrations, not `db push`
 
@@ -63,7 +74,7 @@ This applies pending migrations as the schema owner, then gives the application 
 The migration `20261224160000_drop_unused_auth_tables` permanently deletes six old authentication tables. They hold only old login
 tokens, expired codes and unfinished sign-ups. To keep a copy, run `pg_dump` before migrating a database that was used before Phase 2.
 
-The four migrations dated `20261225` belong to Phase 3. They only add columns and rules, and keep every row. They install the PostgreSQL
+The first four migrations dated `20261225` belong to Phase 3. They only add columns and rules, and keep every row. They install the PostgreSQL
 extension `btree_gist`, which the schema owner may do since PostgreSQL 13. Existing event dates and times are read as UK local time. If a row breaks a
 new rule, for example two overlapping events at one venue, that migration changes nothing and names the rule. Correct the row, then:
 
@@ -75,6 +86,18 @@ cd .. && npm run db:migrate
 
 [`upgrade.test.ts`](../backend/tests/upgrade.test.ts) rehearses all of this on a filled Phase 2 database. The previous version of the application
 can't publish events on the new schema, so going back means restoring the backup.
+
+### The list indexes
+
+`20261225220000_list_indexes` only adds the three indexes above. No row or rule changes, and the previous version of the application works with them.
+
+- **Locks:** each table can be read but not changed from the start of its index until the migration ends. That took about 0.25 seconds with 200,000 reservations and
+  400,000 audit records on a laptop. Bookings wait that long, and get a 503 answer after 2 seconds. In a test with 50 customers booking at the same time, none failed and the slowest took 0.27 seconds. Run it at a quiet moment.
+- **If it fails,** PostgreSQL undoes all of it. Find the cause, mark it with `migrate resolve --rolled-back` as above, and run it again.
+- **To go back,** remove the indexes as `eventora_migrator`: `DROP INDEX "Event_startsAt_id_idx", "Reservation_userId_createdAt_idx", "AuditLog_createdAt_idx";`
+  The application then works as before, only slower.
+
+A much larger database should build them with `CREATE INDEX CONCURRENTLY` instead, which doesn't block changes.
 
 To change the schema:
 
