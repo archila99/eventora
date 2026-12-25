@@ -8,7 +8,7 @@ import type { Role } from "../types.js";
  *
  *   User -> Event -> Reservation -> Ticket -> Location -> TimeSlot -> EventComment
  *
- * Several rows of one kind are locked in id order. docs/CONCURRENCY.md explains the lock modes.
+ * Several rows of one kind are locked in id order. docs/AUTHORIZATION.md explains the lock modes.
  */
 
 type AccountRow = { id: string; role: string; password: string; deletedAt: Date | null; emailVerifiedAt: Date | null };

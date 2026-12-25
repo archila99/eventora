@@ -19,7 +19,8 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | Components, booking protocol, design decisions and known limits |
 | [Database](docs/DATABASE.md) | Tables, constraints, migrations, roles and viewing data |
-| [Authentication](docs/AUTHENTICATION.md) | Registration, sessions, permissions and administrators |
+| [Authentication](docs/AUTHENTICATION.md) | Registration, sessions, passwords and administrators |
+| [Authorisation](docs/AUTHORIZATION.md) | Permissions, moderation, cancellation, accounts, limits and event times |
 | [API](docs/API.md) | Every endpoint and who can use it |
 | [Testing](docs/TESTING.md) | Running the tests and the latest results |
 | [Deployment](DEPLOYMENT.md) | Planned production setup and what blocks it |
@@ -29,11 +30,11 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 | Who | Can do today |
 |---|---|
 | Visitors | Browse events by date, see availability, read comments, register |
-| Attendees | Reserve one or two tickets per event, held for 10 minutes; confirm a simulated purchase; view reservations and tickets; comment and reply |
-| Artists | Publish events into free venue slots without prior approval; view their own events; comment and reply |
-| Administrators | Manage venues and time slots; change capacity; cancel events; refund tickets; deactivate users; delete comments; read the audit log |
+| Attendees | Reserve one or two tickets per event, held for 10 minutes; confirm a simulated purchase; view reservations, tickets and simulated refunds; comment, reply and withdraw comments |
+| Artists | Publish events into free venue slots without prior approval; edit the text and image; cancel; see ticket totals; comment and reply |
+| Administrators | Manage venues and time slots; change capacity; cancel events; hide and restore events and comments; refund tickets; deactivate and reactivate accounts; read the audit log |
 
-**Not available yet:** real payments, image uploads and editing a published event.
+**Not available yet:** real payments or refunds, image uploads, and moving a published event to another date or venue.
 
 ## Technology
 
@@ -70,14 +71,16 @@ This is how the application runs today. The expiry worker is a timer inside the 
 | What Eventora does | Source |
 |---|---|
 | Locks the event row before every booking change, then checks capacity again, so competing requests take turns | [`bookingService.ts`](backend/src/services/bookingService.ts) |
-| Commits each reservation or purchase together with its audit record, or neither | [`bookingService.ts`](backend/src/services/bookingService.ts) |
+| Commits every change together with its audit record, or neither | [`audit.ts`](backend/src/lib/audit.ts) |
+| Decides permissions on locked rows, so losing a role or account takes effect at once | [`policy.ts`](backend/src/lib/policy.ts), [`locks.ts`](backend/src/lib/locks.ts) |
+| Keeps every sale and comment when an event is cancelled or hidden | [`eventView.ts`](backend/src/services/eventView.ts), [`moderationService.ts`](backend/src/services/moderationService.ts) |
 | Limits how long it waits for locks, and retries only deadlocks and serialisation failures | [`bookingTransaction.ts`](backend/src/lib/bookingTransaction.ts) |
 | Releases expired reservations in the background, re-checking each one under lock | [`expireReservations.ts`](backend/src/jobs/expireReservations.ts) |
-| Backs up application rules with CHECK constraints and a partial unique index | [`booking_integrity`](backend/prisma/migrations/20261115120000_booking_integrity/migration.sql) |
+| Backs up application rules with CHECK constraints, and lets PostgreSQL refuse overlapping events | [`booking_integrity`](backend/prisma/migrations/20261115120000_booking_integrity/migration.sql), [`domain_integrity`](backend/prisma/migrations/20261225210000_domain_integrity/migration.sql) |
 | Checks the session, role and account status on every protected request, so access ends immediately | [`sessionService.ts`](backend/src/services/sessionService.ts), [`auth.ts`](backend/src/middleware/auth.ts) |
 | Refuses to start with missing, weak or unsafe settings | [`parseEnv.ts`](backend/src/config/parseEnv.ts) |
 | Creates the first administrator only from a terminal, never through the API | [`createAdmin.ts`](backend/src/cli/createAdmin.ts) |
-| Runs as a database role that cannot change the schema or rewrite the audit log | [`runtimeRole.ts`](backend/src/db/runtimeRole.ts) |
+| Runs as a database role that cannot change the schema, delete sales or rewrite the audit log | [`runtimeRole.ts`](backend/src/db/runtimeRole.ts) |
 
 PostgreSQL provides the locks, atomic commits and constraint checks, and Prisma provides the transaction API. Eventora's part is
 using them consistently in every operation that affects ticket inventory. Tests cover the known races on one database server;
@@ -168,6 +171,11 @@ test runner creates its own. The server stops at startup if a setting it uses is
 | `FRONTEND_URL` | The one browser origin allowed to call the API | In production, as `https` | `http://localhost:5173` |
 | `PORT` | API port | No | `3001` |
 | `RESERVATION_EXPIRY_MINUTES` | How long tickets are held, 1 to 1440 | No | `10` |
+| `MAX_UPCOMING_EVENTS_PER_ARTIST` | Upcoming events one artist may have | No | `20` |
+| `MAX_UPCOMING_EVENTS_PER_VENUE` | The same, at one venue | No | `10` |
+| `MAX_NEW_EVENTS_PER_DAY` | Events one artist may post in 24 hours | No | `10` |
+| `MAX_DAYS_AHEAD` | How far ahead an event may be | No | `365` |
+| `MAX_COMMENTS_PER_10_MINUTES` | Comments and replies per account | No | `10` |
 | `OTP_HMAC_SECRET` | Protects stored codes; at least 32 random bytes | Yes | |
 | `TRUSTED_PROXIES` | Reverse proxies in front of the server, 0 to 3 | In production, `1` behind Nginx | `0` |
 | `EMAIL_PROVIDER` | `resend` sends email; `file` saves it in `backend/.mail` | In production, as `resend` | `file` |
@@ -263,7 +271,7 @@ plan and is not a working address. The current `Dockerfile` does not build. See 
 |---|---|---|
 | 1 | Security foundations and verification | Completed locally; external security closure pending |
 | 2 | Genuine email verification and authentication security | Completed |
-| 3 | Authorisation and content moderation | Planned |
+| 3 | Authorisation and content moderation | Completed locally |
 | 4 | Booking and backend reliability | Planned |
 | 5 | Frontend architecture and usability | Planned |
 | 6 | Responsive desktop and mobile redesign | Planned |

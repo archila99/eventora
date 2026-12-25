@@ -12,6 +12,7 @@ what is only planned.
 | First-administrator command | Implemented and tested |
 | Email verification and sign-up limits | Implemented and tested, including real delivery through Resend from a development machine |
 | Login attempt limits | Implemented and tested |
+| Authorisation, moderation and account administration | Implemented and tested locally. See [Authorisation](docs/AUTHORIZATION.md) |
 | Password reset and change | Implemented and tested, including real delivery through Resend |
 | Dependency updates | Compatible security updates applied. Vite, React Router and Zod still need major versions; check `npm audit` before launch |
 | Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
@@ -119,6 +120,8 @@ with a **different** email address. The old account is signed out everywhere imm
 ## Behaviour to know about
 
 - The session cookie works only over HTTPS and only on the exact host that set it, so the frontend and API must share one address.
+- Purchases and refunds are simulated. Don't sell real tickets with this version.
+- Event times are UK local time, whatever the server's time zone.
 - Expired reservations are released by a timer inside the application process. No separate scheduler is needed.
 - Resend's free plan sends 100 emails a day. Automated sign-ups could use up the sign-up share, so before launch move to a paid plan or add
   a bot check.
