@@ -36,6 +36,7 @@ test("the session list can end one session or all of them", async ({ page, other
 
   await logIn(other, account);
   await page.getByRole("button", { name: "Log out everywhere" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Log out everywhere" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expectSignedIn(other, false);
 });
@@ -45,7 +46,7 @@ test("a failed logout is reported, and pages are limited by role", async ({ page
   await page.goto("/admin");
   await expect(page).toHaveURL("/");
   await page.route("**/api/auth/logout", (route) => route.abort());
-  const alert = page.waitForEvent("dialog");
-  await Promise.all([alert.then((d) => { expect(d.message()).toContain("Could not log out"); return d.accept(); }), logOut(page)]);
+  await logOut(page);
+  await expect(page.getByRole("alert")).toContainText("Could not log out");
   await expectSignedIn(page, true);
 });

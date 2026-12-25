@@ -1,4 +1,4 @@
-import { expect, expectFits, logIn, test } from "./fixtures";
+import { expect, expectFits, logIn, rows, test } from "./fixtures";
 
 test("an administrator hides and restores an event, and ticket holders keep their tickets", async ({ page, otherBrowser, newEvent, newAccount }) => {
   const event = await newEvent();
@@ -9,8 +9,8 @@ test("an administrator hides and restores an event, and ticket holders keep thei
   await expect(customer.getByText("Reservation created")).toBeVisible();
 
   await logIn(page, await newAccount("ADMIN"));
-  await page.goto("/admin");
-  const row = page.locator(".card").filter({ hasText: event.title });
+  await page.goto("/admin/events");
+  const row = rows(page, event.title);
   await row.getByRole("button", { name: "Hide" }).click();
   await page.getByLabel(/^Reason/).fill("no");
   await page.getByRole("button", { name: "Hide this event" }).click();
@@ -26,9 +26,9 @@ test("an administrator hides and restores an event, and ticket holders keep thei
   await expect(customer.getByText("can't be bought")).toBeVisible();
   await expect(customer.getByRole("button", { name: "Purchase now" })).toHaveCount(0);
   await logIn(artist, event.artist);
-  await artist.goto("/artist");
+  await artist.goto("/artist/events");
   await expect(artist.getByRole("article", { name: event.title })).toContainText("Hidden by a moderator: Misleading description");
-  await artist.getByRole("link", { name: "View" }).click();
+  await artist.getByRole("article", { name: event.title }).getByRole("link", { name: "View" }).click();
   await expect(artist.getByRole("note")).toContainText("hidden from the public");
   await expectFits(artist);
 
