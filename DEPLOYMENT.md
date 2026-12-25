@@ -10,9 +10,9 @@ what is only planned.
 | Startup validation of origin and database settings | Implemented and tested |
 | Migrations with separate owner and application roles | Implemented; tested on PostgreSQL 14, not yet on 16 |
 | First-administrator command | Implemented and tested |
-| Email verification and sign-up limits | Implemented and tested with a simulated provider; not yet with Resend |
+| Email verification and sign-up limits | Implemented and tested, including real delivery through Resend from a development machine |
 | Login attempt limits | Implemented and tested |
-| Password reset and change | Implemented; tested with a simulated email provider |
+| Password reset and change | Implemented and tested, including real delivery through Resend |
 | Dependency updates | Compatible security updates applied. Vite, React Router and Zod still need major versions; check `npm audit` before launch |
 | Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
 | Server, Nginx, TLS and DNS | Planned, not verified |
