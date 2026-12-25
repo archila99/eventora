@@ -24,7 +24,8 @@ model User {
   eventsHidden          Event[]                  @relation("EventHiddenBy")
   reservations          Reservation[]
   tickets               Ticket[]
-  comments              EventComment[]
+  comments              EventComment[]           @relation("CommentAuthor")
+  commentsHidden        EventComment[]           @relation("CommentHiddenBy")
   auditLogs             AuditLog[]
   verificationCodes     VerificationCode[]
   sessions              Session[]
@@ -157,10 +158,17 @@ model EventComment {
   parentId  String?
   content   String
   createdAt DateTime @default(now())
+  // Taken back by its author, which is final. The text stays in the database but is never shown.
+  withdrawnAt  DateTime?
+  // Hidden by an administrator: all three set, or none.
+  hiddenAt     DateTime?
+  hiddenById   String?
+  hiddenReason String?
 
+  hiddenBy User? @relation("CommentHiddenBy", fields: [hiddenById], references: [id], onDelete: Restrict)
   event Event @relation(fields: [eventId], references: [id])
-  user  User  @relation(fields: [userId], references: [id])
-  parent  EventComment?  @relation("EventCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  user  User  @relation("CommentAuthor", fields: [userId], references: [id])
+  parent  EventComment?  @relation("EventCommentReplies", fields: [parentId], references: [id], onDelete: Restrict)
   replies EventComment[] @relation("EventCommentReplies")
 
   @@index([eventId, createdAt])

@@ -12,7 +12,7 @@ export type EventFacts = {
   /** Two independent reasons why the public can't see it: moderation, and a deactivated artist. */
   hiddenAt: Date | null; accountRestrictedAt: Date | null;
 };
-export type CommentFacts = { userId: string };
+export type CommentFacts = { userId: string; withdrawnAt: Date | null; hiddenAt: Date | null };
 
 /** Why something is refused, or null if it is allowed. */
 export type Refusal = { status: 401 | 403 | 404 | 409; message: string } | null;
@@ -105,12 +105,27 @@ export function canComment(actor: Actor, event: EventFacts): Refusal {
     (event.status === "APPROVED" && isPublic(event) ? null : conflict("Comments are closed for this event"));
 }
 
-export function canDeleteComment(actor: Actor, comment: CommentFacts): Refusal {
-  const refused = needs(actor, Role.USER, Role.ARTIST, Role.ADMIN);
-  if (refused) return refused;
-  if (comment.userId === actor.id || actor.role === Role.ADMIN) return null;
-  return { status: 403, message: "You can only delete your own comments" };
+export function canReply(actor: Actor, parent: CommentFacts): Refusal {
+  if (parent.withdrawnAt || parent.hiddenAt) return conflict("This comment is no longer available, so you can't reply to it");
+  return parent.userId === actor.id ? { status: 403, message: "You cannot reply to your own comment" } : null;
 }
+
+/** Only the author, also while the comment is hidden: withdrawing it does not undo moderation. */
+export function canWithdrawComment(actor: Actor, comment: CommentFacts): Refusal {
+  return needs(actor, Role.USER, Role.ARTIST, Role.ADMIN) ??
+    (comment.userId === actor.id ? null : { status: 403, message: "You can only withdraw your own comments" }) ??
+    (comment.withdrawnAt ? conflict("This comment was already withdrawn") : null);
+}
+
+export function canHideComment(actor: Actor, comment: CommentFacts): Refusal {
+  return needs(actor, Role.ADMIN) ?? isWithdrawn(comment) ?? (comment.hiddenAt ? conflict("This comment is already hidden") : null);
+}
+
+export function canRestoreComment(actor: Actor, comment: CommentFacts): Refusal {
+  return needs(actor, Role.ADMIN) ?? isWithdrawn(comment) ?? (comment.hiddenAt ? null : conflict("This comment is not hidden"));
+}
+
+const isWithdrawn = (comment: CommentFacts): Refusal => (comment.withdrawnAt ? conflict("Its author has withdrawn this comment") : null);
 
 /** Administrator accounts can't be managed through the application, not even by themselves. */
 export function canManageAccount(actor: Actor, target: { role: string }): Refusal {

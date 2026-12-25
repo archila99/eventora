@@ -31,11 +31,13 @@ test("anyone can browse events, but needs an account to reserve or comment", asy
 
   await logIn(page, await newAccount());
   await page.goto(`/events/${event.id}`);
-  await page.getByPlaceholder("Write your comment…").fill("<b>Looking forward</b> to it");
+  await page.getByLabel("Add a comment").fill("<b>Looking forward</b> to it");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByText("<b>Looking forward</b> to it")).toBeVisible();
-  await page.getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByText("No comments yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Withdraw" }).click();
+  await page.getByRole("button", { name: "Withdraw this comment" }).click();
+  await expect(page.getByText("This comment was withdrawn by its author.")).toBeVisible();
+  await expect(page.getByText("Looking forward")).toHaveCount(0);
 });
 
 test("reserving and buying tickets, up to two each", async ({ page, newEvent, newAccount }) => {

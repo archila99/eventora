@@ -5,3 +5,6 @@ export const MIN_TICKETS_PER_RESERVATION = 1;
 export const RESERVATION_EXPIRY_MINUTES = config.reservationExpiryMinutes;
 export const MAX_EVENT_TITLE = 100;
 export const MAX_EVENT_DESCRIPTION = 2000;
+export const MAX_COMMENT_LENGTH = 500;
+/** A comment, a reply to it, a reply to that, and so on. */
+export const MAX_COMMENT_DEPTH = 5;

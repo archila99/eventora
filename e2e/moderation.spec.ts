@@ -44,3 +44,50 @@ test("an administrator hides and restores an event, and ticket holders keep thei
   await customer.reload();
   await expect(customer.getByRole("button", { name: "Purchase now" })).toBeVisible();
 });
+
+test("comments can be withdrawn and moderated without losing the replies", async ({ page, otherBrowser, newEvent, newAccount }) => {
+  const event = await newEvent();
+  const [author, replier, visitor] = [await otherBrowser(), await otherBrowser(), await otherBrowser()];
+  await logIn(author, await newAccount());
+  await author.goto(`/events/${event.id}`);
+  for (const text of ["First words", "Harsh words"]) {
+    await author.getByLabel("Add a comment").fill(text);
+    await author.getByRole("button", { name: "Post comment" }).click();
+    await expect(author.getByRole("article").filter({ hasText: text })).toBeVisible();
+  }
+  await logIn(replier, await newAccount());
+  await replier.goto(`/events/${event.id}`);
+  await replier.getByRole("article").filter({ hasText: "First words" }).getByRole("button", { name: "Reply" }).click();
+  await replier.getByLabel("Your reply").fill("A thoughtful reply");
+  await replier.getByRole("button", { name: "Post reply" }).click();
+  await expect(replier.getByText("A thoughtful reply")).toBeVisible();
+  await expect(replier.getByRole("button", { name: "Hide" })).toHaveCount(0);
+
+  await author.getByRole("article").filter({ hasText: "First words" }).getByRole("button", { name: "Withdraw" }).click();
+  await author.getByRole("button", { name: "Withdraw this comment" }).click();
+  await expect(author.getByText("This comment was withdrawn by its author.")).toBeVisible();
+  await expect(author.getByText("A thoughtful reply")).toBeVisible();
+
+  await logIn(page, await newAccount("ADMIN"));
+  await page.goto(`/events/${event.id}`);
+  const harsh = page.getByRole("article").filter({ hasText: "Harsh words" });
+  await harsh.getByRole("button", { name: "Hide" }).click();
+  await page.getByLabel(/^Reason/).fill("Insults another person");
+  await page.getByRole("button", { name: "Hide this comment" }).click();
+  await expect(harsh).toContainText("Insults another person");
+  await expectFits(page);
+  await visitor.goto(`/events/${event.id}`);
+  await expect(visitor.getByText("This comment was hidden by a moderator.")).toBeVisible();
+  await expect(visitor.getByText("A thoughtful reply")).toBeVisible();
+  await expect(visitor.getByText("Harsh words")).toHaveCount(0);
+  await expect(visitor.getByText("Insults another person")).toHaveCount(0);
+  await author.reload();
+  await expect(author.getByText("A moderator hid your comment.")).toContainText("Insults another person");
+
+  await harsh.getByRole("button", { name: "Restore" }).click();
+  await page.getByLabel(/^Reason/).fill("Hidden by mistake");
+  await page.getByRole("button", { name: "Restore this comment" }).click();
+  await expect(page.getByText("Comment restored")).toBeVisible();
+  await visitor.reload();
+  await expect(visitor.getByText("Harsh words")).toBeVisible();
+});
