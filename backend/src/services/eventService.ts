@@ -5,7 +5,7 @@ import { eventTimes } from "../lib/eventTime.js";
 import { lockActor, lockActorExclusively } from "../lib/locks.js";
 import { authorize, canEditEvent, canPublishEvent } from "../lib/policy.js";
 import { RequestError } from "../lib/requestError.js";
-import { publicEvent } from "./eventView.js";
+import { eventFor } from "./eventView.js";
 
 export type NewEvent = {
   locationId: string; timeSlotId: string; date: string; capacity: number; title?: string; description?: string; imageUrl?: string;
@@ -25,7 +25,8 @@ export async function publishEvent(artistId: string, input: NewEvent) {
   const imageUrl = checkedImage(input.imageUrl);
   return bookingTransaction(async (tx) => {
     // One artist's posts wait for each other, so two at once can't both pass the checks below.
-    authorize(canPublishEvent(await lockActorExclusively(tx, artistId)));
+    const actor = await lockActorExclusively(tx, artistId);
+    authorize(canPublishEvent(actor));
     // Posts for one venue take turns: the overlap rule would otherwise let two of them deadlock.
     // These locks also keep the venue and slot as they are until the event is saved.
     const [location] = await tx.$queryRaw<Array<{ maxCapacity: number; isActive: boolean }>>`
@@ -47,7 +48,7 @@ export async function publishEvent(artistId: string, input: NewEvent) {
       select: { id: true },
     });
     await auditLog("EVENT_CREATED", "Event", event.id, artistId, { locationId, timeSlotId, date, capacity }, tx);
-    return publicEvent(tx, event.id);
+    return eventFor(tx, actor, event.id);
   }).catch((error) => {
     // Another artist took the place first. The database rule decides, so no check beforehand is needed.
     if (broke(error, "Event_venue_free")) throw new RequestError(409, "This location is already taken at that time. Choose another date or time slot.");
@@ -71,6 +72,6 @@ export async function editEvent(eventId: string, artistId: string, changes: { ti
       await tx.event.update({ where: { id: eventId }, data });
       await auditLog("EVENT_EDITED", "Event", eventId, artistId, changed, tx);
     }
-    return publicEvent(tx, eventId);
+    return eventFor(tx, actor, eventId);
   });
 }

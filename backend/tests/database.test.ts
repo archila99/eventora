@@ -20,6 +20,7 @@ const MIGRATIONS = {
   '20261224150000_account_rules': '790a7b9ca71e26f6152d6d4a835c83fca08f915197f7e8975f1dfa6735ae40e3',
   '20261224160000_drop_unused_auth_tables': '7af4fc1415ca8922d7a68056314d6d9cd21fbf9134f1804e0652013cdf6be0f6',
   '20261225180000_event_lifecycle': 'fdcb34d42296b982637c3de688bd7b12ea5c1d2b8bcdefe8471453567bf6dfee',
+  '20261225190000_event_visibility': '3d3e1e06f5a6329ac59876775d516bd61f6210690f42c67e5ae81b82f62e964c',
 };
 const names = async (query: Promise<Array<{ name: string }>>) => (await query).map(r => r.name).sort();
 
@@ -39,7 +40,7 @@ test('migrations are unedited, recorded in order and finished', async () => {
 test('all CHECK constraints exist and are validated', async () => {
   assert.deepEqual(await names(prisma.$queryRaw`SELECT conname::text AS name FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype = 'c' AND convalidated`), [
-    'Event_cancellation_complete', 'Event_capacity_positive', 'Event_status_valid', 'Event_times_ordered', 'Reservation_cancellation_reason', 'Reservation_quantity_range',
+    'Event_cancellation_complete', 'Event_capacity_positive', 'Event_hiding_complete', 'Event_status_valid', 'Event_times_ordered', 'Reservation_cancellation_reason', 'Reservation_quantity_range',
     'Reservation_status_valid', 'Ticket_refund_details', 'Ticket_sold_owner', 'Ticket_status_valid', 'User_email_normalised', 'User_role_valid']);
 });
 
@@ -54,7 +55,7 @@ test('the one-active-reservation rule is a valid partial unique index', async ()
 test('foreign keys, unique constraints and booking indexes exist', async () => {
   const foreignKeys = await names(prisma.$queryRaw`SELECT conname::text AS name FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype = 'f' AND convalidated`);
-  for (const key of ['AuditLog_userId', 'Event_artistId', 'Event_cancelledById', 'Event_locationId', 'Event_timeSlotId', 'EventComment_eventId', 'EventComment_parentId',
+  for (const key of ['AuditLog_userId', 'Event_artistId', 'Event_cancelledById', 'Event_hiddenById', 'Event_locationId', 'Event_timeSlotId', 'EventComment_eventId', 'EventComment_parentId',
     'EventComment_userId', 'PasswordResetToken_userId', 'Reservation_eventId', 'Reservation_userId', 'Session_userId', 'Ticket_eventId', 'Ticket_reservationId',
     'Ticket_userId', 'VerificationCode_reservationId', 'VerificationCode_userId']) assert.ok(foreignKeys.includes(`${key}_fkey`), key);
   const unique = await names(prisma.$queryRaw`SELECT indexrelid::regclass::text AS name FROM pg_index
@@ -82,6 +83,7 @@ test('PostgreSQL itself rejects invalid records', async () => {
     await rejects(prisma.event.update({ where: { id: eventId }, data: { endsAt: f.event.startsAt } }), /Event_times_ordered/);
     await rejects(prisma.event.update({ where: { id: eventId }, data: { status: 'HIDDEN' } }), /Event_status_valid/);
     await rejects(prisma.event.update({ where: { id: eventId }, data: { status: 'CANCELLED', cancelledAt: new Date() } }), /Event_cancellation_complete/);
+    await rejects(prisma.event.update({ where: { id: eventId }, data: { hiddenAt: new Date(), hiddenById: f.admin.id } }), /Event_hiding_complete/);
     await rejects(prisma.ticket.create({ data: { eventId, refundedAt: new Date(), refundReason: 'ADMIN_REFUND' } }), /Ticket_refund_details/);
     await rejects(prisma.reservation.create({ data: { eventId, userId: user, quantity: 1, expiresAt, status: 'CANCELLED' } }), /Reservation_cancellation_reason/);
     await rejects(prisma.user.create({ data: { email: f.artist.email, name: 'x', role: 'USER', password: 'unused' } }), /Unique constraint/);

@@ -1,7 +1,10 @@
 /** Runs the real API for one database suite, with ways to make requests overlap or fail at a chosen moment. */
 import assert from 'node:assert/strict';
 import { after, afterEach, before } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { Prisma } from '@prisma/client';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
@@ -9,7 +12,9 @@ import { cleanup, deferred, fixture, ORIGIN, sessionCookie, verifyDatabase } fro
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 export type Reply = { status: number; body: any };
-let server: Server; let base = '';
+let server: Server; let base = ''; let uploadsDir = '';
+/** The folder of uploaded event images, new for each suite. */
+export const uploads = () => uploadsDir;
 let intercept: ((p: Prisma.MiddlewareParams) => Promise<void> | void) | undefined;
 let clock: Date | undefined;
 const owned: Fixture[] = [];
@@ -26,7 +31,8 @@ prisma.$use(async (p, next) => {
 export function useApi() {
   before(async () => {
     await verifyDatabase();
-    server = createApp({ uploadsDir: '/private/tmp/eventora-test-no-uploads' }).listen(0, '127.0.0.1');
+    uploadsDir = mkdtempSync(path.join(tmpdir(), 'eventora-test-uploads-'));
+    server = createApp({ uploadsDir }).listen(0, '127.0.0.1');
     await new Promise<void>(resolve => server.once('listening', resolve));
     const address = server.address(); assert.ok(address && typeof address !== 'string');
     base = `http://127.0.0.1:${address.port}/api`;
@@ -36,7 +42,7 @@ export function useApi() {
     await prisma.authThrottle.deleteMany();
     for (const f of owned.splice(0)) await cleanup(f);
   });
-  after(async () => { server?.close(); await prisma.$disconnect(); });
+  after(async () => { server?.close(); rmSync(uploadsDir, { recursive: true, force: true }); await prisma.$disconnect(); });
 }
 
 export async function make(capacity = 10, users = 2) {

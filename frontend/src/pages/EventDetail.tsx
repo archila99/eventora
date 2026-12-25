@@ -122,6 +122,7 @@ export default function EventDetail() {
     }
   };
 
+  const commentsOpen = event?.status === "APPROVED" && event.isPublic;
   const commentById = new Map(commentList.map((c) => [c.id, c]));
   const childrenByParent = new Map<string, EventComment[]>();
   const roots: EventComment[] = [];
@@ -161,7 +162,7 @@ export default function EventDetail() {
             <span className="text-xs text-muted-foreground">{new Date(c.createdAt).toLocaleString()}</span>
           </div>
           <div className="flex items-center gap-2">
-            {user && event?.status === "APPROVED" && c.userId !== user.id && (
+            {user && commentsOpen && c.userId !== user.id && (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -246,10 +247,15 @@ export default function EventDetail() {
           </div>
         </div>
       </div>
+      {!event.isPublic && (
+        <p role="note" className="card mb-4 text-sm [overflow-wrap:anywhere]">
+          <strong>This event is hidden from the public.</strong> {event.hiddenReason ? `Reason: ${event.hiddenReason}` : "Its artist's account is deactivated."}
+        </p>
+      )}
       {event.status === "CANCELLED" ? (
         <p className="card text-sm">This event was cancelled. Tickets for it are no longer valid.</p>
       ) : !event.bookingOpen ? (
-        <p className="card text-sm text-muted-foreground">Booking closed when this event started.</p>
+        <p className="card text-sm text-muted-foreground">{event.isPublic ? "Booking closed when this event started." : "Booking is paused."}</p>
       ) : event.available > 0 && (
         <div className="card">
           {!user ? (
@@ -306,7 +312,7 @@ export default function EventDetail() {
           </div>
         )}
 
-        {event.status !== "APPROVED" ? null : user ? (
+        {!commentsOpen ? null : user ? (
           <form onSubmit={handlePostComment} className="mt-4">
             {commentError && (
               <p className="mb-3 text-sm text-message-error">

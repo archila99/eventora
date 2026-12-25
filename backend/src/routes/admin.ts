@@ -8,6 +8,7 @@ import { parseReason } from "../lib/reason.js";
 import { adminEvents } from "../services/eventView.js";
 import { Role } from "../types.js";
 import { cancelEvent, changeEventCapacity, refundTicket } from "../services/bookingService.js";
+import { hideEvent, restoreEvent } from "../services/moderationService.js";
 import { deactivateUser } from "../services/userService.js";
 export const adminRouter = Router();
 const admin = authMiddleware;
@@ -19,6 +20,16 @@ adminRouter.get("/events", admin, onlyAdmin, asyncHandler(async (_req, res) => {
 
 adminRouter.post("/events/:id/cancel", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
   return res.json({ message: "Event cancelled", ...await cancelEvent(req.params.id, req.user!.userId, parseReason(req.body)) });
+}));
+
+adminRouter.post("/events/:id/hide", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  await hideEvent(req.params.id, req.user!.userId, parseReason(req.body));
+  return res.json({ message: "Event hidden" });
+}));
+
+adminRouter.post("/events/:id/restore", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  await restoreEvent(req.params.id, req.user!.userId, parseReason(req.body));
+  return res.json({ message: "Event restored" });
 }));
 
 const overrideCapacitySchema = z.object({ capacity: z.number().int().positive() });

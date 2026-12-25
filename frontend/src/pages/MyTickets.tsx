@@ -40,7 +40,12 @@ export default function MyTickets() {
               <p className="mt-1.5 text-sm">
                 Purchased {t.purchasedAt ? new Date(t.purchasedAt).toLocaleString() : "—"}
               </p>
-              {t.status === "SOLD" ? <span className="badge badge-sold">SOLD</span> : (
+              {t.status === "SOLD" ? (
+                <>
+                  <span className="badge badge-sold">SOLD</span>
+                  {t.event.unavailable && <p className="mt-1.5 text-sm text-muted-foreground">This event's page is not available at the moment. Your ticket is still valid.</p>}
+                </>
+              ) : (
                 <>
                   <span className="badge badge-cancel">REFUNDED</span>
                   <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">

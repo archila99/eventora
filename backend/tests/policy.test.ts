@@ -6,7 +6,8 @@ import type { Actor, Refusal } from '../src/lib/policy.js';
 const actor = (role: Actor['role'], changes: Partial<Actor> = {}): Actor => ({ id: role, role, active: true, verified: true, ...changes });
 const [customer, artist, admin] = [actor('USER'), actor('ARTIST'), actor('ADMIN')];
 const now = new Date('2030-06-01T12:00:00Z');
-const event = { artistId: artist.id, status: 'APPROVED', startsAt: new Date(now.getTime() + 1) };
+const event = { artistId: artist.id, status: 'APPROVED', startsAt: new Date(now.getTime() + 1), hiddenAt: null, accountRestrictedAt: null };
+const hidden = [{ ...event, hiddenAt: now }, { ...event, accountRestrictedAt: now }, { ...event, hiddenAt: now, accountRestrictedAt: now }];
 const started = { ...event, startsAt: now };
 const cancelled = { ...event, status: 'CANCELLED' };
 /** 200 stands for allowed. */
@@ -51,6 +52,23 @@ test('artists change only their own events, and nobody changes one that started 
     assert.equal(policy.canReserveEvent(customer, late, now)?.status, 409);
     assert.equal(policy.canPurchaseReservation(customer, { userId: customer.id }, late, now)?.status, 409);
   }
+});
+
+test('a hidden event exists only for its artist and administrators, and nobody can book it', () => {
+  const [other, off] = [actor('ARTIST', { id: 'other' }), actor('ARTIST', { active: false })];
+  for (const viewer of [null, customer, artist, admin]) assert.equal(policy.canViewEvent(viewer, event), null);
+  for (const e of hidden) {
+    for (const viewer of [null, customer, other, off]) assert.equal(policy.canViewEvent(viewer, e)?.status, 404);
+    for (const viewer of [artist, admin]) assert.equal(policy.canViewEvent(viewer, e), null);
+    assert.equal(policy.canReserveEvent(customer, e, now)?.status, 404);
+    assert.equal(policy.canPurchaseReservation(customer, { userId: customer.id }, e, now)?.status, 409);
+    assert.deepEqual([customer, artist, admin].map(a => policy.canComment(a, e)?.status), [404, 409, 409]);
+    assert.equal(policy.canEditEvent(other, e, now)?.status, 404); assert.equal(policy.canEditEvent(artist, e, now), null);
+  }
+  assert.deepEqual(codes(a => policy.canHideEvent(a, event)), [403, 403, 200]);
+  assert.deepEqual(codes(a => policy.canRestoreEvent(a, hidden[0])), [403, 403, 200]);
+  assert.equal(policy.canHideEvent(admin, hidden[0])?.status, 409); assert.equal(policy.canRestoreEvent(admin, event)?.status, 409);
+  assert.equal(policy.canRestoreEvent(admin, hidden[1])?.status, 409, 'moderation cannot lift the account restriction');
 });
 
 test('administrator accounts cannot be managed, and refusals carry their status', () => {

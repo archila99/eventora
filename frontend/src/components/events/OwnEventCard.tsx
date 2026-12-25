@@ -33,6 +33,12 @@ export function OwnEventCard({ event, onChanged }: { event: OwnEvent; onChanged:
           Cancelled {event.cancelledByAdmin ? "by an administrator" : "by you"} on {new Date(event.cancelledAt!).toLocaleString()}: {event.cancellationReason}
         </p>
       )}
+      {event.hiddenAt && (
+        <p className="text-sm [overflow-wrap:anywhere]">
+          Hidden by a moderator: {event.hiddenReason}
+          <span className="block text-muted-foreground">Only you can see this event. Booking is paused; tickets already sold stay valid.</span>
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Link to={"/events/" + event.id} className="btn btn-secondary btn-sm">View</Link>
         {canChange && (

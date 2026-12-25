@@ -41,9 +41,14 @@ export async function bookingTransaction<T>(work: (tx: Prisma.TransactionClient)
   }
 }
 
-export async function lockEvent(tx: Prisma.TransactionClient, eventId: string) {
-  const [event] = await tx.$queryRaw<Array<{ id: string; capacity: number; status: string; locationId: string; artistId: string; startsAt: Date }>>`
-    SELECT id, capacity, status, "locationId", "artistId", "startsAt" FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
+export type LockedEvent = {
+  id: string; capacity: number; status: string; locationId: string; artistId: string;
+  startsAt: Date; hiddenAt: Date | null; accountRestrictedAt: Date | null;
+};
+
+export async function lockEvent(tx: Prisma.TransactionClient, eventId: string): Promise<LockedEvent> {
+  const [event] = await tx.$queryRaw<LockedEvent[]>`
+    SELECT id, capacity, status, "locationId", "artistId", "startsAt", "hiddenAt", "accountRestrictedAt" FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
   if (!event) throw new BookingError(404, "Event not found");
   return event;
 }

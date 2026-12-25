@@ -3,7 +3,7 @@ import express, { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { Role } from "../types.js";
 import { authMiddleware, requireEmailVerified, requireRole, type AuthRequest } from "../middleware/auth.js";
-import { bookedEvent } from "../services/eventView.js";
+import { bookedEvent, forCustomer } from "../services/eventView.js";
 import { purchaseReservation } from "../services/bookingService.js";
 
 export const ticketsRouter = Router();
@@ -15,9 +15,10 @@ ticketsRouter.use(requireEmailVerified);
 
 /** Every ticket the customer ever bought, including refunded ones and those of cancelled events. */
 ticketsRouter.get("/my", asyncHandler(async (req: AuthRequest, res) => {
-  return res.json(await prisma.ticket.findMany({
+  const list = await prisma.ticket.findMany({
     where: { userId: req.user!.userId, status: { in: ["SOLD", "REFUNDED"] } }, include: { event: { select: bookedEvent } }, orderBy: { purchasedAt: "desc" },
-  }));
+  });
+  return res.json(list.map(forCustomer));
 }));
 
 ticketsRouter.post("/purchase/:reservationId", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {

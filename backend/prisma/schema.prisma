@@ -21,6 +21,7 @@ model User {
 
   eventsAsArtist        Event[]                  @relation("EventArtist")
   eventsCancelled       Event[]                  @relation("EventCancelledBy")
+  eventsHidden          Event[]                  @relation("EventHiddenBy")
   reservations          Reservation[]
   tickets               Ticket[]
   comments              EventComment[]
@@ -128,9 +129,16 @@ model Event {
   cancelledAt        DateTime?
   cancelledById      String?
   cancellationReason String?
+  // Hidden by an administrator: all three set, or none.
+  hiddenAt     DateTime?
+  hiddenById   String?
+  hiddenReason String?
+  // Hidden because the artist's account was deactivated. Independent of the above.
+  accountRestrictedAt DateTime?
 
   artist        User          @relation("EventArtist", fields: [artistId], references: [id])
   cancelledBy   User?         @relation("EventCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  hiddenBy      User?         @relation("EventHiddenBy", fields: [hiddenById], references: [id], onDelete: Restrict)
   location      Location      @relation(fields: [locationId], references: [id])
   timeSlot      TimeSlot      @relation(fields: [timeSlotId], references: [id])
   reservations Reservation[]

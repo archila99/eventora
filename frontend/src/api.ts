@@ -134,6 +134,9 @@ export interface EventItem {
   endsAt: string;
   /** Whether tickets can be reserved and bought right now, apart from how many are left. */
   bookingOpen: boolean;
+  /** False only for its artist and administrators; to everyone else a hidden event doesn't exist. */
+  isPublic: boolean;
+  hiddenReason?: string | null;
   cancelledAt: string | null;
 }
 
@@ -143,6 +146,7 @@ export interface OwnEvent extends EventItem {
   tickets: { reserved: number; sold: number; refunded: number };
   cancellationReason: string | null;
   cancelledByAdmin: boolean;
+  hiddenAt: string | null;
 }
 
 export interface AdminEvent extends EventItem {
@@ -150,12 +154,28 @@ export interface AdminEvent extends EventItem {
   tickets: { reserved: number; sold: number; refunded: number };
   cancellationReason: string | null;
   cancelledBy: { id: string; name: string } | null;
+  hiddenAt: string | null;
+  hiddenBy: { id: string; name: string } | null;
+  /** Set while the artist's account is deactivated. Restoring the event does not change it. */
+  accountRestrictedAt: string | null;
+}
+
+export interface AuditEntry {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  details: string | null;
+  createdAt: string;
+  user: { id: string; email: string } | null;
 }
 
 /** What a ticket or reservation shows about its event. */
 export type BookedEvent = Pick<EventItem, "id" | "date" | "title" | "status" | "timeSlot" | "startsAt" | "endsAt" | "cancelledAt"> & {
   cancellationReason: string | null;
   location: { id: string; name: string };
+  /** Hidden at the moment. Bought tickets stay valid. */
+  unavailable: boolean;
 };
 
 export interface EventComment {
@@ -250,6 +270,9 @@ export const admin = {
   events: (signal?: AbortSignal) => api<AdminEvent[]>("/admin/events", signal ? { signal } : {}),
   cancelEvent: (id: string, reason: string) =>
     api<{ message: string }>("/admin/events/" + id + "/cancel", { method: "POST", body: JSON.stringify({ reason }) }),
+  hideEvent: (id: string, reason: string) => api<{ message: string }>("/admin/events/" + id + "/hide", { method: "POST", body: JSON.stringify({ reason }) }),
+  restoreEvent: (id: string, reason: string) =>
+    api<{ message: string }>("/admin/events/" + id + "/restore", { method: "POST", body: JSON.stringify({ reason }) }),
   overrideCapacity: (id: string, capacity: number) =>
     api<{ message: string; capacity: number }>("/admin/events/" + id + "/capacity", {
       method: "PATCH",
@@ -263,7 +286,7 @@ export const admin = {
     api<{ message: string }>("/admin/tickets/" + ticketId + "/refund", { method: "POST" }),
   audit: (params?: { entityType?: string; entityId?: string }) => {
     const q = new URLSearchParams(params as Record<string, string>).toString();
-    return api<unknown[]>("/admin/audit" + (q ? "?" + q : ""));
+    return api<AuditEntry[]>("/admin/audit" + (q ? "?" + q : ""));
   },
   deactivateUser: (id: string) =>
     api<{ message: string }>("/admin/users/" + id + "/deactivate", { method: "PATCH" }),

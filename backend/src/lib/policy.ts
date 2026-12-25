@@ -7,7 +7,11 @@ import { Role } from "../types.js";
  * account or an event can change between a request's first check and its write.
  */
 export type Actor = { id: string; role: Role; active: boolean; verified: boolean };
-export type EventFacts = { artistId: string; status: string; startsAt: Date };
+export type EventFacts = {
+  artistId: string; status: string; startsAt: Date;
+  /** Two independent reasons why the public can't see it: moderation, and a deactivated artist. */
+  hiddenAt: Date | null; accountRestrictedAt: Date | null;
+};
 export type CommentFacts = { userId: string };
 
 /** Why something is refused, or null if it is allowed. */
@@ -26,6 +30,24 @@ function needs(actor: Actor, ...roles: Role[]): Refusal {
   return roles.includes(actor.role) ? null : wrongRole;
 }
 
+const notFound: Refusal = { status: 404, message: "Event not found" };
+
+export const isPublic = (event: Pick<EventFacts, "hiddenAt" | "accountRestrictedAt">) => !event.hiddenAt && !event.accountRestrictedAt;
+
+/** To everyone but its artist and administrators, a hidden event looks like one that doesn't exist. */
+export function canViewEvent(viewer: Actor | null, event: EventFacts): Refusal {
+  if (isPublic(event)) return null;
+  return viewer?.active && (viewer.role === Role.ADMIN || viewer.id === event.artistId) ? null : notFound;
+}
+
+export function canHideEvent(actor: Actor, event: EventFacts): Refusal {
+  return needs(actor, Role.ADMIN) ?? (event.hiddenAt ? conflict("This event is already hidden") : null);
+}
+
+export function canRestoreEvent(actor: Actor, event: EventFacts): Refusal {
+  return needs(actor, Role.ADMIN) ?? (event.hiddenAt ? null : conflict("This event is not hidden by an administrator"));
+}
+
 export const canPublishEvent = (actor: Actor) => needs(actor, Role.ARTIST);
 export const canManageVenues = (actor: Actor) => needs(actor, Role.ADMIN);
 export const canRefundTicket = (actor: Actor) => needs(actor, Role.ADMIN);
@@ -37,7 +59,7 @@ function isUpcoming(event: EventFacts, now: Date): Refusal {
 }
 
 const ownsEvent = (actor: Actor, event: EventFacts): Refusal =>
-  event.artistId === actor.id ? null : { status: 403, message: "You can only change your own events" };
+  canViewEvent(actor, event) ?? (event.artistId === actor.id ? null : { status: 403, message: "You can only change your own events" });
 
 /** Artists may correct the text and image. Date, venue and time can't change once tickets may be sold. */
 export function canEditEvent(actor: Actor, event: EventFacts, now: Date): Refusal {
@@ -62,11 +84,12 @@ function canBook(actor: Actor): Refusal {
 /** Booking ends at the start of the event, also for tickets that were reserved before it. */
 function isOpen(event: EventFacts, now: Date): Refusal {
   if (event.status !== "APPROVED") return conflict("This event was cancelled");
+  if (!isPublic(event)) return conflict("This event is not available at the moment, so its tickets can't be bought");
   return event.startsAt > now ? null : conflict("Booking closed when this event started");
 }
 
 export function canReserveEvent(actor: Actor, event: EventFacts, now: Date): Refusal {
-  return canBook(actor) ?? isOpen(event, now);
+  return canBook(actor) ?? canViewEvent(actor, event) ?? isOpen(event, now);
 }
 
 /** Someone else's reservation looks exactly like one that doesn't exist. */
@@ -78,8 +101,8 @@ export function canPurchaseReservation(actor: Actor, reservation: { userId: stri
 }
 
 export function canComment(actor: Actor, event: EventFacts): Refusal {
-  return needs(actor, Role.USER, Role.ARTIST, Role.ADMIN) ??
-    (event.status === "APPROVED" ? null : conflict("Comments are only allowed on approved events"));
+  return needs(actor, Role.USER, Role.ARTIST, Role.ADMIN) ?? canViewEvent(actor, event) ??
+    (event.status === "APPROVED" && isPublic(event) ? null : conflict("Comments are closed for this event"));
 }
 
 export function canDeleteComment(actor: Actor, comment: CommentFacts): Refusal {

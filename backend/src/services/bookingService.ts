@@ -4,7 +4,7 @@ import { authorize, canCancelEvent, canChangeCapacity, canPurchaseReservation, c
 import { prisma } from "../lib/prisma.js";
 import { auditLog } from "../lib/audit.js";
 import { BookingError, bookingTransaction, databaseNow, lockEvent } from "../lib/bookingTransaction.js";
-import { bookedEvent } from "./eventView.js";
+import { bookedEvent, forCustomer } from "./eventView.js";
 import { MAX_TICKETS_PER_USER_PER_EVENT, MIN_TICKETS_PER_RESERVATION, RESERVATION_EXPIRY_MINUTES } from "../constants.js";
 
 // Lock order: User -> Event -> Reservation (id order for batches) -> Ticket -> Location; see locks.ts.
@@ -46,7 +46,7 @@ export async function createReservation(eventId: string, userId: string, quantit
     const reservation = await tx.reservation.create({ data: { eventId, userId, quantity, status: "ACTIVE", expiresAt } });
     await tx.ticket.createMany({ data: Array.from({ length: quantity }, () => ({ eventId, reservationId: reservation.id, status: "RESERVED" })) });
     await auditLog("RESERVATION_CREATED", "Reservation", reservation.id, userId, { quantity, expiresAt: expiresAt.toISOString() }, tx);
-    return tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: { event: { select: bookedEvent } } });
+    return forCustomer(await tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: { event: { select: bookedEvent } } }));
   });
 }
 
@@ -72,7 +72,7 @@ export async function purchaseReservation(reservationId: string, userId: string)
     await tx.verificationCode.deleteMany({ where: { reservationId } });
     const tickets = await tx.ticket.findMany({ where: { reservationId }, include: { event: { select: bookedEvent } } });
     await auditLog("PURCHASE", "Reservation", reservationId, userId, { ticketIds: tickets.map(t => t.id) }, tx);
-    return { expired: false as const, tickets };
+    return { expired: false as const, tickets: tickets.map(forCustomer) };
   });
   if (result.expired) throw new BookingError(409, "Reservation has expired");
   return result.tickets;

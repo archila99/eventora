@@ -73,7 +73,7 @@ test('missing records and repeated requests get a clear answer, never a server e
   const f = await make(); const [user] = f.attendees;
   for (const [who, method, path, body] of [
     [f.admin, 'PATCH', '/locations/none', { name: 'x' }], [f.admin, 'DELETE', '/locations/none'], [f.admin, 'PATCH', '/time-slots/none', { name: 'x' }],
-    [f.admin, 'DELETE', '/time-slots/none'], [f.admin, 'POST', '/admin/events/none/cancel', { reason: 'No such event' }], [f.admin, 'PATCH', '/admin/events/none/capacity', { capacity: 1 }],
+    [f.admin, 'DELETE', '/time-slots/none'], [f.admin, 'POST', '/admin/events/none/cancel', { reason: 'No such event' }], [f.admin, 'POST', '/admin/events/none/hide', { reason: 'No such event' }], [f.admin, 'PATCH', '/admin/events/none/capacity', { capacity: 1 }],
     [f.admin, 'POST', '/admin/tickets/none/refund'], [f.admin, 'PATCH', '/admin/users/none/deactivate'], [user, 'POST', '/events/none/comments', { content: 'x' }],
     [user, 'DELETE', `/events/${f.event.id}/comments/none`], [user, 'POST', '/reservations', { eventId: 'none', quantity: 1 }], [user, 'POST', '/tickets/purchase/none'],
   ] as const) assert.equal((await send(who, method, path, body)).status, 404, `${method} ${path}`);
