@@ -1,6 +1,6 @@
 -- Rules that must hold whatever the application does. Existing rows are kept. A row that breaks a rule
 -- stops the migration instead of being repaired.
-BEGIN;
+-- PostgreSQL runs this file as one transaction. An explicit BEGIN would hide the reason for a failure.
 -- An artist can't be in two places at once, at any venue. Together with Event_venue_free this covers
 -- different time slots whose hours overlap. A cancelled event doesn't count.
 ALTER TABLE "Event" ADD CONSTRAINT "Event_artist_free" EXCLUDE USING gist
@@ -19,4 +19,3 @@ ALTER TABLE "Ticket"
 
 -- Finds one person's or one record's history quickly.
 CREATE INDEX "AuditLog_entityType_entityId_createdAt_idx" ON "AuditLog" ("entityType", "entityId", "createdAt");
-COMMIT;
