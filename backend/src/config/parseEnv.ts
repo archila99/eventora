@@ -31,7 +31,7 @@ export function looksLikePlaceholder(value: string): boolean {
  * Secrets must come from a cryptographic generator, e.g. `openssl rand -base64 48`.
  */
 const secret = z
-  .string({ required_error: "is required" })
+  .string({ error: "is required" })
   .superRefine((value, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
     if (!value.trim()) return fail("must not be empty");
@@ -65,7 +65,7 @@ const schema = z
       .refine((v): v is "development" | "test" | "production" => ["development", "test", "production"].includes(v),
         "must be development, test or production"),
     PORT: integer(1, 65535, 3001),
-    DATABASE_URL: z.string({ required_error: "is required" }).refine((v) => {
+    DATABASE_URL: z.string({ error: "is required" }).refine((v) => {
       const url = parseUrl(v);
       return !!url && ["postgres:", "postgresql:"].includes(url.protocol) && !!url.hostname && !!databaseName(v);
     }, "must be a PostgreSQL URL that includes a host and database name"),
@@ -79,7 +79,7 @@ const schema = z
     TRUSTED_PROXIES: integer(0, 3, 0),
     OTP_HMAC_SECRET: secret,
     SIGNUP_EMAILS_PER_DAY: integer(1, 1_000_000, 70),
-    EMAIL_PROVIDER: z.enum(["resend", "file", "memory"], { errorMap: () => ({ message: "must be resend, file or memory" }) }).optional(),
+    EMAIL_PROVIDER: z.enum(["resend", "file", "memory"], { error: "must be resend, file or memory" }).optional(),
     EMAIL_FROM: z.string().regex(/^(?:[^<>"\r\n]+ <[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)$/,
       "must look like: Name <address@example.com>").optional(),
     RESEND_API_KEY: z.string().optional(),

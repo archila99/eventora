@@ -2,7 +2,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { problem } from "../lib/validation.js";
+import { characters, problem } from "../lib/validation.js";
 import { authMiddleware, optionalAuth, requireRole, viewer, type AuthRequest } from "../middleware/auth.js";
 import { isCalendarDate } from "../lib/eventTime.js";
 import { UPLOADS } from "../lib/storage.js";
@@ -15,9 +15,9 @@ import { MAX_COMMENT_LENGTH, MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../c
 import { parseReason } from "../lib/reason.js";
 
 const eventText = {
-  title: z.string().trim().max(MAX_EVENT_TITLE).optional(),
-  description: z.string().trim().max(MAX_EVENT_DESCRIPTION).optional(),
-  imageUrl: z.string().max(200).optional(),
+  title: z.string().trim().check(characters(0, MAX_EVENT_TITLE)).optional(),
+  description: z.string().trim().check(characters(0, MAX_EVENT_DESCRIPTION)).optional(),
+  imageUrl: z.string().check(characters(0, 200)).optional(),
 };
 const calendarDate = z.string().refine(isCalendarDate, "This date does not exist. Use YYYY-MM-DD.");
 /** An empty filter, as a cleared form field sends it, counts as none. */
@@ -34,7 +34,7 @@ const createEventSchema = z.object({
 const editEventSchema = z.object(eventText).strict();
 
 const createCommentSchema = z.object({
-  content: z.string().trim().min(1, "Comment cannot be empty").max(MAX_COMMENT_LENGTH),
+  content: z.string().trim().min(1, "Comment cannot be empty").check(characters(0, MAX_COMMENT_LENGTH)),
   parentId: z.string().optional(),
 });
 

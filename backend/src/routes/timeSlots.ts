@@ -2,7 +2,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { problem } from "../lib/validation.js";
+import { characters, problem } from "../lib/validation.js";
 import { MAX_NAME } from "../constants.js";
 import { CLOCK_TIME } from "../lib/eventTime.js";
 import { authMiddleware, optionalAuth, requireRole, type AuthRequest } from "../middleware/auth.js";
@@ -11,7 +11,7 @@ import { createTimeSlot, updateTimeSlot } from "../services/venueService.js";
 
 const time = z.string().regex(CLOCK_TIME, "Use a time from 00:00 to 23:59");
 const createSchema = z.object({
-  name: z.string().trim().min(1).max(MAX_NAME),
+  name: z.string().trim().check(characters(1, MAX_NAME)),
   startTime: time,
   endTime: time,
 });

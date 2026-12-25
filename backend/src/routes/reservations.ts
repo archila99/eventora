@@ -10,7 +10,7 @@ import { MAX_TICKETS_PER_USER_PER_EVENT, MIN_TICKETS_PER_RESERVATION } from "../
 
 const createSchema = z.object({
   eventId: z.string().min(1, "eventId is required"),
-  quantity: z.coerce.number().int().min(MIN_TICKETS_PER_RESERVATION).max(MAX_TICKETS_PER_USER_PER_EVENT),
+  quantity: z.coerce.number().min(MIN_TICKETS_PER_RESERVATION).max(MAX_TICKETS_PER_USER_PER_EVENT).int(),
 });
 
 export const reservationsRouter = Router();
@@ -34,7 +34,7 @@ reservationsRouter.post("/", asyncHandler(async (req: express.Request & { user?:
   }
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    const first = parsed.error.errors[0];
+    const first = parsed.error.issues[0];
     const message = first ? `${first.path.join(".")}: ${first.message}` : "Invalid request body";
     const hint = ` (received eventId: ${body.eventId !== undefined ? "yes" : "no"}, quantity: ${body.quantity !== undefined ? body.quantity : "missing"})`;
     return res.status(400).json({ error: message + hint });

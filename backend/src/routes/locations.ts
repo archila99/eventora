@@ -2,13 +2,13 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { problem } from "../lib/validation.js";
+import { characters, problem } from "../lib/validation.js";
 import { MAX_NAME, MAX_VENUE_CAPACITY } from "../constants.js";
 import { authMiddleware, optionalAuth, requireRole, type AuthRequest } from "../middleware/auth.js";
 import { Role } from "../types.js";
 import { createLocation, updateLocation } from "../services/venueService.js";
 
-const createSchema = z.object({ name: z.string().trim().min(1).max(MAX_NAME), maxCapacity: z.number().int().positive().max(MAX_VENUE_CAPACITY) });
+const createSchema = z.object({ name: z.string().trim().check(characters(1, MAX_NAME)), maxCapacity: z.number().positive().max(MAX_VENUE_CAPACITY).int() });
 const updateSchema = createSchema.partial().extend({ isActive: z.boolean().optional() });
 
 export const locationsRouter = Router();
