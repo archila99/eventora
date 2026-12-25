@@ -135,3 +135,14 @@ test('older comments stay reachable, with replies, empty places and what only so
   for (const who of [null, reader]) assert.deepEqual(await seen(who), [['WITHDRAWN', null], ['HIDDEN', null], ['VISIBLE', 'text 2']]);
   for (const who of [author, f.admin]) assert.deepEqual(await seen(who), [['WITHDRAWN', null], ['HIDDEN', 'text 1'], ['VISIBLE', 'text 2']]);
 });
+
+test('every reply finds its parent, whatever the page size and state of the conversation', async () => {
+  const f = await make(10, 2); const [author, reader] = f.attendees; const eventId = f.event.id; const id = (i: number) => `${f.prefix}_c_${i}`;
+  // Three conversations, written in turns: 0 < 3 < 6 < 9 < 12, 1 < 4 < 7 < 10 < 13 and 2 < 5 < 8 < 11 < 14.
+  await prisma.eventComment.createMany({ data: Array.from({ length: 15 }, (_, i) => ({ id: id(i), eventId, userId: author.id, content: `text ${i}`, createdAt: ago(1, 20 - i), parentId: i > 2 ? id(i - 3) : null })) });
+  for (const i of [0, 6]) await send(author, 'DELETE', `/events/${eventId}/comments/${id(i)}`); for (const i of [1, 7]) await send(f.admin, 'POST', `/admin/comments/${id(i)}/hide`, { reason });
+  for (const limit of [1, 2, 4, 7, 15]) for (const who of [null, reader, author, f.admin]) {
+    const all = await everyPage(who, `/events/${eventId}/comments?limit=${limit}`); assert.equal(all.length, 15);
+    for (const c of all) { const i = Number(c.id.split('_').at(-1)); assert.equal(c.parentId, i > 2 ? id(i - 3) : null); assert.equal(c.state, [0, 6].includes(i) ? 'WITHDRAWN' : [1, 7].includes(i) ? 'HIDDEN' : 'VISIBLE'); if (c.state === 'WITHDRAWN' || c.state === 'HIDDEN' && who !== author && who !== f.admin) assert.deepEqual([c.content, c.user], [null, null]); }
+  }
+});

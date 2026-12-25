@@ -12,7 +12,7 @@ VITE_API_URL=http://localhost:3001 npm run build
 ```
 
 `npm run typecheck` covers the backend and its tests; the frontend is type-checked as part of the build. `npm test` covers
-configuration rules, permission policies, UK clock changes, validation messages and length limits, refused requests, page positions, ticket counts, security headers, password rules, the administrator prompt, seed safeguards, and a check that no secrets are tracked in Git.
+configuration rules, permission policies, UK clock changes, validation messages and length limits, refused requests, page positions, the log, database time limits, ticket counts, security headers, password rules, the administrator prompt, seed safeguards, and a check that no secrets are tracked in Git.
 
 ## With a database
 
@@ -33,7 +33,7 @@ Run one suite by name:
 
 | Command | Tests | Covers |
 |---|---|---|
-| `npm run test:concurrency` | 13 | Last-ticket races, purchase against expiry, capacity changes, rollback, deadlock retry |
+| `npm run test:concurrency` | 19 | Last-ticket races, repeated purchases and reservations, purchase against expiry, overdue reservations, the expiry job after an interruption, capacity changes, rollback, deadlock retry |
 | `npm run test:integration -- auth` | 19 | Password guessing, limits behind a proxy, session limits, logout, deactivation, overlapping logins, requests from other sites |
 | `npm run test:integration -- permissions` | 5 | Every endpoint for seven kinds of people, refused requests that must change nothing, withdrawn text, forged fields. Fails if an endpoint is missing |
 | `npm run test:integration -- authorization` | 8 | Changes that overlap a deactivation, venue closure, where simultaneous posts wait, rollback when the audit record fails, repeated requests |
@@ -46,7 +46,10 @@ Run one suite by name:
 | `npm run test:integration -- password` | 11 | Reset links, changing a password, leaked passwords, hash upgrades |
 | `npm run test:integration -- admin` | 8 | First administrator, concurrent runs, rollback, no administrator through registration |
 | `npm run test:integration -- database` | 10 | Migrations, constraints, indexes, role permissions, and that the Prisma schema matches the migrations |
-| `npm run test:integration -- paging` | 8 | Every record exactly once, equal times, wrong cursors and sizes, past and upcoming events, hidden events, records added while reading |
+| `npm run test:integration -- resilience` | 4 | The real server while its database is cut off or frozen, shutdown during a booking, time limits, readiness, and no secrets in the log |
+| `npm run test:integration -- search` | 5 | Words in every field, filters, cursors of other searches, events that must not appear, searches by administrators |
+| `npm run test:integration -- slots` | 3 | Free times compared with what publishing accepts, UK clock change, refusals for each field |
+| `npm run test:integration -- paging` | 9 | Every record exactly once, equal times, wrong cursors and sizes, past and upcoming events, hidden events, records added while reading, replies on other pages than their parents |
 | `npm run test:integration -- scale` | 3 | 3,000 events: number of queries and use of indexes. Booking while others browse |
 
 Overlapping requests are arranged without delays: the first is stopped just before it commits, and continues once PostgreSQL reports that
@@ -62,8 +65,8 @@ With `TEST_DATABASE_URL` set as above and Google Chrome installed:
 npm run test:browser
 ```
 
-This builds the frontend, serves it with the API on port 3997, and runs twenty [Playwright](https://playwright.dev) tests, each at desktop
-size and at a phone width of 320 pixels. They cover where every address leads each kind of person, back and forward, browsing, long lists, reserving and buying, publishing, editing and cancelling events, refund history, moderation of events and comments,
+This builds the frontend, serves it with the API on port 3997, and runs thirty [Playwright](https://playwright.dev) tests, each at desktop
+size and at a phone width of 320 pixels. They cover where every address leads each kind of person, back and forward, browsing, searching, long lists, reserving and buying, lost replies, creating events with the keyboard and with values that are refused, editing and cancelling events, refund history, moderation of events and comments,
 account deactivation and reactivation, sign-up, password reset and change, several tabs, logout, and the session list. Any script error, or anything blocked by the content security policy, fails the test. Emails stay in memory.
 
 All tests share one network address, so repeating them more than twice in one run reaches the limit on sign-ups.

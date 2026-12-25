@@ -82,7 +82,7 @@ Different events don't block each other. One [lock order](AUTHORIZATION.md#lock-
 | Commit an expiry before reporting it | Throwing an error inside the transaction would undo the expiry |
 | Write the audit record in the same transaction | A booking change and its record are saved together or not at all |
 | Retry only deadlocks and serialisation failures | At most twice. An unclear commit result is never retried, to avoid booking twice |
-| Return 503 with `Retry-After` when the database is busy | Requests fail after a bounded wait instead of hanging |
+| Return 503 with `Retry-After` when the database is busy or out of reach | Requests fail after a bounded wait instead of hanging |
 
 The code is in [`bookingTransaction.ts`](../backend/src/lib/bookingTransaction.ts).
 
@@ -120,9 +120,42 @@ A ticket moves from `RESERVED` to `SOLD`, `EXPIRED` or `CANCELLED`. A `SOLD` tic
 administrator refunds it. Refunds are simulated. Only
 `RESERVED` and `SOLD` tickets count towards capacity and the two-ticket limit.
 
-The worker runs at startup and every minute, handling up to 200 overdue reservations each time. Purchase makes the same check,
-so an expired reservation can't be bought while it waits for the worker. Several workers can run at once: each re-checks the
-reservation under lock, so only one expires it.
+Nothing depends on the worker being on time:
+
+- **Purchases** check the deadline themselves, so an expired reservation can't be bought.
+- **New reservations** first expire overdue ones of the same event, under the event's lock: the customer's own, then the ten oldest. Each
+  frees at least one ticket, so that is enough to decide about two.
+- **Availability** leaves overdue reservations out.
+
+The worker cleans up the rest, at startup and every minute. It goes from event to event in transactions of up to 25 reservations. An event that
+is locked is skipped until the next run, so it delays no other. All it needs to know is in the database, so after a crash it simply continues.
+Several workers can run at once: each re-checks under the event's lock, so every reservation expires, and is recorded, exactly once.
+
+## Lost replies
+
+A connection can break after the server saved a change. The browser then doesn't know what happened, so it asks: after a failed reservation it
+looks for an active one, and after a failed purchase it reads the reservation. Repeating either request is safe, as the
+[API](API.md#reservations-and-tickets) describes. There are no idempotency keys: the reservation itself is the key.
+
+## Failures and shutting down
+
+| Situation | What happens |
+|---|---|
+| Slow query | Ended after 10 seconds. Waiting for a lock ends after 2 seconds in bookings and 5 elsewhere |
+| Database out of reach or frozen | Connecting is given up after 5 seconds and a silent connection after 20. The reply is 503 with `Retry-After`. The server reconnects by itself |
+| Frozen transaction | PostgreSQL ends it after 15 seconds, which frees its locks |
+| `SIGTERM` or `SIGINT` | No new requests or background runs. Those under way finish, then the database is disconnected and the process ends with 0. After 15 seconds it ends anyway with 1, and PostgreSQL undoes what was not committed |
+
+The limits are in [`databaseUrl.ts`](../backend/src/lib/databaseUrl.ts); each can be changed in the parameters of `DATABASE_URL`.
+
+## Log
+
+The server writes one line per event to its output, as JSON in production. There is no log service and no tracing.
+
+- **Requests:** ID, method, route, status and duration. The route is the pattern, such as `/api/events/:id`, never the real address, because
+  that can hold search terms. Successful health checks are left out.
+- **Everything else:** start and shutdown, retried transactions, a busy or lost database, failed jobs, failed emails and unexpected errors.
+- **Never:** request bodies, search terms, cookies, codes, tokens, passwords or email addresses. PostgreSQL quotes the row in some errors; that part is removed.
 
 ## Defence in the database
 
@@ -134,6 +167,7 @@ can't have two active reservations for an event, and a sold ticket must have an 
 
 - **Total capacity is enforced by the protocol, not by a constraint.** Any new code that changes tickets must follow it.
 - A very popular event is handled one booking at a time. Throughput has not been benchmarked.
-- An overdue reservation keeps its tickets until the worker or a purchase attempt expires it.
+- Changing an event's capacity still counts overdue reservations until they are expired, at most a minute or so.
+- Search reads every matching event instead of using a text index. That is fast enough for thousands of events, not for millions.
 - The two-ticket limit is also enforced by the protocol. The database guarantees only one active reservation.
 - Testing used a single PostgreSQL server and one API process, not failover or several API servers.

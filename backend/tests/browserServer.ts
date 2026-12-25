@@ -43,9 +43,15 @@ const server = createServer((req, res) => {
       return { day: day.toISOString().slice(0, 10), titles };
     }
     if (url.pathname === '/__test/comments') {
-      // 201 comments, one more than a page. The latest is a reply to the oldest.
+      // 201 comments, one more than a page. The latest is a reply to the oldest. With `moderated`, the oldest is withdrawn, so its
+      // reply comes a page earlier, and the second one is hidden and has a conversation below it.
+      const moderated = url.searchParams.has('moderated'); const parents: Record<number, number> = moderated ? { 200: 0, 199: 198, 198: 1 } : { 200: 0 };
       const eventId = url.searchParams.get('event')!; const { artistId } = await prisma.event.findUniqueOrThrow({ where: { id: eventId } });
-      await prisma.eventComment.createMany({ data: Array.from({ length: 201 }, (_, i) => ({ id: `${eventId}-${i}`, eventId, userId: artistId, content: `Remark ${i}.`, createdAt: new Date(Date.now() - (300 - i) * 1000), parentId: i === 200 ? `${eventId}-0` : null })) });
+      await prisma.eventComment.createMany({ data: Array.from({ length: 201 }, (_, i) => ({ id: `${eventId}-${i}`, eventId, userId: artistId, content: `Remark ${i}.`, createdAt: new Date(Date.now() - (300 - i) * 1000), parentId: i in parents ? `${eventId}-${parents[i]}` : null })) });
+      if (moderated) {
+        await prisma.eventComment.update({ where: { id: `${eventId}-0` }, data: { withdrawnAt: new Date() } });
+        const admin = await prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } }); await prisma.eventComment.update({ where: { id: `${eventId}-1` }, data: { hiddenAt: new Date(), hiddenById: admin.id, hiddenReason: 'Browser test' } });
+      }
       return {};
     }
     const role = url.searchParams.get('role') ?? 'USER';

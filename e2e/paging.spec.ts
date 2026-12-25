@@ -88,6 +88,27 @@ test("a reply finds its place once the older comment is loaded", async ({ page, 
   await expectFits(page);
 });
 
+test("conversations about withdrawn and hidden comments stay together across pages", async ({ page, request, newEvent }) => {
+  const event = await newEvent();
+  await request.get(`/__test/comments?event=${event.id}&moderated=1`);
+  await page.goto(`/events/${event.id}`);
+  const comments = page.getByRole("article");
+  await expect(comments).toHaveCount(200);
+  // Only the withdrawn comment is not loaded yet. The conversation below the hidden one is already in place.
+  await expect(page.getByText("In reply to an older comment")).toHaveCount(1);
+  await expect(page.getByRole("listitem").filter({ has: page.getByText("Remark 198.", { exact: true }) }).getByText("Remark 199.")).toBeVisible();
+  await page.getByRole("button", { name: "Load more comments" }).click();
+  await expect(comments).toHaveCount(201);
+  await expect(page.getByText("In reply to an older comment")).toHaveCount(0);
+  const withdrawn = page.getByRole("listitem").filter({ has: page.getByText("This comment was withdrawn by its author.") });
+  await expect(withdrawn.getByText("Remark 200.")).toBeVisible();
+  await expect(withdrawn.getByRole("article")).toHaveCount(2);
+  const hidden = page.getByRole("listitem").filter({ has: page.getByText("This comment was hidden by a moderator.") });
+  await expect(hidden.getByRole("article")).toHaveCount(3);
+  await expect(page.getByText(/Remark [01]\.$/)).toHaveCount(0); // nobody else may read them
+  await expectFits(page);
+});
+
 test("administrators turn pages, keep their filter, and never end up on an empty page", async ({ page, newAccount }) => {
   await logIn(page, await newAccount("ADMIN"));
   // The other tests change real accounts at the same time, so these come from the test.
