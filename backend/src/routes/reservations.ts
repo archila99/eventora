@@ -15,6 +15,8 @@ const createSchema = z.object({
   quantity: z.coerce.number().min(MIN_TICKETS_PER_RESERVATION).max(MAX_TICKETS_PER_USER_PER_EVENT).int(),
 });
 
+const ownPage = z.object(paging(RECORDS_PER_PAGE));
+
 export const reservationsRouter = Router();
 
 reservationsRouter.use(authMiddleware);
@@ -23,11 +25,11 @@ reservationsRouter.use(requireRole(Role.USER));
 reservationsRouter.use(requireEmailVerified);
 
 reservationsRouter.get("/my", asyncHandler(async (req: AuthRequest, res) => {
-  const parsed = z.object(paging(RECORDS_PER_PAGE)).safeParse(req.query);
+  const parsed = ownPage.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
   const { limit, cursor } = parsed.data;
   const list = await prisma.reservation.findMany({
-    where: { AND: [{ userId: req.user!.userId }, beyond("createdAt", "desc", cursor)] },
+    where: beyond({ userId: req.user!.userId }, "createdAt", "desc", cursor),
     include: { event: { select: bookedEvent } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1,
   });
   return res.json(toPage(list, limit, (row) => row.createdAt, forCustomer));

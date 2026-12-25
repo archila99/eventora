@@ -32,7 +32,7 @@ test('only cursors made by the server are accepted, in exactly one spelling', ()
 });
 
 test('the next page starts after the last record, also between equal times', () => {
-  const at = new Date('2027-01-01'); assert.deepEqual(beyond('startsAt', 'asc'), {});
-  assert.deepEqual(beyond('startsAt', 'asc', { at, id: 'b' }), { startsAt: { gte: at }, OR: [{ startsAt: { gt: at } }, { startsAt: at, id: { gt: 'b' } }] });
-  assert.deepEqual(beyond('createdAt', 'desc', { at, id: 'b' }), { createdAt: { lte: at }, OR: [{ createdAt: { lt: at } }, { createdAt: at, id: { lt: 'b' } }] });
+  const at = new Date('2027-01-01'); const where = { status: 'x' }; assert.equal(beyond(where, 'startsAt', 'asc'), where);
+  assert.deepEqual(beyond(where, 'startsAt', 'asc', { at, id: 'b' }), { AND: [where, { startsAt: { gte: at }, OR: [{ startsAt: { gt: at } }, { startsAt: at, id: { gt: 'b' } }] }] });
+  assert.deepEqual(beyond(where, 'createdAt', 'desc', { at, id: 'b' }), { AND: [where, { createdAt: { lte: at }, OR: [{ createdAt: { lt: at } }, { createdAt: at, id: { lt: 'b' } }] }] });
 });

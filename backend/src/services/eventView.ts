@@ -62,7 +62,7 @@ function inTime(when: When) {
 export async function publicEvents(tx: Prisma.TransactionClient, when: When, where: Prisma.EventWhereInput, { limit, cursor }: Paging) {
   const time = inTime(when);
   const list = await tx.event.findMany({
-    where: { AND: [where, time.where, { hiddenAt: null, accountRestrictedAt: null }, beyond("startsAt", time.order, cursor)] },
+    where: beyond({ ...where, ...time.where, hiddenAt: null, accountRestrictedAt: null }, "startsAt", time.order, cursor),
     select: { ...publicFields, ...restrictions }, orderBy: [{ startsAt: time.order }, { id: time.order }], take: limit + 1,
   });
   const counts = await countTickets(tx, list.slice(0, limit).map((e) => e.id));
@@ -86,7 +86,7 @@ export async function mayView(viewer: Actor | null, id: string): Promise<boolean
 /** The artist's own events in every state, with totals but nothing about who bought tickets. */
 export async function artistEvents(tx: Prisma.TransactionClient, artistId: string, { limit, cursor }: Paging) {
   const list = await tx.event.findMany({
-    where: { AND: [{ artistId }, beyond("startsAt", "desc", cursor)] },
+    where: beyond({ artistId }, "startsAt", "desc", cursor),
     select: { ...publicFields, ...restrictions, hiddenReason: true, cancellationReason: true, cancelledById: true }, orderBy: [{ startsAt: "desc" }, { id: "desc" }], take: limit + 1,
   });
   const counts = await countTickets(tx, list.slice(0, limit).map((e) => e.id));
@@ -98,7 +98,7 @@ export async function adminEvents(tx: Prisma.TransactionClient, when: When, { li
   const time = inTime(when);
   const person = { select: { id: true, name: true } };
   const list = await tx.event.findMany({
-    where: { AND: [time.where, beyond("startsAt", time.order, cursor)] },
+    where: beyond(time.where, "startsAt", time.order, cursor),
     select: { ...publicFields, ...restrictions, artist: { select: { id: true, name: true, email: true } }, cancellationReason: true, cancelledBy: person, hiddenReason: true, hiddenBy: person },
     orderBy: [{ startsAt: time.order }, { id: time.order }], take: limit + 1,
   });

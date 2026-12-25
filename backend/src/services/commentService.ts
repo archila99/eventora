@@ -39,7 +39,7 @@ function present(comment: Prisma.EventCommentGetPayload<{ select: typeof shown }
  */
 export async function commentsFor(viewer: Actor | null, eventId: string, { limit, cursor }: Paging) {
   const list = await prisma.eventComment.findMany({
-    where: { AND: [{ eventId }, beyond("createdAt", "desc", cursor)] }, select: shown, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1,
+    where: beyond({ eventId }, "createdAt", "desc", cursor), select: shown, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1,
   });
   return toPage(list, limit, (c) => c.createdAt, (comment) => present(comment, viewer));
 }

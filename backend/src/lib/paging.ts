@@ -18,7 +18,7 @@ function decode(cursor: string): Position | null {
 }
 
 /**
- * The query parameters of a list. A cursor only says where to continue. Every page applies the filters and
+ * The query parameters of a list, for a schema made once per route: making one takes longer than using it. A cursor only says where to continue. Every page applies the filters and
  * permissions of its own request again, so a cursor that someone made up shows nothing they couldn't see anyway.
  */
 export const paging = (size: number, maximum = MAX_PAGE) => ({
@@ -33,14 +33,15 @@ export const paging = (size: number, maximum = MAX_PAGE) => ({
 export type Paging = { limit: number; cursor?: Position };
 
 /**
- * The rows after a position. The first condition repeats what the others imply, because it is the one that
- * lets PostgreSQL jump to the right place in an index.
+ * `where`, limited to the rows after a position. The first condition repeats what the others imply, because it
+ * is the one that lets PostgreSQL jump to the right place in an index. A first page keeps `where` as it is:
+ * Prisma takes noticeably longer to translate conditions inside AND.
  */
-export function beyond(field: "startsAt" | "createdAt", order: "asc" | "desc", position?: Position): object {
-  if (!position) return {};
+export function beyond<Where extends object>(where: Where, field: "startsAt" | "createdAt", order: "asc" | "desc", position?: Position): Where | { AND: [Where, object] } {
+  if (!position) return where;
   const [after, from] = order === "asc" ? ["gt", "gte"] : ["lt", "lte"];
   const { at, id } = position;
-  return { [field]: { [from]: at }, OR: [{ [field]: { [after]: at } }, { [field]: at, id: { [after]: id } }] };
+  return { AND: [where, { [field]: { [from]: at }, OR: [{ [field]: { [after]: at } }, { [field]: at, id: { [after]: id } }] }] };
 }
 
 /** One page of rows. Ask the database for `limit + 1`: the extra one only tells whether there is more. */

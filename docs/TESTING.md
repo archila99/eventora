@@ -12,7 +12,7 @@ VITE_API_URL=http://localhost:3001 npm run build
 ```
 
 `npm run typecheck` covers the backend and its tests; the frontend is type-checked as part of the build. `npm test` covers
-configuration rules, permission policies, UK clock changes, validation messages and length limits, refused requests, security headers, password rules, the administrator prompt, seed safeguards, and a check that no secrets are tracked in Git.
+configuration rules, permission policies, UK clock changes, validation messages and length limits, refused requests, page positions, ticket counts, security headers, password rules, the administrator prompt, seed safeguards, and a check that no secrets are tracked in Git.
 
 ## With a database
 
@@ -45,7 +45,9 @@ Run one suite by name:
 | `npm run test:integration -- signup` | 15 | Codes, takeover attempts, parallel guesses, limits, failed emails, cleanup |
 | `npm run test:integration -- password` | 11 | Reset links, changing a password, leaked passwords, hash upgrades |
 | `npm run test:integration -- admin` | 8 | First administrator, concurrent runs, rollback, no administrator through registration |
-| `npm run test:integration -- database` | 8 | Migrations, constraints, indexes and role permissions |
+| `npm run test:integration -- database` | 10 | Migrations, constraints, indexes, role permissions, and that the Prisma schema matches the migrations |
+| `npm run test:integration -- paging` | 8 | Every record exactly once, equal times, wrong cursors and sizes, past and upcoming events, hidden events, records added while reading |
+| `npm run test:integration -- scale` | 3 | 3,000 events: number of queries and use of indexes. Booking while others browse |
 
 Overlapping requests are arranged without delays: the first is stopped just before it commits, and continues once PostgreSQL reports that
 the second is waiting for it. Deadlines use a clock that the tests control.
@@ -60,20 +62,20 @@ With `TEST_DATABASE_URL` set as above and Google Chrome installed:
 npm run test:browser
 ```
 
-This builds the frontend, serves it with the API on port 3997, and runs sixteen [Playwright](https://playwright.dev) tests, each at desktop
-size and at a phone width of 320 pixels. They cover where every address leads each kind of person, back and forward, browsing, reserving and buying, publishing, editing and cancelling events, refund history, moderation of events and comments,
+This builds the frontend, serves it with the API on port 3997, and runs twenty [Playwright](https://playwright.dev) tests, each at desktop
+size and at a phone width of 320 pixels. They cover where every address leads each kind of person, back and forward, browsing, long lists, reserving and buying, publishing, editing and cancelling events, refund history, moderation of events and comments,
 account deactivation and reactivation, sign-up, password reset and change, several tabs, logout, and the session list. Any script error, or anything blocked by the content security policy, fails the test. Emails stay in memory.
 
 All tests share one network address, so repeating them more than twice in one run reaches the limit on sign-ups.
 
 ## Latest full run
 
-Commit `b9a3a70`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
+Commit `bbd20c8`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
 the commits that follow it only update documentation or merge.
 
-- 59 of 59 tests without a database passed.
-- 126 of 126 database tests passed.
-- 32 of 32 browser tests passed.
+- 65 of 65 tests without a database passed.
+- 139 of 139 database tests passed.
+- 40 of 40 browser tests passed.
 - Type checks and both production builds passed.
 - `npm ci` in a new checkout, without reusing installed packages, passed every check above too.
 - `npm audit` found no known vulnerabilities in the root project, the backend or the frontend. That says nothing about mistakes
@@ -82,10 +84,10 @@ the commits that follow it only update documentation or merge.
 **Emails** are captured by a simulated provider in all automated tests. Real delivery through Resend was checked by hand on
 25 December 2026: sign-up code, reset link and password-change notice.
 
-**Not measured:** code coverage and performance. There is no continuous integration yet, and PostgreSQL 16, the planned
+**Not measured:** code coverage. There is no continuous integration yet, and PostgreSQL 16, the planned
 production version, has not been tested.
 
 ## Load testing
 
-[k6 scripts](../k6/README.md) put load on a local server. They check response times and errors, not booking correctness, and no
-benchmark results are published.
+[k6 scripts](../k6/README.md) put load on a local server. They check response times and errors, not booking correctness.
+The results of a larger comparison are in [Performance](PERFORMANCE.md).

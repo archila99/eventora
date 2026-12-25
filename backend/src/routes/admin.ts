@@ -28,10 +28,11 @@ const booking = {
   user: { select: { id: true, email: true, name: true } },
 };
 
+const filterSchema = z.object({ eventId: z.string(), entityType: z.string(), entityId: z.string(), when: z.enum(["upcoming", "past", "all"]) }).partial()
+  .extend(paging(RECORDS_PER_PAGE));
 /** The page and optional filters. A repeated one arrives as a list, which is not a valid filter. */
 function filters(req: express.Request) {
-  const parsed = z.object({ eventId: z.string(), entityType: z.string(), entityId: z.string(), when: z.enum(["upcoming", "past", "all"]) }).partial()
-    .extend(paging(RECORDS_PER_PAGE)).safeParse(req.query);
+  const parsed = filterSchema.safeParse(req.query);
   if (!parsed.success) throw new RequestError(400, problem(parsed.error));
   return parsed.data;
 }
@@ -82,7 +83,7 @@ adminRouter.patch(
 adminRouter.get("/reservations", admin, onlyAdmin, asyncHandler(async (req, res) => {
   const { eventId, limit, cursor } = filters(req);
   const list = await prisma.reservation.findMany({
-    where: { AND: [eventId ? { eventId } : {}, beyond("createdAt", "desc", cursor)] }, include: booking, orderBy: newest, take: limit + 1,
+    where: beyond(eventId ? { eventId } : {}, "createdAt", "desc", cursor), include: booking, orderBy: newest, take: limit + 1,
   });
   return res.json(toPage(list, limit, (r) => r.createdAt, (r) => r));
 }));
@@ -90,7 +91,7 @@ adminRouter.get("/reservations", admin, onlyAdmin, asyncHandler(async (req, res)
 adminRouter.get("/purchases", admin, onlyAdmin, asyncHandler(async (req, res) => {
   const { eventId, limit, cursor } = filters(req);
   const sold = await prisma.ticket.findMany({
-    where: { AND: [{ status: { in: ["SOLD", "REFUNDED"] } }, eventId ? { eventId } : {}, beyond("createdAt", "desc", cursor)] }, include: booking, orderBy: newest, take: limit + 1,
+    where: beyond({ status: { in: ["SOLD", "REFUNDED"] }, ...(eventId && { eventId }) }, "createdAt", "desc", cursor), include: booking, orderBy: newest, take: limit + 1,
   });
   return res.json(toPage(sold, limit, (t) => t.createdAt, (t) => t));
 }));
@@ -98,7 +99,7 @@ adminRouter.get("/purchases", admin, onlyAdmin, asyncHandler(async (req, res) =>
 adminRouter.get("/audit", admin, onlyAdmin, asyncHandler(async (req, res) => {
   const { entityType, entityId, limit, cursor } = filters(req);
   const logs = await prisma.auditLog.findMany({
-    where: { AND: [entityType ? { entityType } : {}, entityId ? { entityId } : {}, beyond("createdAt", "desc", cursor)] },
+    where: beyond({ ...(entityType && { entityType }), ...(entityId && { entityId }) }, "createdAt", "desc", cursor),
     include: { user: { select: { id: true, email: true } } }, orderBy: newest, take: limit + 1,
   });
   return res.json(toPage(logs, limit, (a) => a.createdAt, (a) => a));

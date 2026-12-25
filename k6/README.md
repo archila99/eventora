@@ -7,7 +7,7 @@ Never run them against production. `load.js` signs in once and shares that sessi
 
 | Script | Load | Requests |
 |---|---|---|
-| `smoke.js` | 20 virtual users for 10 seconds | Health, events and venues, without signing in |
+| `smoke.js` | 20 virtual users for 10 seconds | Health, the first page of events and venues, without signing in |
 | `load.js` | 50 virtual users for 30 seconds | Health, events, event details and the user's reservations |
 
 ## Running
