@@ -104,7 +104,7 @@ test('changing a password keeps this browser signed in and ends all other sessio
   const user = await newUser(); const [here, elsewhere] = [await sessionCookie(user.id), await sessionCookie(user.id)]; const token = await link(user.email);
   const change = (currentPassword: string, newPassword: string, cookie = here) => send('/password/change', { currentPassword, newPassword }, cookie);
   assert.equal((await change(password, next, '')).status, 401);
-  assert.match((await change('wrong', next)).text, /current password is wrong/); assert.match((await change(password, 'short')).text, /at least 15/); assert.match((await change(password, password)).text, /must be different/);
+  assert.match((await change('wrong', next)).text, /current password is wrong/); assert.match((await change(password, 'short')).text, /at least 8/); assert.match((await change(password, password)).text, /must be different/);
   assert.equal(await me(here), 200, 'refusals change nothing');
   const done = await change(password, next); assert.equal(done.status, 200, done.text); assert.notEqual(done.cookie, here);
   assert.equal(await me(done.cookie), 200); assert.equal(await me(here), 401); assert.equal(await me(elsewhere), 401); assert.equal((await reset(token)).status, 400);

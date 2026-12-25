@@ -2,7 +2,7 @@ import { randomBytes, scrypt, timingSafeEqual } from "crypto";
 import bcrypt from "bcryptjs";
 import { RequestError } from "./requestError.js";
 
-export const MIN_PASSWORD_LENGTH = 15;
+export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 128;
 
 // One of the equivalent settings recommended by the OWASP Password Storage Cheat Sheet.
@@ -78,20 +78,19 @@ function withoutRuns(value: string): string {
   return result;
 }
 
-/**
- * The rule for every new password; returns the problem, or null. There are no "one symbol, one
- * digit" rules, which mostly produce Password1!. Known words are not banned either: what counts
- * is how much is left without them.
- */
+/** The rule for every new password; returns the problem, or null. */
 export function passwordProblem(password: string, email: string): string | null {
   const length = [...password].length;
-  if (length < MIN_PASSWORD_LENGTH) return `Password must be at least ${MIN_PASSWORD_LENGTH} characters. A few unrelated words work well`;
+  if (length < MIN_PASSWORD_LENGTH) return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
   if (length > MAX_PASSWORD_LENGTH) return `Password must be at most ${MAX_PASSWORD_LENGTH} characters`;
   if (/\p{Cc}/u.test(password)) return "Password must not contain control characters";
+  if (!/\p{Nd}/u.test(password)) return "Password must contain a number";
+  if (!/[^\p{L}\p{M}\p{N}\s]/u.test(password)) return "Password must contain a special character, such as ! or #";
+  // The rules above also accept Password1!. Refuse a password that is little more than a known word,
+  // the email address or a run of characters.
   let rest = password.toLowerCase();
   const localPart = email.split("@")[0].toLowerCase();
   for (const word of [email.toLowerCase(), ...(localPart.length >= 4 ? [localPart] : []), ...PREDICTABLE]) rest = rest.replaceAll(word, "");
-  rest = withoutRuns(rest).replace(/[\s\p{P}]/gu, "");
-  if ([...rest].length < 6 || new Set(rest).size < 4) return "Password is too easy to guess. Try a few unrelated words";
+  if ([...withoutRuns(rest).replace(/\s/g, "")].length < 3) return "Password is too easy to guess. Please choose a less common one";
   return null;
 }

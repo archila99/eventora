@@ -52,7 +52,7 @@ test('creates a normalised, verified administrator with a scrypt hash and one au
 });
 
 test('invalid emails, names and weak passwords create nothing', async () => {
-  for (const bad of [{ email: 'not-an-email' }, { email: '' }, { name: '  ' }, { password: 'Short-1x' }, { password: 'x'.repeat(80) }, { password: 'Quartz-violin-' }]) {
+  for (const bad of [{ email: 'not-an-email' }, { email: '' }, { name: '  ' }, { password: 'Shrt-1x' }, { password: 'x'.repeat(80) }, { password: 'Quartz-violin-' }, { password: 'Quartzviolin42' }]) {
     await assert.rejects(createInitialAdmin({ ...input(), ...bad }), AdminProvisioningError);
   }
   assert.equal(await prisma.user.count({ where: { role: 'ADMIN' } }), 0);

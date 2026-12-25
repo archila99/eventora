@@ -129,7 +129,7 @@ You need Git, Node.js 20 or later, npm, and a running PostgreSQL server with its
    npm run db:migrate
    ```
 
-5. **Add demo data** (optional). First set `SEED_DEMO_PASSWORD` in `backend/.env` to a password of 15 to 128 characters.
+5. **Add demo data** (optional). First set `SEED_DEMO_PASSWORD` in `backend/.env` to a password of 8 to 128 characters, with a number and a special character.
 
    ```bash
    NODE_ENV=development npm run db:seed -- --confirm eventora_dev
@@ -220,7 +220,7 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 The repository has 143 automated tests: 47 need no database, 74 run against real PostgreSQL, and 22 run in Chrome. They cover booking races,
 rollback, sign-up, login limits, sessions, password reset, administrator creation, constraints and role permissions.
 
-All 143 passed on commit `68e5037` on 25 December 2026. There is no continuous integration, coverage figure or published
+All 143 passed on commit `80992a2` on 25 December 2026. There is no continuous integration, coverage figure or published
 performance result yet. See [Testing](docs/TESTING.md).
 
 ## Project structure
