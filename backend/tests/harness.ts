@@ -64,6 +64,17 @@ export async function send(user: { id: string } | null, method: string, path: st
   try { return { status: response.status, body: JSON.parse(text) }; } catch { return { status: response.status, body: text }; }
 }
 
+/** Every record of a paged list, collected page by page as a client does it. */
+export async function everyPage(user: { id: string } | null, path: string): Promise<any[]> {
+  const items: any[] = []; let cursor: string | null = null;
+  do {
+    const reply = await send(user, 'GET', path + (cursor ? `${path.includes('?') ? '&' : '?'}cursor=${cursor}` : ''));
+    assert.equal(reply.status, 200, JSON.stringify(reply.body)); items.push(...reply.body.items); cursor = reply.body.nextCursor;
+  } while (cursor);
+  assert.equal(new Set(items.map(item => item.id)).size, items.length, 'no record comes twice');
+  return items;
+}
+
 /** Makes the database clock read this time in every deadline check. */
 export const setClock = (now: Date | undefined) => { clock = now; };
 

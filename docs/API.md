@@ -31,11 +31,43 @@ curl must add it.
 | `POST /auth/logout-everywhere` | Signed in | End all of them |
 | `GET /auth/me` | Signed in | The current user |
 
+## Lists
+
+A list that can grow without limit comes in pages:
+
+```json
+{ "items": [], "nextCursor": "MjAyNy0wMS0wMVQx…" }
+```
+
+| Parameter | Meaning |
+|---|---|
+| `limit` | Records per page, from 1 to 100. Each list has its own default |
+| `cursor` | The `nextCursor` of the previous page. Without it, the first page |
+
+- **The end:** `nextCursor` is `null` on the last page. There is no total, because counting everything would cost more than the page itself.
+- **Order:** by time, then by ID, so records with equal times never swap places. The order can't be chosen.
+- **Same filters:** send the filters again with every page. A cursor is only a position. It holds no filters and gives no
+  access: each page checks permissions and visibility again.
+- **Invalid values** are refused with status 400. A `limit` above the maximum is not lowered silently.
+
+Pages are read at different moments, so together they are not a snapshot. A record that stays unchanged appears exactly once. One
+that is added before your position does not appear until you start again, and one that is hidden, cancelled or no longer matches is left out.
+
 ## Events and comments
+
+### Finding events
+
+| Parameter of `GET /events` | Meaning |
+|---|---|
+| `when` | `upcoming` (default): not started yet, the next one first. `past`: already started, the latest first |
+| `date`, `fromDate` | Only events on this UK date, or from it on. `YYYY-MM-DD` |
+| `status` | `APPROVED` (default) or `CANCELLED`. Cancelled events are listed only while they would have been upcoming |
+
+Hidden events, and those of deactivated artists, are never listed.
 
 | Method and path | Access | Purpose |
 |---|---|---|
-| `GET /events` | Public | Public events with availability. Filters: `date`, `fromDate`, and `status`: `APPROVED` (default) or `CANCELLED` |
+| `GET /events` | Public | [Paged](#lists): 24 public events with availability. See [Finding events](#finding-events) |
 | `GET /events/:id` | Public | One event. Hidden ones are found only by their artist and admins, with the reason |
 | `GET /events/:id/image` | Public | Image for older events with uploaded files. New events use bundled images |
 | `POST /events` | Artist | Publish an event. No approval step |

@@ -1,36 +1,16 @@
-import { useEffect, useState } from "react";
-import { events } from "../api";
+import { useCallback, useState } from "react";
+import { ApiError, events } from "../api";
 import { useAuth } from "../AuthContext";
-import type { EventItem } from "../api";
 import { EventPost } from "../components/events/EventPost";
-import { todayUK } from "../lib/dates";
+import { LoadMore } from "../components/LoadMore";
 import { Input } from "../components/ui/input";
+import { usePages } from "../lib/usePages";
 
 export default function Home() {
   const { user } = useAuth();
-  const [list, setList] = useState<EventItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [dateFilter, setDateFilter] = useState(todayUK());
-  const [connectionError, setConnectionError] = useState(false);
-
-  useEffect(() => {
-    const ac = new AbortController();
-    setConnectionError(false);
-    events
-      .list({ status: "APPROVED", ...(dateFilter ? { fromDate: dateFilter } : {}) }, ac.signal)
-      .then((data) => {
-        setList(data);
-        setConnectionError(false);
-      })
-      .catch((err) => {
-        if ((err as { name?: string })?.name === "AbortError") return;
-        setList([]);
-        const msg = String((err as Error)?.message ?? err).toLowerCase();
-        setConnectionError(msg.includes("failed to fetch") || msg.includes("network") || (err as Error)?.name === "TypeError");
-      })
-      .finally(() => setLoading(false));
-    return () => ac.abort();
-  }, [dateFilter]);
+  const [when, setWhen] = useState<"upcoming" | "past">("upcoming");
+  const [fromDate, setFromDate] = useState("");
+  const list = usePages(useCallback((cursor, signal) => events.list({ when, fromDate, cursor }, signal), [when, fromDate]));
 
   return (
     <>
@@ -39,27 +19,44 @@ export default function Home() {
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Events</h1>
           <p className="text-sm text-muted-foreground">Browse upcoming concerts and view event details.</p>
         </div>
-        <div className="w-full min-w-0 sm:w-[220px]">
-          <label className="mb-2 block text-sm font-medium text-muted-foreground">Date</label>
-          <Input type="date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} className="min-h-[44px]" />
+        <div className="flex w-full min-w-0 flex-col gap-4 min-[420px]:flex-row sm:w-auto">
+          <div className="form-group min-w-0 flex-1 sm:w-[160px]">
+            <label htmlFor="when" className="text-sm font-medium text-muted-foreground">Show</label>
+            <select id="when" value={when} onChange={(e) => { setWhen(e.target.value as typeof when); setFromDate(""); }} className="min-h-[44px]">
+              <option value="upcoming">Upcoming events</option>
+              <option value="past">Past events</option>
+            </select>
+          </div>
+          <div className="form-group min-w-0 flex-1 sm:w-[180px]">
+            <label htmlFor="from-date" className="text-sm font-medium text-muted-foreground">From date</label>
+            <Input id="from-date" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="min-h-[44px]" />
+          </div>
         </div>
       </div>
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Loading events…</p>
-      ) : connectionError ? (
-        <div className="card max-w-lg">
-          <p className="text-sm text-muted-foreground">
-            <span className="font-semibold text-foreground">Can’t reach the server.</span> Start the backend so the proxy can connect.
+      {!list.items && list.error ? (
+        list.error instanceof ApiError ? (
+          <p role="alert" className="text-sm text-message-error">
+            Events could not be loaded. <button type="button" className="btn btn-secondary btn-sm" onClick={list.reload}>Retry</button>
           </p>
-          <pre className="mt-3 rounded-md border bg-background p-3 text-xs text-muted-foreground">npm run dev:backend</pre>
-        </div>
-      ) : list.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No events found for this date.</p>
+        ) : (
+          <div role="alert" className="card max-w-lg">
+            <p className="text-sm text-muted-foreground">
+              <span className="font-semibold text-foreground">Can’t reach the server.</span> Check your connection and try again.
+            </p>
+            {import.meta.env.DEV && <pre className="mt-3 rounded-md border bg-background p-3 text-xs text-muted-foreground">npm run dev:backend</pre>}
+            <button type="button" className="btn btn-secondary btn-sm mt-3" onClick={list.reload}>Retry</button>
+          </div>
+        )
+      ) : !list.items ? (
+        <p className="text-sm text-muted-foreground">Loading events…</p>
+      ) : list.items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{when === "upcoming" ? "No upcoming events" : "No past events"}{fromDate && " from this date"}.</p>
       ) : (
         <div className="mx-auto flex w-full max-w-xl flex-col gap-4 pb-8">
-          {list.map((e) => (
+          {list.items.map((e) => (
             <EventPost key={e.id} e={e} viewerRole={user?.role} />
           ))}
+          <LoadMore {...list} label="events" />
         </div>
       )}
     </>

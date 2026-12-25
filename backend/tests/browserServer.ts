@@ -13,6 +13,14 @@ await verifyDatabase();
 await prisma.authThrottle.deleteMany();
 const password = `browser-1-${randomUUID()}`;
 const hash = await hashPassword(password);
+/** Each event starts a minute before the previous one, so that the newest is always the first on the home page. */
+let made = 0; let days = 0;
+async function newEvent(name: string, startsAt?: Date) {
+  const f = await fixture(5, 0); const title = `${name} ${f.prefix.slice(5, 13)}`;
+  const start = startsAt ?? new Date(f.event.startsAt.getTime() - ++made * 60_000);
+  await prisma.event.update({ where: { id: f.event.id }, data: { title, startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), date: start.toISOString().slice(0, 10) } });
+  return { ...f, title };
+}
 const app = createApp({ uploadsDir: '/nonexistent', frontendDir: process.env.E2E_FRONTEND_DIR });
 
 /** Extra addresses that exist only here: they make an account or an event, and return the emails sent to an address. */
@@ -24,10 +32,15 @@ const server = createServer((req, res) => {
       return (emailSender as MemorySender).sent.filter(m => m.to === url.searchParams.get('to')).map(m => ({ template: m.template, data: m.data }));
     }
     if (url.pathname === '/__test/event') {
-      const f = await fixture(5, 0); const title = `Concert ${f.prefix.slice(5, 13)}`;
-      await prisma.event.update({ where: { id: f.event.id }, data: { title } });
+      const f = await newEvent('Concert');
       await prisma.user.update({ where: { id: f.artist.id }, data: { password: hash, name: 'Test artist' } });
-      return { id: f.event.id, title, artist: { email: f.artist.email, password } };
+      return { id: f.event.id, title: f.title, artist: { email: f.artist.email, password } };
+    }
+    if (url.pathname === '/__test/events') {
+      // Many events on a day of their own, long after those of all other tests.
+      const day = new Date(Date.UTC(2090, 0, ++days)); const titles: string[] = [];
+      for (let i = 0; i < Number(url.searchParams.get('count')); i++) titles.push((await newEvent(`Show ${i + 1}:`, new Date(day.getTime() + i * 60_000))).title);
+      return { day: day.toISOString().slice(0, 10), titles };
     }
     const role = url.searchParams.get('role') ?? 'USER';
     const user = await prisma.user.create({ data: { email: `browser_${randomUUID()}@example.invalid`, name: `Test ${role.toLowerCase()}`, role, password: hash, emailVerifiedAt: new Date() } });
