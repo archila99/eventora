@@ -78,6 +78,13 @@ export async function everyPage(user: { id: string } | null, path: string): Prom
 /** Makes the database clock read this time in every deadline check. */
 export const setClock = (now: Date | undefined) => { clock = now; };
 
+/** The Prisma calls that `work` makes. */
+export async function queriesDuring(work: () => Promise<void>): Promise<Prisma.MiddlewareParams[]> {
+  const seen: Prisma.MiddlewareParams[] = []; intercept = p => { seen.push(p); };
+  try { await work(); } finally { intercept = undefined; }
+  return seen;
+}
+
 /** While `work` runs, saving this audit record (or any) fails. */
 export async function withFailingAudit<T>(work: () => Promise<T>, action?: string): Promise<T> {
   intercept = p => { if (p.model === 'AuditLog' && (!action || p.args.data.action === action)) throw new Error('CONTROLLED_TEST_FAILURE'); };
