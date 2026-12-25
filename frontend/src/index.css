@@ -2,174 +2,125 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Design tokens. tailwind.config.js gives them their class names. See docs/FRONTEND.md. */
 @layer base {
   :root {
-    /* Instagram-like: bright, white surfaces + blue primary */
-    --background: 0 0% 98%;
-    --foreground: 0 0% 10%;
+    color-scheme: light;
+    --background: 214 40% 98%;
+    --foreground: 222 47% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 10%;
+    --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 10%;
-    --primary: 204 100% 48%; /* #0095F6 */
+    --popover-foreground: 222 47% 11%;
+    --muted: 214 32% 95%;
+    --muted-foreground: 215 20% 36%;
+    --accent: 214 60% 95%;
+    --accent-foreground: 222 60% 18%;
+    --secondary: 0 0% 100%;
+    --secondary-foreground: 222 47% 16%;
+    --border: 214 26% 88%;
+    --input: 215 16% 56%;
+    --ring: 221 83% 53%;
+
+    /* The brand: deep navy surfaces and a vibrant blue for actions. */
+    --navy: 223 66% 13%;
+    --navy-foreground: 0 0% 100%;
+    --navy-muted: 214 40% 82%;
+    --navy-line: 222 42% 27%;
+    --navy-raised: 222 55% 19%;
+    --primary: 221 83% 53%;
+    --primary-hover: 224 76% 45%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 96%;
-    --secondary-foreground: 0 0% 10%;
-    --muted: 0 0% 96%;
-    --muted-foreground: 0 0% 45%;
-    --accent: 0 0% 96%;
-    --accent-foreground: 0 0% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --success: 142 76% 36%;
-    --error: 0 84.2% 60.2%;
-    --border: 0 0% 86%;
-    --input: 0 0% 86%;
-    --ring: 204 100% 48%;
-    --radius: 10px;
+    --link: 224 76% 45%;
+
+    --success: 160 84% 23%;
+    --success-soft: 149 70% 92%;
+    --warning: 26 90% 31%;
+    --warning-soft: 48 96% 89%;
+    --danger: 0 74% 40%;
+    --danger-soft: 0 86% 96%;
+    --danger-solid: 0 72% 45%;
+    --danger-hover: 0 74% 38%;
+    --info: 224 64% 40%;
+    --info-soft: 214 95% 94%;
+
+    --shadow: 222 47% 11%;
+    --radius: 0.625rem;
   }
 
   .dark {
-    /* Instagram-like dark mode */
-    --background: 0 0% 6%;
-    --foreground: 0 0% 96%;
-    --card: 0 0% 8%;
-    --card-foreground: 0 0% 96%;
-    --popover: 0 0% 10%;
-    --popover-foreground: 0 0% 96%;
-    --primary: 204 100% 48%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 14%;
-    --secondary-foreground: 0 0% 96%;
-    --muted: 0 0% 14%;
-    --muted-foreground: 0 0% 65%;
-    --accent: 0 0% 14%;
-    --accent-foreground: 0 0% 96%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --success: 142 70% 45%;
-    --error: 0 84.2% 60.2%;
-    --border: 0 0% 18%;
-    --input: 0 0% 18%;
-    --ring: 204 100% 48%;
+    color-scheme: dark;
+    --background: 224 52% 8%;
+    --foreground: 214 32% 94%;
+    --card: 223 44% 12%;
+    --card-foreground: 214 32% 94%;
+    --popover: 223 42% 14%;
+    --popover-foreground: 214 32% 94%;
+    --muted: 222 36% 17%;
+    --muted-foreground: 215 22% 70%;
+    --accent: 221 38% 21%;
+    --accent-foreground: 0 0% 100%;
+    --secondary: 222 36% 17%;
+    --secondary-foreground: 214 32% 94%;
+    --border: 221 30% 23%;
+    --input: 217 19% 46%;
+    --ring: 213 94% 68%;
+    --link: 213 94% 74%;
+
+    --success: 151 60% 66%;
+    --success-soft: 160 60% 14%;
+    --warning: 43 90% 66%;
+    --warning-soft: 32 60% 15%;
+    --danger: 0 90% 76%;
+    --danger-soft: 0 50% 17%;
+    --info: 213 94% 77%;
+    --info-soft: 221 55% 21%;
+    --shadow: 224 60% 3%;
   }
 
-  * {
-    @apply border-border;
-  }
+  * { @apply border-border; }
 
   html {
     -webkit-tap-highlight-color: transparent;
-    -webkit-touch-callout: none;
+    scroll-padding-top: 5rem;
   }
+  /* The page behind an open window stays where it is. */
+  html:has(dialog[open]) { overflow: hidden; }
 
   body {
-    @apply bg-background text-foreground antialiased;
-    font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+    @apply flex min-h-dvh flex-col bg-background font-sans text-foreground antialiased;
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
-    padding-bottom: env(safe-area-inset-bottom);
-    min-height: 100dvh;
   }
+  #root { @apply flex min-h-dvh flex-1 flex-col; }
 
-  a {
-    @apply text-primary no-underline hover:underline underline-offset-4;
-  }
+  h1, h2, h3 { @apply [text-wrap:balance]; }
 
-  /* Touch-friendly: avoid tiny tap targets on phones */
+  :focus-visible { @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background; }
+  /* These receive the focus from a script, so that reading continues there. */
+  [tabindex="-1"]:focus-visible { @apply ring-0 ring-offset-0; }
+  .on-navy :focus-visible { @apply ring-sky-300 ring-offset-navy; }
+
+  /* Smaller text makes iOS zoom in on a focused field. */
   @media (pointer: coarse) {
-    button:not([class*="size-"]),
-    .btn,
-    a[role="button"] {
-      min-height: 44px;
-      min-width: 44px;
-    }
-    /* 16px input font avoids iOS zoom on focus */
-    input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),
-    select,
-    textarea {
-      font-size: 16px;
+    input, select, textarea { font-size: 1rem !important; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after, ::backdrop {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
     }
   }
 }
 
-/* Compatibility layer while pages migrate to shadcn components */
 @layer components {
-  .page-header {
-    @apply mb-8;
-  }
-  .page-header h1 {
-    @apply text-2xl font-semibold tracking-tight;
-  }
-  .page-header p {
-    @apply text-sm text-muted-foreground;
-  }
-
-  .card {
-    @apply rounded-lg border bg-card text-card-foreground shadow-sm p-6;
-  }
-
-  .btn {
-    @apply inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50;
-  }
-  .btn-primary {
-    @apply bg-primary text-primary-foreground hover:bg-primary/90;
-  }
-  /* White text on the lighter blue of .btn-primary is hard to read. */
-  .btn-strong {
-    @apply bg-blue-600 text-white hover:bg-blue-700 focus-visible:ring-2 focus-visible:ring-offset-2;
-  }
-  .btn-secondary {
-    @apply bg-secondary text-secondary-foreground hover:bg-secondary/80;
-  }
-  .btn-danger {
-    @apply bg-destructive text-destructive-foreground hover:bg-destructive/90;
-  }
-  .btn-sm {
-    @apply h-9 px-3;
-  }
-
-  .form-group {
-    @apply space-y-2;
-  }
-  .form-group label {
-    @apply text-sm font-medium text-muted-foreground;
-  }
-  .form-group input,
-  .form-group select,
-  .form-group textarea {
-    @apply w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2;
-  }
-
-  .grid {
-    display: grid;
-    gap: 1rem;
-  }
-  .grid-2 {
-    grid-template-columns: 1fr;
-  }
-  .grid-3 {
-    grid-template-columns: 1fr;
-  }
-  @media (min-width: 640px) {
-    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (min-width: 1024px) {
-    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  }
-
-  .badge {
-    @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold;
-  }
-  .badge-approve { @apply border-transparent bg-emerald-600/15 text-emerald-700 dark:text-emerald-400; }
-  .badge-cancel { @apply border-transparent bg-muted text-muted-foreground; }
-  .badge-pending { @apply border-transparent bg-amber-500/15 text-amber-700 dark:text-amber-400; }
-  .badge-reject { @apply border-transparent bg-destructive/10 text-red-700 dark:text-red-400; }
-  .badge-active { @apply border-transparent bg-emerald-600/15 text-emerald-700 dark:text-emerald-400; }
-  .badge-expired { @apply border-transparent bg-muted text-muted-foreground; }
-  .badge-sold { @apply border-transparent bg-primary/15 text-primary; }
-
-  .text-message-error { color: hsl(var(--error)); }
-  .text-message-success { color: hsl(var(--success)); }
+  /* The width of every page. */
+  .page { @apply mx-auto w-full max-w-page px-4 sm:px-6 lg:px-8; }
+  .card { @apply rounded-lg border bg-card text-card-foreground shadow-card; }
+  .link { @apply rounded-sm font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link; }
+  /* What people wrote: any length, any characters. */
+  .written { @apply [overflow-wrap:anywhere]; }
 }

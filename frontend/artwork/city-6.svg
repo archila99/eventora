@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800">
+<title>Rhythm</title>
+<rect x="0" y="0" width="201" height="201" fill="#f43f5e" />
+<g transform="translate(100 100) rotate(0)"><path d="M-100 0 A100 100 0 0 1 100 0Z" fill="#fbbf24" /><path d="M-100 100 A100 100 0 0 1 100 100Z" fill="#fbbf24" /></g>
+<rect x="200" y="0" width="201" height="201" fill="#fbbf24" />
+<g transform="translate(300 100) rotate(270)"><path d="M-100 -100 H100 A200 200 0 0 1 -100 100Z" fill="#93c5fd" /></g>
+<rect x="400" y="0" width="201" height="201" fill="#fbbf24" />
+<g transform="translate(500 100) rotate(180)"><path d="M-100 -100 A200 200 0 0 0 100 100 L-100 100Z" fill="#f43f5e" /><circle cx="40" cy="-40" r="34" fill="#f43f5e" /></g>
+<rect x="600" y="0" width="201" height="201" fill="#93c5fd" />
+<g transform="translate(700 100) rotate(270)"><path d="M-100 0 A100 100 0 0 1 100 0Z" fill="#fbbf24" /><path d="M-100 100 A100 100 0 0 1 100 100Z" fill="#fbbf24" /></g>
+<rect x="800" y="0" width="201" height="201" fill="#f43f5e" />
+<g transform="translate(900 100) rotate(0)"><path d="M-100 -100 H100 A200 200 0 0 1 -100 100Z" fill="#93c5fd" /></g>
+<rect x="1000" y="0" width="201" height="201" fill="#2563eb" />
+<g transform="translate(1100 100) rotate(180)"><rect x="-100" y="-100" width="200" height="25" fill="#0b1736" /><rect x="-100" y="-50" width="200" height="25" fill="#0b1736" /><rect x="-100" y="0" width="200" height="25" fill="#0b1736" /><rect x="-100" y="50" width="200" height="25" fill="#0b1736" /></g>
+<rect x="0" y="200" width="201" height="201" fill="#0b1736" />
+<g transform="translate(100 300) rotate(180)"><path d="M-100 -100 H100 A200 200 0 0 1 -100 100Z" fill="#f43f5e" /></g>
+<rect x="200" y="200" width="201" height="201" fill="#fff7ed" />
+<g transform="translate(300 300) rotate(270)"><path d="M-100 -100 H100 L-100 100Z" fill="#93c5fd" /></g>
+<rect x="400" y="200" width="201" height="201" fill="#93c5fd" />
+<g transform="translate(500 300) rotate(0)"><rect x="-100" y="-100" width="200" height="25" fill="#0b1736" /><rect x="-100" y="-50" width="200" height="25" fill="#0b1736" /><rect x="-100" y="0" width="200" height="25" fill="#0b1736" /><rect x="-100" y="50" width="200" height="25" fill="#0b1736" /></g>
+<rect x="600" y="200" width="201" height="201" fill="#f43f5e" />
+<g transform="translate(700 300) rotate(180)"><rect x="-100" y="-100" width="200" height="25" fill="#fff7ed" /><rect x="-100" y="-50" width="200" height="25" fill="#fff7ed" /><rect x="-100" y="0" width="200" height="25" fill="#fff7ed" /><rect x="-100" y="50" width="200" height="25" fill="#fff7ed" /></g>
+<rect x="800" y="200" width="201" height="201" fill="#fbbf24" />
+<g transform="translate(900 300) rotate(180)"><rect x="-100" y="-100" width="200" height="25" fill="#0b1736" /><rect x="-100" y="-50" width="200" height="25" fill="#0b1736" /><rect x="-100" y="0" width="200" height="25" fill="#0b1736" /><rect x="-100" y="50" width="200" height="25" fill="#0b1736" /></g>
+<rect x="1000" y="200" width="201" height="201" fill="#f43f5e" />
+<g transform="translate(1100 300) rotate(0)"><path d="M-100 -100 H100 A200 200 0 0 1 -100 100Z" fill="#0b1736" /></g>
+<rect x="0" y="400" width="201" height="201" fill="#93c5fd" />
+<circle cx="100" cy="500" r="74" fill="#fbbf24" /><circle cx="100" cy="500" r="30" fill="#93c5fd" />
+<rect x="200" y="400" width="201" height="201" fill="#0b1736" />
+<g transform="translate(300 500) rotate(180)"><path d="M-100 0 A100 100 0 0 1 100 0Z" fill="#f43f5e" /><path d="M-100 100 A100 100 0 0 1 100 100Z" fill="#f43f5e" /></g>
+<rect x="400" y="400" width="201" height="201" fill="#fbbf24" />
+<g transform="translate(500 500) rotate(0)"><path d="M-100 -100 A200 200 0 0 0 100 100 L-100 100Z" fill="#2563eb" /><circle cx="40" cy="-40" r="34" fill="#2563eb" /></g>
+<rect x="600" y="400" width="201" height="201" fill="#fff7ed" />
+<g transform="translate(700 500) rotate(90)"><path d="M-100 0 A100 100 0 0 1 100 0Z" fill="#93c5fd" /><path d="M-100 100 A100 100 0 0 1 100 100Z" fill="#93c5fd" /></g>
+<rect x="800" y="400" width="201" height="201" fill="#0b1736" />
+<g transform="translate(900 500) rotate(90)"><path d="M-100 -100 H100 A200 200 0 0 1 -100 100Z" fill="#fff7ed" /></g>
+<rect x="1000" y="400" width="201" height="201" fill="#fbbf24" />
+<g transform="translate(1100 500) rotate(270)"><rect x="-100" y="-100" width="200" height="25" fill="#93c5fd" /><rect x="-100" y="-50" width="200" height="25" fill="#93c5fd" /><rect x="-100" y="0" width="200" height="25" fill="#93c5fd" /><rect x="-100" y="50" width="200" height="25" fill="#93c5fd" /></g>
+<rect x="0" y="600" width="201" height="201" fill="#2563eb" />
+<circle cx="100" cy="700" r="74" fill="#fff7ed" /><circle cx="100" cy="700" r="30" fill="#2563eb" />
+<rect x="200" y="600" width="201" height="201" fill="#2563eb" />
+<g transform="translate(300 700) rotate(90)"><rect x="-100" y="-100" width="200" height="25" fill="#fff7ed" /><rect x="-100" y="-50" width="200" height="25" fill="#fff7ed" /><rect x="-100" y="0" width="200" height="25" fill="#fff7ed" /><rect x="-100" y="50" width="200" height="25" fill="#fff7ed" /></g>
+<rect x="400" y="600" width="201" height="201" fill="#fbbf24" />
+<g transform="translate(500 700) rotate(90)"><rect x="-100" y="-100" width="200" height="25" fill="#fff7ed" /><rect x="-100" y="-50" width="200" height="25" fill="#fff7ed" /><rect x="-100" y="0" width="200" height="25" fill="#fff7ed" /><rect x="-100" y="50" width="200" height="25" fill="#fff7ed" /></g>
+<rect x="600" y="600" width="201" height="201" fill="#fff7ed" />
+<g transform="translate(700 700) rotate(270)"><path d="M-100 -100 A200 200 0 0 0 100 100 L-100 100Z" fill="#93c5fd" /><circle cx="40" cy="-40" r="34" fill="#93c5fd" /></g>
+<rect x="800" y="600" width="201" height="201" fill="#2563eb" />
+<g transform="translate(900 700) rotate(180)"><rect x="-100" y="-100" width="200" height="25" fill="#f43f5e" /><rect x="-100" y="-50" width="200" height="25" fill="#f43f5e" /><rect x="-100" y="0" width="200" height="25" fill="#f43f5e" /><rect x="-100" y="50" width="200" height="25" fill="#f43f5e" /></g>
+<rect x="1000" y="600" width="201" height="201" fill="#2563eb" />
+<circle cx="1100" cy="700" r="74" fill="#fbbf24" /><circle cx="1100" cy="700" r="30" fill="#2563eb" />
+</svg>
