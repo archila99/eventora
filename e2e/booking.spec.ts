@@ -75,18 +75,26 @@ test("an administrator adds a venue and an artist posts an event there", async (
   await logIn(artist, await newAccount("ARTIST"));
   await artist.goto("/artist");
   const post = async (title: string) => {
-    await artist.getByRole("button", { name: "New post" }).click();
-    await artist.locator("select").first().selectOption({ label: `${name} (max 100)` });
-    await artist.locator("select").last().selectOption({ label: `${name} (13:00–17:00)` });
-    await artist.locator("input[type=date]").fill(new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10));
-    await artist.getByPlaceholder("Event title (optional)").fill(title);
-    await artist.getByRole("button", { name: "Post", exact: true }).click();
+    await artist.getByRole("link", { name: "Create an event" }).click();
+    await artist.getByLabel("Event title").fill(title);
+    await artist.getByRole("combobox", { name: "Venue" }).fill(name);
+    await artist.getByRole("option", { name }).click();
+    await artist.getByLabel("Event date").fill(new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10));
+    await artist.getByLabel("Ticket capacity").fill("50");
+    await artist.getByRole("button", { name: "Choose an image" }).click();
+    await artist.getByRole("button", { name: "Image 1" }).click();
   };
+  const slot = artist.getByLabel("Start time");
   await post(`Show at ${name}`);
-  await expect(artist.getByText(`Show at ${name}`)).toBeVisible();
+  await slot.selectOption({ label: `13:00–17:00 · ${name}` });
+  await artist.getByRole("button", { name: "Publish event" }).click();
+  await expect(artist.getByRole("article", { name: `Show at ${name}` })).toBeVisible();
+  // The same place and time is no longer offered. event-form.spec.ts tests that the server refuses it too.
   await post("Same place and time");
-  await expect(artist.locator("form .text-destructive")).toBeVisible();
-  await page.goto("/");
+  await expect(slot.getByRole("option", { name: `13:00–17:00 · ${name} (You have an event at this time)` })).toBeDisabled();
+  await artist.getByRole("button", { name: "Publish event" }).click();
+  await expect(artist.getByText("Choose a start time")).toBeVisible();
+  await page.goto(`/?search=${encodeURIComponent(name)}`); // other tests' events can fill the first page
   await expect(page.getByText(`Show at ${name}`)).toBeVisible();
 });
 
@@ -201,4 +209,32 @@ test("an artist edits and cancels an event, and ticket holders keep their histor
   await buyer.goto(`/events/${event.id}`);
   await expect(buyer.getByText("This event was cancelled.")).toBeVisible();
   await expect(buyer.getByRole("button", { name: "Reserve tickets" })).toHaveCount(0);
+});
+
+test("a reservation or purchase whose reply is lost is found again instead of repeated", async ({ page, newEvent, newAccount }) => {
+  const event = await newEvent();
+  await logIn(page, await newAccount());
+  // The server handles the request, but the browser never hears about it.
+  const loseReply = (address: string) => page.route(address, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await loseReply("**/api/reservations");
+  await reserve(page, event, 2);
+  await expect(page.getByText(/You are holding 2 tickets for this event until \d/)).toBeVisible();
+  await expect(page.getByText("3 of 5 tickets available")).toBeVisible();
+  await page.getByRole("button", { name: "Reserve tickets" }).click();
+  await expect(page.getByText(/You are holding 2 tickets/)).toBeVisible();
+  await expectFits(page);
+  await page.getByRole("link", { name: "Go to My reservations" }).click();
+
+  await loseReply("**/api/tickets/purchase/*");
+  await card(page, event.title).getByRole("button", { name: "Purchase now" }).click();
+  await page.getByRole("button", { name: "Confirm purchase" }).click();
+  await expect(page.getByText("Purchase confirmed")).toBeVisible();
+  await expect(card(page, event.title).getByText("CONVERTED")).toBeVisible();
+  await expect(card(page, event.title)).toHaveCount(1);
+  await page.goto("/tickets");
+  await expect(card(page, event.title)).toHaveCount(2);
 });

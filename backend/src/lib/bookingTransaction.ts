@@ -1,6 +1,20 @@
 import { Prisma } from "@prisma/client";
+import { describe, log } from "./log.js";
 import { prisma } from "./prisma.js";
 import { RequestError } from "./requestError.js";
+
+/** Prisma: can't reach the server, timed out, connection closed, or too many connections. */
+const LOST = ["P1001", "P1002", "P1008", "P1011", "P1017", "P2037"];
+/** PostgreSQL: connection failures (08), too many connections, shutting down or starting, and frozen transactions. */
+const LOST_SQL = /^(08\w{3}|53300|57P0[1-5]|25P03)$/;
+
+/** The database is out of reach for now. Whether a change under way was saved is then unknown, so it is never retried here. */
+export function databaseUnavailable(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientInitializationError ||
+    error instanceof Prisma.PrismaClientKnownRequestError && LOST.includes(error.code) ||
+    LOST_SQL.test(sqlState(error) ?? "") ||
+    error instanceof Prisma.PrismaClientUnknownRequestError && /kind: (Closed|Io)|Error in PostgreSQL connection|Server has closed the connection/.test(error.message);
+}
 
 export class BookingError extends RequestError {}
 
@@ -36,6 +50,7 @@ export async function bookingTransaction<T>(work: (tx: Prisma.TransactionClient)
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, maxWait: 5000, timeout: 10000 });
     } catch (error) {
       if (!retryableTransaction(error) || attempt >= 2) throw error;
+      log("warn", "transaction_retry", { attempt: attempt + 1, code: describe(error).code, sqlState: sqlState(error) });
       await new Promise(resolve => setTimeout(resolve, 10 * (attempt + 1)));
     }
   }
@@ -53,7 +68,7 @@ export async function lockEvent(tx: Prisma.TransactionClient, eventId: string): 
   return event;
 }
 
-export async function databaseNow(tx: Prisma.TransactionClient): Promise<Date> {
+export async function databaseNow(tx: Pick<Prisma.TransactionClient, "$queryRaw">): Promise<Date> {
   // CURRENT_TIMESTAMP is fixed at transaction start, which can precede a long lock wait.
   const [row] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
   return row.now;

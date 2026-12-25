@@ -6,8 +6,12 @@ import { config } from "./config/env.js";
 import { apiRouter } from "./routes/api.js";
 import { clientError, noStore, rejectNulInJson, rejectNulInUrl, requireOwnOrigin, securityHeaders } from "./lib/httpSecurity.js";
 import { RequestError } from "./lib/requestError.js";
-import { databaseBusy } from "./lib/bookingTransaction.js";
+import { databaseBusy, databaseUnavailable } from "./lib/bookingTransaction.js";
+import { describe, log, logFor } from "./lib/log.js";
+import { requestLog, routeOf } from "./lib/requestLog.js";
 import "./lib/validation.js"; // sets the wording of every validation message
+
+logFor(config.nodeEnv);
 
 type CreateAppOptions = {
   uploadsDir: string;
@@ -22,9 +26,10 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   app.set("trust proxy", config.trustedProxies);
   // Without this, ?status[not]=x would become an object and reach a database filter.
   app.set("query parser", "simple");
+  app.use(requestLog);
   app.use(securityHeaders);
 
-  // Root health check for probes — no CORS required
+  // Liveness: this process answers. Says nothing about the database; see /api/health/db.
   app.get("/health", (_req, res) => {
     res.status(200).json({ ok: true });
   });
@@ -44,7 +49,7 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   app.use(requireOwnOrigin);
   app.use(cookieParser());
   // Our frontend never compresses request bodies, and body-parser has had security problems when unpacking them.
-  app.use(express.json({ reviver: rejectNulInJson, inflate: false }));
+  app.use(express.json({ reviver: rejectNulInJson, inflate: false, limit: "100kb" }));
 
   // Images uploaded for older events. Served only through their event, which may be hidden.
   app.locals.uploadsDir = uploadsDir;
@@ -66,17 +71,21 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   // Catch errors and send 500 (avoid sending after headers sent → malformed response)
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return _next(err);
+    const where = { method: req.method, route: routeOf(req, res) };
     if (databaseBusy(err)) {
+      log("warn", "database_busy", { ...where, ...describe(err), stack: undefined });
       res.setHeader("Retry-After", "1");
       return res.status(503).json({ error: "Database is busy. Please try again." });
     }
+    if (databaseUnavailable(err)) {
+      log("error", "database_unavailable", { ...where, ...describe(err), stack: undefined });
+      res.setHeader("Retry-After", "5");
+      return res.status(503).json({ error: "Eventora is temporarily unavailable. Please try again in a moment." });
+    }
     const refused = clientError(err);
     if (err instanceof RequestError && err.retryAfterSeconds) res.setHeader("Retry-After", String(err.retryAfterSeconds));
-    if (refused) return res.status(refused.status).json({ error: refused.message });
-    const msg = err instanceof Error ? err.message : String(err);
-    const stack = err instanceof Error ? err.stack : undefined;
-    console.error("[Error]", req.method, req.path, msg, stack || "");
-    if (res.headersSent) return;
+    if (refused) return res.status(refused.status).json({ error: refused.message, ...(err instanceof RequestError && err.extra) });
+    log("error", "request_failed", { ...where, ...describe(err) });
     res.status(500).json({ error: "Internal Server Error" });
   });
 

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { reservations, tickets } from "../api";
+import { outcomeUnknown, reservations, tickets } from "../api";
 import { LoadMore } from "../components/LoadMore";
 import { usePages } from "../lib/usePages";
 
@@ -8,6 +8,7 @@ export default function MyReservations() {
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
   const [purchaseError, setPurchaseError] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [message, setMessage] = useState("");
 
   const startPurchase = (reservationId: string) => {
     setPurchasingId(reservationId);
@@ -23,13 +24,19 @@ export default function MyReservations() {
     if (!purchasingId) return;
     setConfirming(true);
     setPurchaseError("");
+    setMessage("");
+    const bought = () => { cancelPurchase(); setMessage("Purchase confirmed. Your tickets are under My tickets."); };
     try {
       await tickets.purchase(purchasingId);
-      cancelPurchase();
-      void list.reload();
+      bought();
     } catch (err: unknown) {
-      setPurchaseError(err instanceof Error ? err.message : "Purchase failed");
+      // The purchase may have been saved although its reply got lost.
+      const now = outcomeUnknown(err) ? await reservations.get(purchasingId).catch(() => undefined) : undefined;
+      if (now?.status === "CONVERTED") bought();
+      else setPurchaseError(outcomeUnknown(err) ? "We could not confirm your purchase. You can try again: nothing is bought twice." : err instanceof Error ? err.message : "Purchase failed");
     } finally {
+      // Also after a refusal, for example because the time ran out.
+      void list.reload();
       setConfirming(false);
     }
   };
@@ -39,9 +46,10 @@ export default function MyReservations() {
       <div className="page-header">
         <h1>My reservations</h1>
         <p>
-          Complete purchase before the reservation expires.
+          Complete purchase before the reservation expires. Purchases are simulated: no money is taken.
         </p>
       </div>
+      <p role="status" className="mb-4 text-sm text-message-success empty:hidden">{message}</p>
       {!list.items && list.error ? (
         <p role="alert" className="text-sm text-message-error">Your reservations could not be loaded. <button type="button" className="btn btn-secondary btn-sm" onClick={list.reload}>Retry</button></p>
       ) : !list.items ? (
@@ -66,7 +74,7 @@ export default function MyReservations() {
                       {r.quantity} ticket(s){isActive && <> · Expires {new Date(r.expiresAt).toLocaleString()}</>}
                     </p>
                     <span className={"badge " + (isActive && !expired ? "badge-active" : "badge-expired")}>
-                      {r.status}
+                      {expired ? "EXPIRED" : r.status}
                     </span>
                     {r.event.status === "CANCELLED" && (
                       <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
@@ -99,7 +107,7 @@ export default function MyReservations() {
                         Cancel
                       </button>
                     </div>
-                    {purchaseError && <p className="mt-3 text-sm text-message-error">{purchaseError}</p>}
+                    {purchaseError && <p role="alert" className="mt-3 text-sm text-message-error">{purchaseError}</p>}
                   </div>
                 )}
               </div>

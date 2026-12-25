@@ -10,7 +10,7 @@ export default function MyTickets() {
     <>
       <div className="page-header">
         <h1>My tickets</h1>
-        <p>Every ticket you bought, including refunded ones</p>
+        <p>Every ticket you bought, including refunded ones. Purchases and refunds are simulated: no money moves.</p>
       </div>
       {!list.items && list.error ? (
         <p role="alert" className="text-sm text-message-error">Your tickets could not be loaded. <button type="button" className="btn btn-secondary btn-sm" onClick={list.reload}>Retry</button></p>

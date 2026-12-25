@@ -1,157 +1,150 @@
-import { useEffect, useRef, useState } from "react";
-import { events, locations, timeSlots } from "../../api";
-import { Button } from "../ui/button";
-import { Card } from "../ui/card";
-import { Input } from "../ui/input";
-import { Textarea } from "../ui/textarea";
-import { EVENT_IMAGES } from "../../constants/eventImages";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ApiError, events, locations, outcomeUnknown, timeSlots, type EventItem, type OfferedSlot } from "../../api";
 import { todayUK } from "../../lib/dates";
-import { MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../../lib/limits";
-import { ImagePicker } from "./ImagePicker";
+import { Combobox } from "../ui/combobox";
+import { control, Field } from "../ui/field";
+import { EventTextFields, titleProblem } from "./EventTextFields";
+import { ImageField } from "./ImageField";
 
-type CreateEventFormProps = {
-  onSuccess: () => void;
-  onCancel: () => void;
-};
+type Venue = { id: string; name: string; maxCapacity: number };
+type Values = { title: string; description: string; locationId: string; date: string; timeSlotId: string; capacity: string; imageUrl: string };
+/** In the order of the form. The server uses the same names in its refusals. */
+const ORDER = ["title", "locationId", "date", "timeSlotId", "capacity", "imageUrl"] as const;
+type Errors = Partial<Record<(typeof ORDER)[number], string>>;
 
-export function CreateEventForm({ onSuccess, onCancel }: CreateEventFormProps) {
-  const [locList, setLocList] = useState<Array<{ id: string; name: string; maxCapacity: number }>>([]);
-  const [slotList, setSlotList] = useState<Array<{ id: string; name: string; startTime: string; endTime: string }>>([]);
-  const [form, setForm] = useState({
-    locationId: "",
-    date: "",
-    timeSlotId: "",
-    capacity: 100,
-    imageUrl: EVENT_IMAGES[0] as string,
-  });
-  const titleRef = useRef<HTMLInputElement>(null);
-  const descriptionRef = useRef<HTMLTextAreaElement>(null);
-  const [submitError, setSubmitError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+/** Checks here only save a round trip. The server checks everything again. */
+export function CreateEventForm({ onPublished, onCancel }: { onPublished: (event: EventItem) => void; onCancel: () => void }) {
+  const [form, setForm] = useState<Values>({ title: "", description: "", locationId: "", date: "", timeSlotId: "", capacity: "", imageUrl: "" });
+  const [errors, setErrors] = useState<Errors>({});
+  const [failure, setFailure] = useState("");
+  const [sending, setSending] = useState(false);
+  const sent = useRef(false);
+  const latest = useRef(form);
+  latest.current = form;
+  const id = useId();
 
-  useEffect(() => {
-    const ac = new AbortController();
-    locations
-      .list(ac.signal)
-      .then(setLocList)
-      .catch((err) => {
-        if ((err as { name?: string })?.name !== "AbortError") setLocList([]);
-      });
-    timeSlots
-      .list(ac.signal)
-      .then(setSlotList)
-      .catch((err) => {
-        if ((err as { name?: string })?.name !== "AbortError") setSlotList([]);
-      });
-    return () => ac.abort();
-  }, []);
+  const set = (changes: Partial<Values>) => {
+    setForm((f) => ({ ...f, ...changes }));
+    setErrors((e) => ({ ...e, ...Object.fromEntries(Object.keys(changes).map((name) => [name, undefined])) }));
+  };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitError("");
-    setSubmitting(true);
+  const [venues, setVenues] = useState<Venue[] | null>(null);
+  const [venuesFailed, setVenuesFailed] = useState(false);
+  const [venueTyped, setVenueTyped] = useState(false);
+  const loadVenues = useCallback(() => { setVenuesFailed(false); locations.list().then(setVenues, () => setVenuesFailed(true)); }, []);
+  useEffect(loadVenues, [loadVenues]);
+  const venue = venues?.find((v) => v.id === form.locationId);
+
+  const [slots, setSlots] = useState<OfferedSlot[] | null>(null);
+  const [slotsFailed, setSlotsFailed] = useState(false);
+  const slotRequest = useRef<AbortController | null>(null);
+  const { locationId, date } = form;
+  const loadSlots = useCallback(async () => {
+    slotRequest.current?.abort();
+    const { signal } = (slotRequest.current = new AbortController());
+    setSlots(null);
+    setSlotsFailed(false);
+    if (!locationId || !date) return;
     try {
-      const title = titleRef.current?.value?.trim() || undefined;
-      const description = descriptionRef.current?.value?.trim() || undefined;
-      const imageUrl = form.imageUrl;
-      await events.create({
-        locationId: form.locationId,
-        date: form.date,
-        timeSlotId: form.timeSlotId,
-        capacity: form.capacity,
-        title,
-        description,
-        imageUrl,
-      });
-      onSuccess();
-    } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : "Request failed");
-    } finally {
-      setSubmitting(false);
+      const offered = await timeSlots.available(locationId, date, signal);
+      if (signal.aborted) return;
+      setSlots(offered);
+      // A time that fitted the last venue or date may not fit this one.
+      const { timeSlotId } = latest.current;
+      if (!timeSlotId || offered.some((s) => s.id === timeSlotId && s.available)) return;
+      setForm((f) => ({ ...f, timeSlotId: "" }));
+      setErrors((e) => ({ ...e, timeSlotId: "The time you chose is not available at this venue on this date. Choose another." }));
+    } catch {
+      if (!signal.aborted) setSlotsFailed(true);
+    }
+  }, [locationId, date]);
+  useEffect(() => { void loadSlots(); return () => slotRequest.current?.abort(); }, [loadSlots]);
+  const free = slots?.filter((s) => s.available) ?? [];
+  const slotHint = !locationId || !date ? "Choose a venue and date first."
+    : slotsFailed ? <>Times could not be loaded. <button type="button" className="underline" onClick={() => void loadSlots()}>Try again</button></>
+    : !slots ? "Checking which times are free…"
+    : !slots.length ? "Eventora offers no times at the moment."
+    : !free.length ? "No time is available at this venue on this date. Choose another date or venue."
+    : "UK time. Times that are not available can’t be chosen.";
+
+  const check = (): Errors => {
+    const found: Errors = {
+      title: titleProblem(form.title),
+      locationId: form.locationId ? undefined : venueTyped ? "Choose a venue from the list. Typing its name is not enough." : "Choose a venue",
+      date: !form.date ? "Choose a date" : form.date < todayUK() ? "Choose a date that has not passed" : undefined,
+      timeSlotId: form.timeSlotId ? undefined : "Choose a start time",
+      capacity: !/^\d+$/.test(form.capacity) || Number(form.capacity) < 1 ? "Enter a whole number of 1 or more"
+        : venue && Number(form.capacity) > venue.maxCapacity ? `${venue.name} holds at most ${venue.maxCapacity.toLocaleString("en-GB")}` : undefined,
+      imageUrl: form.imageUrl ? undefined : "Choose an image",
+    };
+    return found;
+  };
+  const show = (found: Errors) => {
+    setErrors(found);
+    const first = ORDER.find((name) => found[name]);
+    // After the messages are on the page, so that they are read out with the field.
+    if (first) requestAnimationFrame(() => document.getElementById(`${id}-${first}`)?.focus());
+    return !first;
+  };
+
+  const publish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    // A second press can come before the button is disabled.
+    if (sent.current || !show(check())) return;
+    sent.current = true;
+    setSending(true);
+    setFailure("");
+    try {
+      onPublished(await events.create({ ...form, title: form.title.trim(), description: form.description.trim(), capacity: Number(form.capacity) }));
+    } catch (err) {
+      const field = err instanceof ApiError ? ORDER.find((name) => name === err.data.field) : undefined;
+      if (field) {
+        // Somebody else was faster, or something was changed meanwhile. All other entries stay.
+        if (field === "timeSlotId") { setForm((f) => ({ ...f, timeSlotId: "" })); void loadSlots(); }
+        show({ [field]: (err as Error).message });
+      } else {
+        setFailure(outcomeUnknown(err) ? "We could not confirm that your event was published. Look under My events before you try again." : err instanceof Error ? err.message : "Your event could not be published");
+        if (outcomeUnknown(err)) void loadSlots();
+      }
+      sent.current = false;
+      setSending(false);
     }
   };
 
   return (
-    <Card className="mb-6 overflow-hidden">
-      <form onSubmit={handleSubmit} className="grid gap-0 md:grid-cols-2">
-        <div className="border-b bg-muted/40 p-4 md:border-b-0 md:border-r">
-          <div className="text-sm font-semibold">Create post</div>
-          <p className="mt-1 text-xs text-muted-foreground">Choose an image and event details.</p>
-          <div className="mt-4">
-            <div className="aspect-square w-full overflow-hidden rounded-md border bg-background">
-              <img src={form.imageUrl} alt="" className="h-full w-full object-cover" />
-            </div>
-          </div>
-          <div className="mt-4 space-y-2">
-            <p className="text-sm font-medium text-muted-foreground">Event image</p>
-            <ImagePicker value={form.imageUrl} onChange={(imageUrl) => setForm((f) => ({ ...f, imageUrl }))} />
-          </div>
-        </div>
-
-        <div className="p-4">
-          {submitError && <p role="alert" className="mb-3 text-sm text-destructive">{submitError}</p>}
-          <div className="grid grid-2 gap-4">
-            <div className="form-group">
-              <label>Location</label>
-              <select
-                value={form.locationId}
-                onChange={(e) => setForm((f) => ({ ...f, locationId: e.target.value }))}
-                required
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="">Select</option>
-                {locList.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name} (max {l.maxCapacity})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label>Date</label>
-              <Input type="date" min={todayUK()} value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} required />
-            </div>
-            <div className="form-group">
-              <label>Time slot</label>
-              <select
-                value={form.timeSlotId}
-                onChange={(e) => setForm((f) => ({ ...f, timeSlotId: e.target.value }))}
-                required
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="">Select</option>
-                {slotList.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.startTime}–{s.endTime})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label>Capacity</label>
-              <Input type="number" min={1} value={form.capacity} onChange={(e) => setForm((f) => ({ ...f, capacity: Number(e.target.value) }))} required />
-            </div>
-          </div>
-          <div className="mt-2 space-y-3">
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Title</label>
-              <Input ref={titleRef} defaultValue="" name="title" maxLength={MAX_EVENT_TITLE} placeholder="Event title (optional)" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Description</label>
-              <Textarea ref={descriptionRef} defaultValue="" name="description" maxLength={MAX_EVENT_DESCRIPTION} rows={3} placeholder="Describe your event (optional)" />
-            </div>
-            <div className="flex gap-2">
-              <Button type="submit" disabled={submitting || !form.imageUrl}>
-                {submitting ? "Posting…" : "Post"}
-              </Button>
-              <Button type="button" variant="secondary" onClick={onCancel}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </div>
-      </form>
-    </Card>
+    <form noValidate onSubmit={publish} aria-label="Create an event" className="card space-y-5 p-4 sm:p-8">
+      <p className="text-sm text-muted-foreground"><span aria-hidden="true" className="text-red-700 dark:text-red-400">*</span> Required</p>
+      <EventTextFields id={id} title={form.title} description={form.description} titleError={errors.title} onTitle={(title) => set({ title })} onDescription={(description) => set({ description })} />
+      <Field id={`${id}-locationId`} label="Venue" required error={errors.locationId}
+        hint={venuesFailed ? <>Venues could not be loaded. <button type="button" className="underline" onClick={loadVenues}>Try again</button></> : venue ? `Up to ${venue.maxCapacity.toLocaleString("en-GB")} people` : "Type part of the name, then choose a venue from the list."}>
+        {(field) => (
+          <Combobox field={field} choices={venues?.map((v) => ({ id: v.id, name: v.name, detail: `up to ${v.maxCapacity.toLocaleString("en-GB")}` })) ?? (venuesFailed ? [] : null)}
+            value={form.locationId} onChange={(chosen) => set({ locationId: chosen })} onTyped={setVenueTyped} placeholder="Type to search venues..." noun={["venue", "venues"]} />
+        )}
+      </Field>
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <Field id={`${id}-date`} label="Event date" required error={errors.date}>
+          {(field) => <input {...field} type="date" min={todayUK()} value={form.date} onChange={(e) => set({ date: e.target.value })} className={control(!!errors.date)} />}
+        </Field>
+        <Field id={`${id}-timeSlotId`} label="Start time" required error={errors.timeSlotId} hint={slotHint}>
+          {(field) => (
+            <select {...field} value={form.timeSlotId} disabled={!locationId || !date} onChange={(e) => set({ timeSlotId: e.target.value })} className={control(!!errors.timeSlotId)}>
+              <option value="">Choose a time</option>
+              {slots?.map((s) => <option key={s.id} value={s.id} disabled={!s.available}>{s.startTime}–{s.endTime} · {s.name}{s.reason && ` (${s.reason})`}</option>)}
+            </select>
+          )}
+        </Field>
+      </div>
+      <Field id={`${id}-capacity`} label="Ticket capacity" required error={errors.capacity} className="sm:max-w-[50%] sm:pr-2.5" hint={venue ? `At most ${venue.maxCapacity.toLocaleString("en-GB")} at this venue` : "The venue sets the maximum."}>
+        {(field) => <input {...field} type="number" inputMode="numeric" min={1} max={venue?.maxCapacity} step={1} value={form.capacity} onChange={(e) => set({ capacity: e.target.value })} className={control(!!errors.capacity)} />}
+      </Field>
+      <ImageField id={`${id}-imageUrl`} value={form.imageUrl} error={errors.imageUrl} onChange={(imageUrl) => set({ imageUrl })} />
+      <p className="text-sm text-muted-foreground">Tickets have no price yet. Purchases on Eventora are simulated, and no money is taken.</p>
+      {failure && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{failure}</p>}
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <button type="submit" className="btn btn-strong h-11" disabled={sending}>{sending ? "Publishing…" : "Publish event"}</button>
+        <button type="button" className="btn btn-secondary h-11" onClick={onCancel} disabled={sending}>Cancel</button>
+      </div>
+    </form>
   );
 }

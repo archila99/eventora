@@ -60,8 +60,12 @@ test('a cursor carries no permission, and the filters of each request count', as
   const all = await several(4); for (const [i, f] of all.entries()) await move(f, ago(-10 - i));
   const { nextCursor } = await list('limit=1'); await send(all[2].admin, 'POST', `/admin/events/${all[2].event.id}/hide`, { reason });
   assert.deepEqual(ids((await list(`cursor=${nextCursor}`)).items), ids([all[1].event, all[3].event]));
-  assert.deepEqual(ids((await list(`cursor=${nextCursor}&date=${dateIn(13)}`)).items), [all[3].event.id], 'another date after the same position');
-  assert.deepEqual((await list(`cursor=${nextCursor}&status=CANCELLED`)).items, []); assert.deepEqual((await list(`cursor=${nextCursor}&when=past`)).items, []);
+  // Under other filters the position would leave events out, so it is refused. A cursor with filters keeps applying them.
+  for (const other of [`date=${dateIn(13)}`, 'status=CANCELLED', 'when=past', 'search=test', 'locationId=x', `toDate=${dateIn(99)}`]) {
+    const reply = await send(null, 'GET', `/events?cursor=${nextCursor}&${other}`); assert.equal(reply.status, 400, other); assert.match(reply.body.error, /other filters/);
+  }
+  const ranged = await list(`limit=1&fromDate=${dateIn(1)}`); assert.deepEqual(ids((await list(`fromDate=${dateIn(1)}&when=upcoming&search=&cursor=${ranged.nextCursor}`)).items), ids([all[1].event, all[3].event]));
+  assert.equal((await send(null, 'GET', `/events?cursor=${ranged.nextCursor}`)).status, 400);
   // The place of a hidden event, as someone who knows its ID could write it.
   const hidden = await prisma.event.findUniqueOrThrow({ where: { id: all[2].event.id } });
   const forged = Buffer.from(`${new Date(hidden.startsAt.getTime() - 1).toISOString()} ${hidden.id}`).toString('base64url');
@@ -130,4 +134,15 @@ test('older comments stay reachable, with replies, empty places and what only so
   const seen = async (who: { id: string } | null) => { const all = new Map((await everyPage(who, path)).map(c => [c.id, c])); assert.equal(all.size, n); assert.ok([...all.values()].every(c => !c.parentId || all.has(c.parentId))); return [list[0], list[1], list[2]].map(c => [all.get(c.id).state, all.get(c.id).content]); };
   for (const who of [null, reader]) assert.deepEqual(await seen(who), [['WITHDRAWN', null], ['HIDDEN', null], ['VISIBLE', 'text 2']]);
   for (const who of [author, f.admin]) assert.deepEqual(await seen(who), [['WITHDRAWN', null], ['HIDDEN', 'text 1'], ['VISIBLE', 'text 2']]);
+});
+
+test('every reply finds its parent, whatever the page size and state of the conversation', async () => {
+  const f = await make(10, 2); const [author, reader] = f.attendees; const eventId = f.event.id; const id = (i: number) => `${f.prefix}_c_${i}`;
+  // Three conversations, written in turns: 0 < 3 < 6 < 9 < 12, 1 < 4 < 7 < 10 < 13 and 2 < 5 < 8 < 11 < 14.
+  await prisma.eventComment.createMany({ data: Array.from({ length: 15 }, (_, i) => ({ id: id(i), eventId, userId: author.id, content: `text ${i}`, createdAt: ago(1, 20 - i), parentId: i > 2 ? id(i - 3) : null })) });
+  for (const i of [0, 6]) await send(author, 'DELETE', `/events/${eventId}/comments/${id(i)}`); for (const i of [1, 7]) await send(f.admin, 'POST', `/admin/comments/${id(i)}/hide`, { reason });
+  for (const limit of [1, 2, 4, 7, 15]) for (const who of [null, reader, author, f.admin]) {
+    const all = await everyPage(who, `/events/${eventId}/comments?limit=${limit}`); assert.equal(all.length, 15);
+    for (const c of all) { const i = Number(c.id.split('_').at(-1)); assert.equal(c.parentId, i > 2 ? id(i - 3) : null); assert.equal(c.state, [0, 6].includes(i) ? 'WITHDRAWN' : [1, 7].includes(i) ? 'HIDDEN' : 'VISIBLE'); if (c.state === 'WITHDRAWN' || c.state === 'HIDDEN' && who !== author && who !== f.admin) assert.deepEqual([c.content, c.user], [null, null]); }
+  }
 });

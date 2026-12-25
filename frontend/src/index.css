@@ -115,6 +115,10 @@
   .btn-primary {
     @apply bg-primary text-primary-foreground hover:bg-primary/90;
   }
+  /* White text on the lighter blue of .btn-primary is hard to read. */
+  .btn-strong {
+    @apply bg-blue-600 text-white hover:bg-blue-700 focus-visible:ring-2 focus-visible:ring-offset-2;
+  }
   .btn-secondary {
     @apply bg-secondary text-secondary-foreground hover:bg-secondary/80;
   }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { events, reservations } from "../api";
+import { ApiError, events, outcomeUnknown, reservations, type Reservation } from "../api";
 import { useAuth } from "../AuthContext";
 import type { EventItem } from "../api";
 import { Comments } from "../components/events/Comments";
@@ -12,7 +12,7 @@ export default function EventDetail() {
   const [loading, setLoading] = useState(true);
   const [reserving, setReserving] = useState(false);
   const [quantity, setQuantity] = useState(1);
-  const [message, setMessage] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+  const [message, setMessage] = useState<{ type: "ok" | "error"; text: string; link?: boolean } | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -35,13 +35,21 @@ export default function EventDetail() {
     if (!event || event.status !== "APPROVED") return;
     setReserving(true);
     setMessage(null);
+    const until = (r: Reservation) => new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     try {
-      await reservations.create({ eventId: event.id, quantity: Number(quantity) });
-      setMessage({ type: "ok", text: `Reservation created. Complete the purchase in My Reservations before it expires.` });
+      const created = await reservations.create({ eventId: event.id, quantity: Math.min(quantity, Math.max(1, event.available)) });
+      setMessage({ type: "ok", text: `Reservation created. Complete the purchase before ${until(created)}.`, link: true });
     } catch (err: unknown) {
-      setMessage({ type: "error", text: err instanceof Error ? err.message : "Reservation failed" });
+      // Perhaps this or an earlier request did reach the server. What is held there decides.
+      const existing = err instanceof ApiError && err.data.code === "RESERVATION_EXISTS" ? (err.data.reservation as Reservation)
+        : outcomeUnknown(err) ? await reservations.heldFor(event.id).catch(() => undefined) : undefined;
+      if (existing) setMessage({ type: "ok", text: `You are holding ${existing.quantity} ${existing.quantity === 1 ? "ticket" : "tickets"} for this event until ${until(existing)}.`, link: true });
+      else if (outcomeUnknown(err)) setMessage({ type: "error", text: "We could not confirm your reservation. You can try again: nothing is reserved twice." });
+      else setMessage({ type: "error", text: err instanceof Error ? err.message : "Reservation failed" });
     } finally {
       setReserving(false);
+      // Shows how many tickets are left now.
+      events.get(event.id).then(setEvent).catch(() => undefined);
     }
   };
 
@@ -83,7 +91,9 @@ export default function EventDetail() {
         <p className="card text-sm">This event was cancelled. Tickets for it are no longer valid.</p>
       ) : !event.bookingOpen ? (
         <p className="card text-sm text-muted-foreground">{event.isPublic ? "Booking closed when this event started." : "Booking is paused."}</p>
-      ) : event.available > 0 && (
+      ) : event.available <= 0 && !message ? (
+        <p className="card text-sm text-muted-foreground">No tickets are available at the moment. Reserved tickets that nobody buys become available again.</p>
+      ) : (
         <div className="card">
           {!user ? (
             <Link to="/login" className="btn btn-primary">Log in to reserve</Link>
@@ -91,11 +101,11 @@ export default function EventDetail() {
             <>
               <h3 className="mb-4 text-lg font-semibold">Reserve tickets</h3>
               <p className="mb-4 text-sm text-muted-foreground">
-                Max 2 tickets per user. A reservation holds for 10 minutes, or until the event starts.
+                Max 2 tickets per user. A reservation holds for 10 minutes, or until the event starts. Purchases are simulated: no money is taken, and tickets are not valid for a real event.
               </p>
               <div className="form-group mb-4 max-w-[120px]">
                 <label htmlFor="quantity">Quantity</label>
-                <select id="quantity" value={quantity} onChange={(e) => setQuantity(Number(e.target.value))}>
+                <select id="quantity" value={Math.min(quantity, Math.max(1, event.available))} onChange={(e) => setQuantity(Number(e.target.value))}>
                   {[1, 2].filter((n) => n <= event.available).map((n) => (
                     <option key={n} value={n}>{n}</option>
                   ))}
@@ -104,9 +114,10 @@ export default function EventDetail() {
               {message && (
                 <p role="status" className={"mb-4 text-sm " + (message.type === "error" ? "text-message-error" : "text-message-success")}>
                   {message.text}
+                  {message.link && <> <Link to="/reservations" className="underline">Go to My reservations</Link></>}
                 </p>
               )}
-              <button type="button" className="btn btn-primary" onClick={handleReserve} disabled={reserving}>
+              <button type="button" className="btn btn-primary" onClick={handleReserve} disabled={reserving || event.available <= 0}>
                 {reserving ? "Reserving…" : "Reserve tickets"}
               </button>
             </>

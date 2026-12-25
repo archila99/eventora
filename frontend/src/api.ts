@@ -17,10 +17,13 @@ if (import.meta.env.DEV) {
   console.info("[api] Backend base:", BASE_URL || "(Vite proxy → same-origin /api)");
 }
 
-/** Carries the status so that callers can tell "not signed in" from an outage. */
+/** Carries the status so that callers can tell "not signed in" from an outage. `data` is the rest of the reply. */
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public data: Record<string, unknown> = {}) { super(message); }
 }
+
+/** The change may have been saved although its reply got lost. Look at the current state before saying that it failed. */
+export const outcomeUnknown = (error: unknown) => !(error instanceof ApiError) || error.status >= 500;
 
 export type Role = "ADMIN" | "ARTIST" | "USER";
 
@@ -50,7 +53,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const err = data.error ?? data.message ?? res.statusText;
     const message = typeof err === "string" ? err : Array.isArray(err) ? err[0] : JSON.stringify(err);
     if (path !== "/auth/me") console.error(`API ${res.status} ${path}`, message, data);
-    throw new ApiError(res.status, message || "Request failed");
+    throw new ApiError(res.status, message || "Request failed", data);
   }
   return data as T;
 }
@@ -115,7 +118,19 @@ export const locations = {
   deactivate: (id: string) => api("/locations/" + id, { method: "DELETE" }),
 };
 
+/** A time slot for a new event, and why it can't be used, if so. */
+export interface OfferedSlot {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  available: boolean;
+  reason: string | null;
+}
+
 export const timeSlots = {
+  available: (locationId: string, date: string, signal?: AbortSignal) =>
+    api<OfferedSlot[]>("/time-slots/available" + query({ locationId, date }), signal ? { signal } : {}),
   list: (signal?: AbortSignal) =>
     api<Array<{ id: string; name: string; startTime: string; endTime: string }>>("/time-slots", signal ? { signal } : {}),
   all: () =>
@@ -205,7 +220,7 @@ export interface EventComment {
 }
 
 export const events = {
-  list: (params: { when?: "upcoming" | "past"; date?: string; fromDate?: string; cursor?: string }, signal?: AbortSignal) =>
+  list: (params: { when?: "upcoming" | "past"; search?: string; locationId?: string; date?: string; fromDate?: string; toDate?: string; cursor?: string }, signal?: AbortSignal) =>
     api<Page<EventItem>>("/events" + query(params), signal ? { signal } : {}),
   get: (id: string, signal?: AbortSignal) =>
     api<EventItem & { taken: number; available: number }>("/events/" + id, signal ? { signal } : {}),
@@ -236,20 +251,22 @@ export const comments = {
     api<{ message: string }>("/events/" + eventId + "/comments/" + commentId, { method: "DELETE" }),
 };
 
+export interface Reservation {
+  id: string;
+  quantity: number;
+  status: string;
+  expiresAt: string;
+  cancellationReason: "EVENT_CANCELLED" | "ACCOUNT_DEACTIVATED" | null;
+  event: BookedEvent;
+}
+
 export const reservations = {
-  my: (cursor?: string, signal?: AbortSignal) =>
-    api<
-      Page<{
-        id: string;
-        quantity: number;
-        status: string;
-        expiresAt: string;
-        cancellationReason: "EVENT_CANCELLED" | "ACCOUNT_DEACTIVATED" | null;
-        event: BookedEvent;
-      }>
-    >("/reservations/my" + query({ cursor }), signal ? { signal } : {}),
+  my: (cursor?: string, signal?: AbortSignal) => api<Page<Reservation>>("/reservations/my" + query({ cursor }), signal ? { signal } : {}),
+  /** What this customer is holding for one event at the moment. It is their latest, so it is on the first page. */
+  heldFor: async (eventId: string) =>
+    (await reservations.my()).items.find((r) => r.event.id === eventId && r.status === "ACTIVE" && new Date(r.expiresAt) > new Date()),
   create: (body: { eventId: string; quantity: number }) =>
-    api<{ id: string; eventId: string; quantity: number; expiresAt: string }>("/reservations", {
+    api<Reservation>("/reservations", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -280,6 +297,16 @@ export const tickets = {
     api<{ message: string; tickets: unknown[] }>("/tickets/purchase/" + reservationId, { method: "POST" }),
 };
 
+export interface AdminReservation {
+  id: string;
+  quantity: number;
+  status: string;
+  createdAt: string;
+  expiresAt: string;
+  event: { id: string; date: string; title: string | null; location: { name: string } };
+  user: { name: string; email: string };
+}
+
 /** A sold or refunded ticket as administrators see it. */
 export interface AdminPurchase {
   id: string;
@@ -290,7 +317,7 @@ export interface AdminPurchase {
 }
 
 export const admin = {
-  events: (params: { when: "upcoming" | "past" | "all"; cursor?: string }, signal?: AbortSignal) => api<Page<AdminEvent>>("/admin/events" + query(params), signal ? { signal } : {}),
+  events: (params: { when: "upcoming" | "past" | "all"; search?: string; cursor?: string }, signal?: AbortSignal) => api<Page<AdminEvent>>("/admin/events" + query(params), signal ? { signal } : {}),
   cancelEvent: (id: string, reason: string) =>
     api<{ message: string }>("/admin/events/" + id + "/cancel", { method: "POST", body: JSON.stringify({ reason }) }),
   hideEvent: (id: string, reason: string) => api<{ message: string }>("/admin/events/" + id + "/hide", { method: "POST", body: JSON.stringify({ reason }) }),
@@ -305,9 +332,9 @@ export const admin = {
       method: "PATCH",
       body: JSON.stringify({ capacity }),
     }),
-  reservations: (params: { eventId?: string; cursor?: string }, signal?: AbortSignal) =>
-    api<Page<{ id: string }>>("/admin/reservations" + query(params), signal ? { signal } : {}),
-  purchases: (params: { eventId?: string; cursor?: string }, signal?: AbortSignal) =>
+  reservations: (params: { eventId?: string; search?: string; cursor?: string }, signal?: AbortSignal) =>
+    api<Page<AdminReservation>>("/admin/reservations" + query(params), signal ? { signal } : {}),
+  purchases: (params: { eventId?: string; search?: string; cursor?: string }, signal?: AbortSignal) =>
     api<Page<AdminPurchase>>("/admin/purchases" + query(params), signal ? { signal } : {}),
   refundTicket: (ticketId: string) =>
     api<{ message: string }>("/admin/tickets/" + ticketId + "/refund", { method: "POST" }),
@@ -331,5 +358,5 @@ export interface Account {
 }
 
 export const users = {
-  list: (params: { status: "active" | "deactivated" | "all"; cursor?: string }, signal?: AbortSignal) => api<Page<Account>>("/users" + query(params), signal ? { signal } : {}),
+  list: (params: { status: "active" | "deactivated" | "all"; search?: string; cursor?: string }, signal?: AbortSignal) => api<Page<Account>>("/users" + query(params), signal ? { signal } : {}),
 };

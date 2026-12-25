@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { config } from "../config/env.js";
 import { emailSender } from "../email/index.js";
 import { auditLog } from "../lib/audit.js";
+import { inBackground } from "../lib/background.js";
 import { RequestError } from "../lib/requestError.js";
 import { newPasswordProblem } from "../lib/breachCheck.js";
 import { hashPassword, passwordProblem, verifyPassword } from "../lib/password.js";
@@ -23,7 +24,7 @@ const invalidLink = () => new RequestError(400, "This link has expired or was al
 export async function requestPasswordReset(email: string, clientAddress: string): Promise<void> {
   await enforce(LIMITS.resetPerAddress, clientAddress);
   await enforce(LIMITS.resetPerEmail, email);
-  void sendResetLink(email).catch(() => console.error("[password] could not create a reset link"));
+  inBackground("sendResetLink", () => sendResetLink(email));
 }
 
 async function sendResetLink(email: string): Promise<void> {

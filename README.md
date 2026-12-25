@@ -30,12 +30,12 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 
 | Who | Can do today |
 |---|---|
-| Visitors | Browse events by date, see availability, read comments, register |
+| Visitors | Search events by title, description, artist, venue and date; see availability, read comments, register |
 | Attendees | Reserve one or two tickets per event, held for 10 minutes; confirm a simulated purchase; view reservations, tickets and simulated refunds; comment, reply and withdraw comments |
-| Artists | Publish events into free venue slots without prior approval; edit the text and image; cancel; see ticket totals; comment and reply |
-| Administrators | Manage venues and time slots; change capacity; cancel events; hide and restore events and comments; refund tickets; deactivate and reactivate accounts; read the audit log |
+| Artists | Create events in a form that searches venues and offers free times, published without prior approval; edit the text and image; cancel; see ticket totals; comment and reply |
+| Administrators | Search accounts, events, reservations and purchases; manage venues and time slots; change capacity; cancel events; hide and restore events and comments; refund tickets; deactivate and reactivate accounts; read the audit log |
 
-**Not available yet:** real payments or refunds, image uploads, and moving a published event to another date or venue.
+**Not available yet:** ticket prices, real payments or refunds, image uploads, and moving a published event to another date or venue.
 
 ## Technology
 
@@ -77,10 +77,13 @@ This is how the application runs today. The expiry worker is a timer inside the 
 | Decides permissions on locked rows, so losing a role or account takes effect at once | [`policy.ts`](backend/src/lib/policy.ts), [`locks.ts`](backend/src/lib/locks.ts) |
 | Keeps every sale and comment when an event is cancelled or hidden | [`eventView.ts`](backend/src/services/eventView.ts), [`moderationService.ts`](backend/src/services/moderationService.ts) |
 | Limits how long it waits for locks, and retries only deadlocks and serialisation failures | [`bookingTransaction.ts`](backend/src/lib/bookingTransaction.ts) |
-| Releases expired reservations in the background, re-checking each one under lock | [`expireReservations.ts`](backend/src/jobs/expireReservations.ts) |
+| Releases expired reservations in the background and before each new one, exactly once | [`expireReservations.ts`](backend/src/jobs/expireReservations.ts) |
 | Backs up application rules with CHECK constraints, and lets PostgreSQL refuse overlapping events | [`booking_integrity`](backend/prisma/migrations/20261115120000_booking_integrity/migration.sql), [`domain_integrity`](backend/prisma/migrations/20261225210000_domain_integrity/migration.sql) |
 | Checks the session, role and account status on every protected request, so access ends immediately | [`sessionService.ts`](backend/src/services/sessionService.ts), [`auth.ts`](backend/src/middleware/auth.ts) |
 | Sends long lists one page at a time, with the same number of queries whatever the amount of data | [`paging.ts`](backend/src/lib/paging.ts), [`eventView.ts`](backend/src/services/eventView.ts) |
+| Returns the same tickets when a purchase is repeated, so a lost reply does no harm | [`bookingService.ts`](backend/src/services/bookingService.ts) |
+| Gives up on a slow or lost database in bounded time, and finishes bookings before it stops | [`databaseUrl.ts`](backend/src/lib/databaseUrl.ts), [`shutdown.ts`](backend/src/lib/shutdown.ts) |
+| Logs what happened without personal data or secrets | [`log.ts`](backend/src/lib/log.ts), [`requestLog.ts`](backend/src/lib/requestLog.ts) |
 | Refuses to start with missing, weak or unsafe settings | [`parseEnv.ts`](backend/src/config/parseEnv.ts) |
 | Creates the first administrator only from a terminal, never through the API | [`createAdmin.ts`](backend/src/cli/createAdmin.ts) |
 | Runs as a database role that cannot change the schema, delete sales or rewrite the audit log | [`runtimeRole.ts`](backend/src/db/runtimeRole.ts) |
@@ -172,6 +175,7 @@ test runner creates its own. The server stops at startup if a setting it uses is
 | `NODE_ENV` | `development`, `test` or `production` | Set explicitly in production | `development` |
 | `DATABASE_URL` | Application connection, as `eventora_app` | Yes | |
 | `FRONTEND_URL` | The one browser origin allowed to call the API | In production, as `https` | `http://localhost:5173` |
+| `HOST` | Network address of the API. `127.0.0.1` lets only the same computer connect; a container needs `0.0.0.0` | No | `127.0.0.1` |
 | `PORT` | API port | No | `3001` |
 | `RESERVATION_EXPIRY_MINUTES` | How long tickets are held, 1 to 1440 | No | `10` |
 | `MAX_UPCOMING_EVENTS_PER_ARTIST` | Upcoming events one artist may have | No | `20` |
@@ -228,10 +232,10 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 
 ## Testing
 
-The repository has 244 automated tests: 65 need no database, 139 run against real PostgreSQL, and 40 run in Chrome. They cover booking races,
-rollback, permissions on every endpoint, moderation, cancellation, long lists, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, administrator creation, constraints and role permissions.
+The repository has 286 automated tests: 68 need no database, 158 run against real PostgreSQL, and 60 run in Chrome. They cover booking races,
+rollback, permissions on every endpoint, moderation, cancellation, search, event creation, a lost database, long lists, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, administrator creation, constraints and role permissions.
 
-All 244 passed on commit `bbd20c8` on 25 December 2026. There is no continuous integration or coverage figure yet. See
+All 286 passed on commit `1b6589e` on 25 December 2026. There is no continuous integration or coverage figure yet. See
 [Testing](docs/TESTING.md) and [Performance](docs/PERFORMANCE.md).
 
 ## Project structure
@@ -247,7 +251,7 @@ backend/
     db/          Application role permissions
     email/       Templates and delivery
     jobs/        Reservation expiry and authentication cleanup
-    lib/         Transactions, passwords, cookies, audit
+    lib/         Transactions, search, log, passwords, cookies, audit
     middleware/  Authentication and role checks
     routes/      HTTP endpoints
     services/    Business rules
@@ -275,7 +279,7 @@ plan and is not a working address. The current `Dockerfile` does not build. See 
 | 1 | Security foundations and verification | Completed locally; external security closure pending |
 | 2 | Genuine email verification and authentication security | Completed |
 | 3 | Authorisation and content moderation | Completed locally |
-| 4 | Booking and backend reliability | Planned |
+| 4 | Booking and backend reliability, search, event form | Completed locally |
 | 5 | Frontend architecture and usability | Planned |
 | 6 | Responsive desktop and mobile redesign | Planned |
 | 7 | Production Docker configuration | Planned |

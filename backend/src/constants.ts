@@ -12,5 +12,8 @@ export const EVENTS_PER_PAGE = 24;
 /** Lists for administrators, and what customers and artists see of their own. */
 export const RECORDS_PER_PAGE = 50;
 export const COMMENTS_PER_PAGE = 200;
+/** Characters and words of one search. */
+export const MAX_SEARCH = 100;
+export const MAX_SEARCH_WORDS = 10;
 export const MAX_NAME = 100;
 export const MAX_VENUE_CAPACITY = 1_000_000;
