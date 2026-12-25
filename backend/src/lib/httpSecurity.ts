@@ -5,9 +5,9 @@ import { RequestError } from "./requestError.js";
 const CONTENT_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
-  // Radix menus insert a <style> element, and the page loads its fonts from Google.
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
+  // Radix menus insert a <style> element.
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
   "img-src 'self' data:",
   "connect-src 'self'",
   "object-src 'none'",

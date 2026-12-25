@@ -18,7 +18,7 @@ what is only planned.
 | Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
 | Orderly shutdown, readiness check and structured log | Implemented and tested, not in a container |
 | Retention and erasure of personal data | **Not decided.** [Proposal for the owner](#before-launch-retention-and-erasure) |
-| Rights to the event images | **Not confirmed.** [Required before launch](#before-launch-event-images) |
+| Rights to the event images | Ready. Original illustrations; see [Frontend](docs/FRONTEND.md#pictures-icons-and-font) |
 | Server, Nginx, TLS and DNS | Planned, not verified |
 | Backups, restore tests and monitoring | **Not implemented** |
 
@@ -140,10 +140,9 @@ The written policy has to answer:
 
 The application's database role can't delete these records, so erasure needs a separate, audited command that runs with its own rights.
 
-## Before launch: event images
+## Event images
 
-The six bundled images show real, recognisable buildings, and the repository does not record where they come from. The owner has to confirm the
-source and licence of each one, or replace it, and add any credit that the licence asks for.
+Eventora ships six original illustrations. The photographs used before remain only in the Git history.
 
 Uploads stay off. To allow them later, Eventora needs persistent storage that is part of the backups, limits on type, size and number, new
 encoding that removes hidden data such as locations, moderation, and the artist's confirmation that they may use the image.

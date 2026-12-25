@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800">
+<title>Open air</title>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#e0f2fe"/></linearGradient></defs>
+<rect x="0" y="0" width="1200" height="800" fill="url(#bg)" />
+<circle cx="860" cy="235" r="92" fill="#fde68a" />
+<g transform="translate(200 260) scale(1)" fill="#fff" opacity=".9"><rect x="-90" width="190" height="44" rx="22"/><circle cx="-20" cy="0" r="40"/><circle cx="38" cy="6" r="28"/></g>
+<g transform="translate(560 190) scale(0.7)" fill="#fff" opacity=".9"><rect x="-90" width="190" height="44" rx="22"/><circle cx="-20" cy="0" r="40"/><circle cx="38" cy="6" r="28"/></g>
+<path d="M0 800 V520 Q260 390 560 500 T1200 440 V800Z" fill="#34d399" />
+<path d="M0 800 V600 Q360 500 700 590 T1200 560 V800Z" fill="#10b981" />
+<g transform="translate(420 560) scale(1)"><path d="M-150 0 L0 -130 L150 0Z" fill="#2563eb" /><path d="M-90 0 L0 -130 L-30 0Z" fill="#ffffff" /><path d="M30 0 L0 -130 L90 0Z" fill="#ffffff" /><rect x="-150" y="0" width="300" height="70" fill="#2563eb" /><rect x="-90" y="0" width="60" height="70" fill="#ffffff" /><rect x="30" y="0" width="60" height="70" fill="#ffffff" /><path d="M0 -130 V-175 L44 -158 L0 -143" fill="#f43f5e" stroke="#0b1736" stroke-width="5"/></g>
+<g transform="translate(810 565) scale(1.25)"><path d="M-150 0 L0 -130 L150 0Z" fill="#f97316" /><path d="M-90 0 L0 -130 L-30 0Z" fill="#fff7ed" /><path d="M30 0 L0 -130 L90 0Z" fill="#fff7ed" /><rect x="-150" y="0" width="300" height="70" fill="#f97316" /><rect x="-90" y="0" width="60" height="70" fill="#fff7ed" /><rect x="30" y="0" width="60" height="70" fill="#fff7ed" /><path d="M0 -130 V-175 L44 -158 L0 -143" fill="#f43f5e" stroke="#0b1736" stroke-width="5"/></g>
+<path d="M0 800 V700 Q400 630 800 700 T1200 680 V800Z" fill="#047857" />
+<path d="M-20 60 Q300 220 620 90" fill="none" stroke="#0b1736" stroke-width="4"/>
+<path d="M-14.4 71.9 h38 L4.6 113.9Z" fill="#f43f5e" />
+<path d="M34.8 93.1 h38 L53.8 135.1Z" fill="#fbbf24" />
+<path d="M84.1 110.8 h38 L103.1 152.8Z" fill="#2563eb" />
+<path d="M133.3 125.1 h38 L152.3 167.1Z" fill="#ffffff" />
+<path d="M182.5 136 h38 L201.5 178Z" fill="#f43f5e" />
+<path d="M231.8 143.5 h38 L250.8 185.5Z" fill="#fbbf24" />
+<path d="M281 147.5 h38 L300 189.5Z" fill="#2563eb" />
+<path d="M330.2 148.1 h38 L349.2 190.1Z" fill="#ffffff" />
+<path d="M379.5 145.3 h38 L398.5 187.3Z" fill="#f43f5e" />
+<path d="M428.7 139 h38 L447.7 181Z" fill="#fbbf24" />
+<path d="M477.9 129.3 h38 L496.9 171.3Z" fill="#2563eb" />
+<path d="M527.2 116.1 h38 L546.2 158.1Z" fill="#ffffff" />
+<path d="M576.4 99.6 h38 L595.4 141.6Z" fill="#f43f5e" />
+<path d="M620 90 Q920 210 1220 40" fill="none" stroke="#0b1736" stroke-width="4"/>
+<path d="M626 99.5 h38 L645 141.5Z" fill="#f43f5e" />
+<path d="M676 115.5 h38 L695 157.5Z" fill="#fbbf24" />
+<path d="M726 127.4 h38 L745 169.4Z" fill="#2563eb" />
+<path d="M776 135.3 h38 L795 177.3Z" fill="#ffffff" />
+<path d="M826 139.2 h38 L845 181.2Z" fill="#f43f5e" />
+<path d="M876 139.1 h38 L895 181.1Z" fill="#fbbf24" />
+<path d="M926 134.9 h38 L945 176.9Z" fill="#2563eb" />
+<path d="M976 126.7 h38 L995 168.7Z" fill="#ffffff" />
+<path d="M1026 114.5 h38 L1045 156.5Z" fill="#f43f5e" />
+<path d="M1076 98.2 h38 L1095 140.2Z" fill="#fbbf24" />
+<path d="M1126 78 h38 L1145 120Z" fill="#2563eb" />
+<path d="M1176 53.7 h38 L1195 95.7Z" fill="#ffffff" />
+</svg>

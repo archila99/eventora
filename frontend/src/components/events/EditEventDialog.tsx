@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { events, type OwnEvent } from "../../api";
+import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { EventTextFields, titleProblem } from "./EventTextFields";
@@ -34,17 +35,17 @@ export function EditEventDialog({ event, onSaved, onClose }: { event: OwnEvent; 
   };
 
   return (
-    <Dialog title="Edit event" onClose={onClose}>
-      <form noValidate onSubmit={save} className="space-y-4">
+    <Dialog title="Edit event" onClose={onClose} wide>
+      <form noValidate onSubmit={save} className="space-y-5">
         <p className="text-sm text-muted-foreground">
           The venue, date, time and capacity can't be changed, because people may already have tickets. For another venue, date or time, cancel this event and create a new one.
         </p>
         <EventTextFields id={id} title={title} description={description} titleError={titleError} onTitle={(t) => { setTitle(t); setTitleError(undefined); }} onDescription={setDescription} />
         <ImageField id={`${id}-image`} value={imageUrl} onChange={setImageUrl} />
-        {error && <p role="alert" className="text-sm text-message-error">{error}</p>}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
-          <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>Go back</Button>
+        {error && <Alert kind="danger">{error}</Alert>}
+        <div className="flex flex-wrap justify-end gap-3">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>Go back</Button>
+          <Button type="submit" loading={busy}>{busy ? "Saving…" : "Save changes"}</Button>
         </div>
       </form>
     </Dialog>

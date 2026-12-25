@@ -2,13 +2,15 @@ import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MAX_SEARCH } from "../lib/limits";
 import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
+import { control } from "./ui/field";
 
 const PAUSE_MS = 300;
 
-type Props = { id: string; label: string; placeholder: string; value: string; onSearch: (text: string) => void; onDark?: boolean };
+type Props = { id: string; label: string; placeholder: string; value: string; onSearch: (text: string) => void; large?: boolean };
 
 /** A search field. It searches after a short pause in typing, or at once with Enter or the button. `value` is the search in use. */
-export function SearchBox({ id, label, placeholder, value, onSearch, onDark }: Props) {
+export function SearchBox({ id, label, placeholder, value, onSearch, large }: Props) {
   const [text, setText] = useState(value);
   const input = useRef<HTMLInputElement>(null);
   const current = useRef(value);
@@ -33,28 +35,22 @@ export function SearchBox({ id, label, placeholder, value, onSearch, onDark }: P
   }, [value]);
 
   return (
-    <form role="search" className="flex w-full min-w-0 flex-col gap-2 min-[420px]:flex-row" onSubmit={(e) => { e.preventDefault(); search(text); }}>
+    <form role="search" className="flex w-full min-w-0 gap-2" onSubmit={(e) => { e.preventDefault(); search(text); }}>
       <div className="relative min-w-0 flex-1">
         <label htmlFor={id} className="sr-only">{label}</label>
-        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-slate-500" />
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
         <input
           ref={input} id={id} type="text" enterKeyHint="search" autoComplete="off" maxLength={MAX_SEARCH} value={text} placeholder={placeholder}
-          onChange={(e) => setText(e.target.value)}
-          className={cn(
-            "h-11 w-full rounded-md border border-slate-300 bg-white pl-10 pr-11 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
-            onDark ? "focus-visible:ring-sky-300 focus-visible:ring-offset-[#0b1736]" : "focus-visible:ring-ring",
-          )}
+          onChange={(e) => setText(e.target.value)} className={cn(control(), "text-ellipsis pl-11 pr-11", large && "h-12 sm:h-14 sm:text-base")}
         />
         {text && (
-          <button
-            type="button" aria-label="Clear search" onClick={() => { setText(""); search(""); input.current?.focus(); }}
-            className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-md text-slate-500 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
-          >
+          <button type="button" aria-label="Clear search" onClick={() => { setText(""); search(""); input.current?.focus(); }}
+            className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md text-muted-foreground hover:text-foreground">
             <X aria-hidden="true" className="size-5" />
           </button>
         )}
       </div>
-      <button type="submit" className={cn("btn btn-strong h-11", onDark && "focus-visible:ring-sky-300")}>Search</button>
+      <Button type="submit" className={cn("px-3.5 sm:px-6", large && "h-12 sm:h-14 sm:text-base")}><Search aria-hidden="true" className="size-5 sm:hidden" /><span className="sr-only sm:not-sr-only">Search</span></Button>
     </form>
   );
 }

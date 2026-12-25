@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, expectFits, logIn, test } from "./fixtures";
+import { expect, expectFits, logIn, openFilters, openSection, rows, test } from "./fixtures";
 
 const box = (page: Page) => page.getByRole("textbox", { name: "Search events, artists or venues" });
 const posts = (page: Page) => page.locator("a[href^='/events/']");
@@ -62,6 +62,7 @@ test("filters by venue and dates, explains an empty result, and recovers from an
   const event = await newEvent();
   const { date, location } = await (await page.request.get(`/api/events/${event.id}`)).json();
   await page.goto("/");
+  await openFilters(page);
   await page.getByLabel("Venue", { exact: true }).selectOption(location.id);
   await expect(posts(page)).toHaveCount(1);
   await page.getByLabel("From date").fill(date);
@@ -100,11 +101,11 @@ test("administrators search each list, and the search stays while turning pages 
   await buyer.getByRole("link", { name: "Go to My reservations" }).click();
   await buyer.getByRole("button", { name: "Purchase now" }).click();
   await buyer.getByRole("button", { name: "Confirm purchase" }).click();
-  await expect(buyer.getByText("Purchase confirmed")).toBeVisible();
+  await expect(buyer.getByRole("dialog", { name: "Purchase confirmed" })).toBeVisible();
 
   await logIn(page, await newAccount("ADMIN"));
-  await page.goto("/admin");
-  const cards = page.locator(".card");
+  await page.goto("/admin/events");
+  const cards = rows(page);
   const field = (name: string) => page.getByRole("textbox", { name });
   await field("Search events").fill(unique(event.title));
   await expect(cards).toHaveCount(1);
@@ -112,20 +113,21 @@ test("administrators search each list, and the search stays while turning pages 
   await expect(cards).toContainText(event.id);
   await expectFits(page);
   for (const tab of ["Reservations", "Purchases"]) {
-    await page.getByRole("button", { name: tab }).click();
+    await openSection(page, tab);
     await field(`Search ${tab.toLowerCase()}`).fill(account.email);
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText(event.title);
     await expectFits(page);
   }
   await page.getByRole("button", { name: "Refund" }).click();
+  await page.getByRole("button", { name: "Refund this ticket" }).click();
   await expect(page.getByText("Ticket refunded")).toBeVisible();
   await expect(cards).toHaveCount(1); // the list was read again with the same search
-  await expect(cards).toContainText("REFUNDED");
-  await page.getByRole("button", { name: "Events", exact: true }).click();
+  await expect(cards).toContainText("Refunded");
+  await openSection(page, "Events");
   await expect(field("Search events")).toHaveValue(unique(event.title));
 
-  await page.getByRole("button", { name: "Users" }).click();
+  await openSection(page, "Users");
   await field("Search accounts").fill("nobody has this name");
   await expect(page.getByText("No accounts match “nobody has this name”.")).toBeVisible();
   await page.getByRole("button", { name: "Clear search" }).click();

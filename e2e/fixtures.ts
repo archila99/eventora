@@ -6,12 +6,11 @@ type Email = { template: string; data: { code?: string; url?: string } };
 
 /** Fails the test on script errors and on anything the content security policy blocks. */
 async function watch(context: BrowserContext, problems: string[]) {
-  // The tests must not depend on Google Fonts being reachable.
-  await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ body: "", contentType: "text/css" }));
   context.on("page", (page) => {
     page.on("pageerror", (error) => problems.push(error.message));
     // Chrome and api.ts also log refused requests, such as a wrong password. Each test checks those itself.
-    page.on("console", (m) => { if (m.type() === "error" && !/^(Failed to load resource|API \d{3} )/.test(m.text())) problems.push(m.text()); });
+    // Firefox reports a font whose download it cancelled because the page was left (NS_BINDING_ABORTED).
+    page.on("console", (m) => { if (m.type() === "error" && !/^(Failed to load resource|API \d{3} )|downloadable font: download failed.*status=2152398850/.test(m.text())) problems.push(m.text()); });
   });
 }
 
@@ -58,6 +57,8 @@ export async function logIn(page: Page, { email, password }: Account) {
   await page.locator("input[type=password]").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).not.toHaveURL(/login/);
+  // The first page has loaded too. Leaving sooner would cancel its files, which some browsers report as errors.
+  await expect(page.getByRole("heading", { level: 1 }).and(page.getByText(/^(?!Log in$)/))).toBeVisible();
 }
 
 const openMenu = (page: Page) =>
@@ -67,6 +68,24 @@ export async function logOut(page: Page) {
   await openMenu(page);
   const name = { name: "Log out", exact: true };
   await page.getByRole("menuitem", name).or(page.getByRole("button", name)).click();
+}
+
+/** The items of a list, such as reservations or tickets, that contain a text. */
+export const card = (page: Page, text: string) => page.getByRole("article").filter({ hasText: text });
+/** The rows of an administrator's table, without its heading. */
+export const rows = (page: Page, text = "") => page.getByRole("row").filter({ has: page.getByRole("cell"), hasText: text });
+
+/** Opens one of the pages in the side menu, which is folded away on a narrow screen. */
+export async function openSection(page: Page, name: string, menu = "Administration") {
+  if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: `${menu} menu` }).click();
+  await page.getByRole("navigation", { name: menu, exact: true }).getByRole("link", { name, exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+/** The filters on the home page are folded away on a phone. */
+export async function openFilters(page: Page) {
+  const button = page.getByRole("button", { name: /^Filters/ });
+  if (page.viewportSize()!.width < 640 && (await button.getAttribute("aria-expanded")) === "false") await button.click();
 }
 
 /** Opens a page that needs a session, and checks whether there is one. */

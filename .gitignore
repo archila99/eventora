@@ -12,6 +12,7 @@ node_modules/
 !/docs/AUTHENTICATION.md
 !/docs/AUTHORIZATION.md
 !/docs/DATABASE.md
+!/docs/FRONTEND.md
 !/docs/PERFORMANCE.md
 !/docs/TESTING.md
 

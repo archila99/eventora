@@ -1,11 +1,12 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, expectFits, logIn, test } from "./fixtures";
+import { expect, expectFits, logIn, openFilters, rows, test } from "./fixtures";
 
 /** Makes events on a day of their own and shows them. Other tests run at the same time, so later days are left out. */
 async function showDay(page: Page, request: APIRequestContext, count: number) {
   const { day, titles } = (await (await request.get(`/__test/events?count=${count}`)).json()) as { day: string; titles: string[] };
   await page.route(/\/api\/events\?.*fromDate=2090/, (route) => route.continue({ url: route.request().url().replace("fromDate=", "date=") }));
   await page.goto("/");
+  await openFilters(page);
   await page.getByLabel("From date").fill(day);
   return titles;
 }
@@ -52,6 +53,7 @@ test("past events are listed separately, and errors can be retried without losin
   const event = await newEvent();
   await page.goto("/");
   await expect(page.getByText(event.title)).toBeVisible();
+  await openFilters(page);
   await page.getByLabel("Show").selectOption("past");
   await expect(page.getByText("No past events.")).toBeVisible();
   await expect(page.getByText(event.title)).toHaveCount(0);
@@ -124,10 +126,9 @@ test("administrators turn pages, keep their filter, and never end up on an empty
     accounts = accounts.filter((a) => !route.request().url().includes(`/${a.id}/`));
     return route.fulfill({ json: { message: "ok", changed: true } });
   });
-  await page.goto("/admin");
-  await page.getByRole("button", { name: "Users" }).click();
+  await page.goto("/admin/users");
   await page.getByLabel("Show accounts").selectOption("all");
-  const cards = page.locator(".card").filter({ hasText: "Joined" });
+  const cards = rows(page);
   const next = page.getByRole("button", { name: "Next" });
   const previous = page.getByRole("button", { name: "Previous" });
   await expect(cards).toHaveCount(50);
