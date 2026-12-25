@@ -1,17 +1,22 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../AuthContext";
+import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../components/ui/card";
-import { Input } from "../components/ui/input";
+import { PasswordField, TextField } from "../components/ui/field";
+import { useTitle } from "../hooks/useTitle";
+import { AuthHeading } from "../layouts/AuthLayout";
 
 export default function Login() {
+  useTitle("Log in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  // Set only by our own links and redirects, never by the address.
+  const from = (useLocation().state as { from?: string } | null)?.from;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -19,7 +24,7 @@ export default function Login() {
     setLoading(true);
     try {
       await login(email, password);
-      navigate("/dashboard");
+      navigate(from ?? "/dashboard", { replace: !!from });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {
@@ -28,35 +33,15 @@ export default function Login() {
   };
 
   return (
-    <div className="mx-auto mt-6 w-full max-w-sm px-1 sm:mt-10">
-      <Card className="shadow-sm">
-        <CardHeader className="space-y-2">
-          <CardTitle>Log in</CardTitle>
-          <CardDescription>Access your Eventora account.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Email</label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Password</label>
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
-              <p className="text-xs text-muted-foreground">
-                <Link to="/forgot-password" className="underline">Forgot password?</Link>
-              </p>
-            </div>
-            <Button type="submit" className="w-full min-h-[44px] text-base" disabled={loading}>
-              {loading ? "Signing in…" : "Sign in"}
-            </Button>
-            <p className="text-sm text-muted-foreground">
-              Don&apos;t have an account? <Link to="/register">Register</Link>
-            </p>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+    <>
+      <AuthHeading title="Log in">Welcome back. Log in to book tickets and manage your events.</AuthHeading>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {error && <Alert kind="danger">{error}</Alert>}
+        <TextField id="email" label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
+        <PasswordField id="password" label="Password" value={password} onChange={setPassword} autoComplete="current-password" hint={<Link to="/forgot-password" className="link text-sm coarse:inline-block coarse:py-2">Forgot password?</Link>} />
+        <Button type="submit" className="w-full" loading={loading}>{loading ? "Signing in…" : "Sign in"}</Button>
+      </form>
+      <p className="mt-6 text-center text-sm text-muted-foreground">New to Eventora? <Link to="/register" className="link">Create an account</Link></p>
+    </>
   );
 }
