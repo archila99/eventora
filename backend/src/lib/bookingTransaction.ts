@@ -68,7 +68,7 @@ export async function lockEvent(tx: Prisma.TransactionClient, eventId: string): 
   return event;
 }
 
-export async function databaseNow(tx: Prisma.TransactionClient): Promise<Date> {
+export async function databaseNow(tx: Pick<Prisma.TransactionClient, "$queryRaw">): Promise<Date> {
   // CURRENT_TIMESTAMP is fixed at transaction start, which can precede a long lock wait.
   const [row] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
   return row.now;

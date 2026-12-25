@@ -8,6 +8,7 @@ import Home from "./pages/Home";
 import EventDetail from "./pages/EventDetail";
 import Dashboard from "./pages/Dashboard";
 import AdminDashboard from "./pages/AdminDashboard";
+import CreateEvent from "./pages/CreateEvent";
 import ArtistDashboard from "./pages/ArtistDashboard";
 import MyReservations from "./pages/MyReservations";
 import MyTickets from "./pages/MyTickets";
@@ -87,6 +88,14 @@ function AppRoutes() {
           element={
             <PrivateRoute roles={["ARTIST"]} requireVerified>
               <ArtistDashboard />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="artist/events/new"
+          element={
+            <PrivateRoute roles={["ARTIST"]} requireVerified>
+              <CreateEvent />
             </PrivateRoute>
           }
         />
