@@ -4,6 +4,7 @@ import { authorize, canCancelEvent, canChangeCapacity, canPurchaseReservation, c
 import { prisma } from "../lib/prisma.js";
 import { auditLog } from "../lib/audit.js";
 import { BookingError, bookingTransaction, databaseNow, lockEvent } from "../lib/bookingTransaction.js";
+import { bookedEvent } from "./eventView.js";
 import { MAX_TICKETS_PER_USER_PER_EVENT, MIN_TICKETS_PER_RESERVATION, RESERVATION_EXPIRY_MINUTES } from "../constants.js";
 
 // Lock order: User -> Event -> Reservation (id order for batches) -> Ticket -> Location; see locks.ts.
@@ -30,7 +31,8 @@ export async function createReservation(eventId: string, userId: string, quantit
   return bookingTransaction(async tx => {
     const actor = await lockActor(tx, userId);
     const event = await lockEvent(tx, eventId);
-    authorize(canReserveEvent(actor, event));
+    const now = await databaseNow(tx);
+    authorize(canReserveEvent(actor, event, now));
     const existing = await tx.reservation.findFirst({ where: { eventId, userId, status: "ACTIVE" } });
     if (existing) throw new BookingError(409, "You already have an active reservation for this event");
     const userTotal = await tx.ticket.count({ where: { eventId, status: { in: occupied }, OR: [{ userId }, { reservation: { userId } }] } });
@@ -39,12 +41,12 @@ export async function createReservation(eventId: string, userId: string, quantit
     }
     const taken = await tx.ticket.count({ where: { eventId, status: { in: occupied } } });
     if (taken + quantity > event.capacity) throw new BookingError(409, "Not enough tickets available");
-    const now = await databaseNow(tx);
-    const expiresAt = new Date(now.getTime() + RESERVATION_EXPIRY_MINUTES * 60000);
+    // Nobody can buy after the start, so a hold never promises to last longer.
+    const expiresAt = new Date(Math.min(now.getTime() + RESERVATION_EXPIRY_MINUTES * 60000, event.startsAt.getTime()));
     const reservation = await tx.reservation.create({ data: { eventId, userId, quantity, status: "ACTIVE", expiresAt } });
     await tx.ticket.createMany({ data: Array.from({ length: quantity }, () => ({ eventId, reservationId: reservation.id, status: "RESERVED" })) });
     await auditLog("RESERVATION_CREATED", "Reservation", reservation.id, userId, { quantity, expiresAt: expiresAt.toISOString() }, tx);
-    return tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: { event: { include: { location: true, timeSlot: true } } } });
+    return tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: { event: { select: bookedEvent } } });
   });
 }
 
@@ -55,10 +57,10 @@ export async function purchaseReservation(reservationId: string, userId: string)
     const actor = await lockActor(tx, userId);
     const event = await lockEvent(tx, candidate.eventId);
     const row = await lockReservation(tx, reservationId);
-    authorize(canPurchaseReservation(actor, row, event));
+    const now = await databaseNow(tx);
+    authorize(canPurchaseReservation(actor, row, event, now));
     if (row.status === "EXPIRED") return { expired: true as const };
     if (row.status !== "ACTIVE") throw new BookingError(409, "This reservation was already used");
-    const now = await databaseNow(tx);
     if (row.expiresAt <= now) {
       await expireLocked(tx, row);
       // Return an outcome so expiry and its audit commit. Reject HTTP purchase AFTER commit.
@@ -68,7 +70,7 @@ export async function purchaseReservation(reservationId: string, userId: string)
     if (changed.count !== row.quantity) throw new BookingError(409, "Reservation tickets are inconsistent");
     await tx.reservation.update({ where: { id: reservationId }, data: { status: "CONVERTED" } });
     await tx.verificationCode.deleteMany({ where: { reservationId } });
-    const tickets = await tx.ticket.findMany({ where: { reservationId }, include: { event: { include: { location: true, timeSlot: true } } } });
+    const tickets = await tx.ticket.findMany({ where: { reservationId }, include: { event: { select: bookedEvent } } });
     await auditLog("PURCHASE", "Reservation", reservationId, userId, { ticketIds: tickets.map(t => t.id) }, tx);
     return { expired: false as const, tickets };
   });
@@ -117,21 +119,39 @@ export async function refundTicket(ticketId: string, adminId: string) {
     const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
     if (!ticket) throw new BookingError(404, "Ticket not found");
     if (ticket.status !== "SOLD") throw new BookingError(409, "Only SOLD tickets can be refunded");
-    await tx.ticket.update({ where: { id: ticketId }, data: { status: "REFUNDED" } });
-    await auditLog("TICKET_REFUNDED", "Ticket", ticketId, adminId, undefined, tx);
+    await tx.ticket.update({ where: { id: ticketId }, data: { status: "REFUNDED", refundedAt: await databaseNow(tx), refundReason: "ADMIN_REFUND" } });
+    await auditLog("TICKET_REFUNDED", "Ticket", ticketId, adminId, { eventId: ticket.eventId }, tx);
   });
 }
 
-export async function cancelEvent(eventId: string, adminId: string) {
+/**
+ * Ends an event for good. The event, its bookings and its comments all stay; holds are released, sold
+ * tickets get a simulated refund, and the venue becomes free. The event lock decides races: a purchase
+ * that came first is refunded here, and one that comes later finds the event cancelled.
+ */
+export async function cancelEvent(eventId: string, actorId: string, reason: string) {
   return bookingTransaction(async tx => {
-    const actor = await lockActor(tx, adminId);
-    authorize(canCancelEvent(actor, await lockEvent(tx, eventId)));
-    await tx.$queryRaw`SELECT id FROM "Reservation" WHERE "eventId" = ${eventId} ORDER BY id FOR UPDATE`;
-    await tx.verificationCode.deleteMany({ where: { reservation: { eventId } } });
-    await tx.ticket.deleteMany({ where: { eventId } });
-    await tx.reservation.deleteMany({ where: { eventId } });
-    await tx.eventComment.deleteMany({ where: { eventId } });
-    await tx.event.delete({ where: { id: eventId } });
-    await auditLog("EVENT_CANCELLED", "Event", eventId, adminId, undefined, tx);
+    const actor = await lockActor(tx, actorId);
+    const event = await lockEvent(tx, eventId);
+    const now = await databaseNow(tx);
+    authorize(canCancelEvent(actor, event, now));
+    const held = await tx.$queryRaw<Array<{ id: string; userId: string; expiresAt: Date }>>`
+      SELECT id, "userId", "expiresAt" FROM "Reservation" WHERE "eventId" = ${eventId} AND status = 'ACTIVE' ORDER BY id FOR UPDATE`;
+    // A hold that ran out before the cancellation expired; the job just hadn't come round yet.
+    for (const row of held.filter(r => r.expiresAt <= now)) await expireLocked(tx, row);
+    const released = await releaseLocked(tx, held.filter(r => r.expiresAt > now).map(r => r.id), "EVENT_CANCELLED");
+    const refunded = await tx.ticket.updateMany({ where: { eventId, status: "SOLD" }, data: { status: "REFUNDED", refundedAt: now, refundReason: "EVENT_CANCELLED" } });
+    await tx.event.update({ where: { id: eventId }, data: { status: "CANCELLED", cancelledAt: now, cancelledById: actorId, cancellationReason: reason } });
+    const result = { reservationsReleased: released.reservations, ticketsReleased: released.tickets, ticketsRefunded: refunded.count };
+    await auditLog("EVENT_CANCELLED", "Event", eventId, actorId, { reason, ...result }, tx);
+    return result;
   });
+}
+
+/** Ends holds that are already locked, together with their event. Their tickets can be sold again. */
+async function releaseLocked(tx: Prisma.TransactionClient, ids: string[], cancellationReason: "EVENT_CANCELLED" | "ACCOUNT_DEACTIVATED") {
+  const tickets = await tx.ticket.updateMany({ where: { reservationId: { in: ids }, status: "RESERVED" }, data: { status: "CANCELLED" } });
+  const reservations = await tx.reservation.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELLED", cancellationReason } });
+  await tx.verificationCode.deleteMany({ where: { reservationId: { in: ids } } });
+  return { reservations: reservations.count, tickets: tickets.count };
 }

@@ -1,30 +1,25 @@
-import { useEffect, useState } from "react";
-import { events } from "../api";
-import type { EventItem } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { events, type OwnEvent } from "../api";
 import { CreateEventForm } from "../components/events/CreateEventForm";
-import { EventPost } from "../components/events/EventPost";
+import { OwnEventCard } from "../components/events/OwnEventCard";
 import { Button } from "../components/ui/button";
 
 export default function ArtistDashboard() {
-  const [list, setList] = useState<EventItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [list, setList] = useState<OwnEvent[] | null>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [showForm, setShowForm] = useState(false);
 
-  const refresh = (signal?: AbortSignal) => {
-    events
-      .myEvents(signal)
-      .then(setList)
-      .catch((err) => {
-        if ((err as { name?: string })?.name !== "AbortError") setList([]);
-      })
-      .finally(() => setLoading(false));
-  };
+  const refresh = useCallback((signal?: AbortSignal) => {
+    setError("");
+    events.myEvents(signal).then(setList).catch((err: Error) => { if (err.name !== "AbortError") setError("Your events could not be loaded. Please try again."); });
+  }, []);
 
   useEffect(() => {
     const ac = new AbortController();
     refresh(ac.signal);
     return () => ac.abort();
-  }, []);
+  }, [refresh]);
 
   return (
     <>
@@ -36,24 +31,19 @@ export default function ArtistDashboard() {
         <Button onClick={() => setShowForm(!showForm)}>{showForm ? "Close" : "New post"}</Button>
       </div>
       {showForm && (
-        <CreateEventForm
-          onSuccess={() => {
-            setShowForm(false);
-            refresh();
-          }}
-          onCancel={() => setShowForm(false)}
-        />
+        <CreateEventForm onSuccess={() => { setShowForm(false); setMessage("Event posted"); refresh(); }} onCancel={() => setShowForm(false)} />
       )}
-      <h3 className="mb-3 text-sm font-semibold text-muted-foreground">My events</h3>
-      {loading ? (
+      <p role="status" className="mb-3 text-sm text-message-success empty:hidden">{message}</p>
+      <h2 className="mb-3 text-sm font-semibold text-muted-foreground">My events</h2>
+      {error ? (
+        <p role="alert" className="text-sm text-message-error">{error} <button type="button" className="btn btn-secondary btn-sm" onClick={() => refresh()}>Retry</button></p>
+      ) : !list ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : list.length === 0 ? (
         <p className="text-sm text-muted-foreground">No events yet. Create your first post above.</p>
       ) : (
         <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
-          {list.map((e) => (
-            <EventPost key={e.id} e={e} viewerRole={"ARTIST"} />
-          ))}
+          {list.map((e) => <OwnEventCard key={e.id} event={e} onChanged={(text) => { if (text) setMessage(text); refresh(); }} />)}
         </div>
       )}
     </>

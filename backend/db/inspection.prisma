@@ -64,6 +64,10 @@ model Event {
   createdAt   DateTime
   updatedAt   DateTime
   cancelledAt DateTime?
+  startsAt           DateTime
+  endsAt             DateTime
+  cancelledById      String?
+  cancellationReason String?
 
   artist       User           @relation(fields: [artistId], references: [id])
   location     Location       @relation(fields: [locationId], references: [id])
@@ -93,6 +97,7 @@ model Reservation {
   userId    String
   quantity  Int
   status    String
+  cancellationReason String?
   expiresAt DateTime
   createdAt DateTime
   updatedAt DateTime
@@ -109,6 +114,8 @@ model Ticket {
   userId        String?
   status        String
   purchasedAt   DateTime?
+  refundedAt    DateTime?
+  refundReason  String?
   createdAt     DateTime
   updatedAt     DateTime
 

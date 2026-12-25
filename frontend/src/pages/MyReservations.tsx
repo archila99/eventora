@@ -78,11 +78,17 @@ export default function MyReservations() {
                       {r.event.location.name} · {r.event.date} · {r.event.timeSlot.name}
                     </p>
                     <p style={{ margin: "0.35rem 0 0 0", fontSize: "0.875rem" }}>
-                      {r.quantity} ticket(s) · Expires {new Date(r.expiresAt).toLocaleString()}
+                      {r.quantity} ticket(s){isActive && <> · Expires {new Date(r.expiresAt).toLocaleString()}</>}
                     </p>
                     <span className={"badge " + (isActive && !expired ? "badge-active" : "badge-expired")}>
                       {r.status}
                     </span>
+                    {r.event.status === "CANCELLED" && (
+                      <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                        The event was cancelled: {r.event.cancellationReason}
+                        {r.status === "CONVERTED" && " Your tickets show their refund under My tickets."}
+                      </p>
+                    )}
                   </div>
                   {isActive && !expired && !isPurchasing && (
                     <button

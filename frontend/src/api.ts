@@ -130,7 +130,33 @@ export interface EventItem {
   artist: { id: string; name: string; email?: string };
   location: { id: string; name: string; maxCapacity: number };
   timeSlot: { id: string; name: string; startTime: string; endTime: string };
+  startsAt: string;
+  endsAt: string;
+  /** Whether tickets can be reserved and bought right now, apart from how many are left. */
+  bookingOpen: boolean;
+  cancelledAt: string | null;
 }
+
+/** An event as its artist sees it. */
+export interface OwnEvent extends EventItem {
+  available: number;
+  tickets: { reserved: number; sold: number; refunded: number };
+  cancellationReason: string | null;
+  cancelledByAdmin: boolean;
+}
+
+export interface AdminEvent extends EventItem {
+  taken: number;
+  tickets: { reserved: number; sold: number; refunded: number };
+  cancellationReason: string | null;
+  cancelledBy: { id: string; name: string } | null;
+}
+
+/** What a ticket or reservation shows about its event. */
+export type BookedEvent = Pick<EventItem, "id" | "date" | "title" | "status" | "timeSlot" | "startsAt" | "endsAt" | "cancelledAt"> & {
+  cancellationReason: string | null;
+  location: { id: string; name: string };
+};
 
 export interface EventComment {
   id: string;
@@ -158,7 +184,10 @@ export const events = {
     description?: string;
     imageUrl?: string;
   }) => api<EventItem>("/events", { method: "POST", body: JSON.stringify(body) }),
-  myEvents: (signal?: AbortSignal) => api<EventItem[]>("/events/my/requests", signal ? { signal } : {}),
+  edit: (id: string, body: { title?: string; description?: string; imageUrl?: string }) =>
+    api<EventItem>("/events/" + id, { method: "PATCH", body: JSON.stringify(body) }),
+  cancel: (id: string, reason: string) => api<{ message: string }>("/events/" + id + "/cancel", { method: "POST", body: JSON.stringify({ reason }) }),
+  myEvents: (signal?: AbortSignal) => api<OwnEvent[]>("/events/my/requests", signal ? { signal } : {}),
 };
 
 export const comments = {
@@ -181,7 +210,8 @@ export const reservations = {
         quantity: number;
         status: string;
         expiresAt: string;
-        event: EventItem & { taken: number; available: number };
+        cancellationReason: "EVENT_CANCELLED" | "ACCOUNT_DEACTIVATED" | null;
+        event: BookedEvent;
       }>
     >("/reservations/my", signal ? { signal } : {}),
   create: (body: { eventId: string; quantity: number }) =>
@@ -195,7 +225,7 @@ export const reservations = {
       quantity: number;
       status: string;
       expiresAt: string;
-      event: EventItem;
+      event: BookedEvent;
       tickets: Array<{ id: string; status: string }>;
     }>("/reservations/" + id),
 };
@@ -207,7 +237,9 @@ export const tickets = {
         id: string;
         status: string;
         purchasedAt: string | null;
-        event: EventItem;
+        refundedAt: string | null;
+        refundReason: "EVENT_CANCELLED" | "ADMIN_REFUND" | null;
+        event: BookedEvent;
       }>
     >("/tickets/my", signal ? { signal } : {}),
   purchase: (reservationId: string) =>
@@ -215,8 +247,9 @@ export const tickets = {
 };
 
 export const admin = {
-  events: (signal?: AbortSignal) => api<EventItem[]>("/admin/events", signal ? { signal } : {}),
-  cancelEvent: (id: string) => api<{ message: string }>("/admin/events/" + id + "/cancel", { method: "POST" }),
+  events: (signal?: AbortSignal) => api<AdminEvent[]>("/admin/events", signal ? { signal } : {}),
+  cancelEvent: (id: string, reason: string) =>
+    api<{ message: string }>("/admin/events/" + id + "/cancel", { method: "POST", body: JSON.stringify({ reason }) }),
   overrideCapacity: (id: string, capacity: number) =>
     api<{ message: string; capacity: number }>("/admin/events/" + id + "/capacity", {
       method: "PATCH",

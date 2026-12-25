@@ -3,7 +3,8 @@ import express, { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { Role } from "../types.js";
-import { authMiddleware, requireEmailVerified, requireRole } from "../middleware/auth.js";
+import { authMiddleware, requireEmailVerified, requireRole, type AuthRequest } from "../middleware/auth.js";
+import { bookedEvent } from "../services/eventView.js";
 import { createReservation } from "../services/bookingService.js";
 import { MAX_TICKETS_PER_USER_PER_EVENT, MIN_TICKETS_PER_RESERVATION } from "../constants.js";
 
@@ -19,34 +20,10 @@ reservationsRouter.use(authMiddleware);
 reservationsRouter.use(requireRole(Role.USER));
 reservationsRouter.use(requireEmailVerified);
 
-reservationsRouter.get("/my", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-  const result = await prisma.$transaction(async tx => {
-    const list = await tx.reservation.findMany({
-      where: { userId: req.user!.userId },
-      include: {
-        event: {
-          select: {
-            id: true,
-            date: true,
-            capacity: true,
-            title: true,
-            status: true,
-            location: true,
-            timeSlot: true,
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-    const withAvailable = await Promise.all(
-      list.map(async (r) => {
-        const taken = await tx.ticket.count({ where: { eventId: r.eventId, status: { in: ["RESERVED", "SOLD"] } } });
-        return { ...r, event: { ...r.event, taken, available: r.event.capacity - taken } };
-      })
-    );
-    return withAvailable;
-  }, { isolationLevel: "RepeatableRead" });
-  return res.json(result);
+reservationsRouter.get("/my", asyncHandler(async (req: AuthRequest, res) => {
+  return res.json(await prisma.reservation.findMany({
+    where: { userId: req.user!.userId }, include: { event: { select: bookedEvent } }, orderBy: { createdAt: "desc" },
+  }));
 }));
 
 reservationsRouter.post("/", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
@@ -71,7 +48,7 @@ reservationsRouter.post("/", asyncHandler(async (req: express.Request & { user?:
 reservationsRouter.get("/:id", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
   const r = await prisma.reservation.findFirst({
     where: { id: req.params.id, userId: req.user!.userId },
-    include: { event: { include: { location: true, timeSlot: true } }, tickets: true },
+    include: { event: { select: bookedEvent }, tickets: true },
   });
   if (!r) return res.status(404).json({ error: "Reservation not found" });
   return res.json(r);

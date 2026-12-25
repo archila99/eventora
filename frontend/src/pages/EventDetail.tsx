@@ -64,7 +64,7 @@ export default function EventDetail() {
     setMessage(null);
     try {
       await reservations.create({ eventId: event.id, quantity: Number(quantity) });
-      setMessage({ type: "ok", text: `Reservation created. You have 10 minutes to complete purchase in My Reservations.` });
+      setMessage({ type: "ok", text: `Reservation created. Complete the purchase in My Reservations before it expires.` });
     } catch (err: unknown) {
       setMessage({ type: "error", text: err instanceof Error ? err.message : "Reservation failed" });
     } finally {
@@ -161,7 +161,7 @@ export default function EventDetail() {
             <span className="text-xs text-muted-foreground">{new Date(c.createdAt).toLocaleString()}</span>
           </div>
           <div className="flex items-center gap-2">
-            {user && c.userId !== user.id && (
+            {user && event?.status === "APPROVED" && c.userId !== user.id && (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -246,42 +246,39 @@ export default function EventDetail() {
           </div>
         </div>
       </div>
-      {event.status === "APPROVED" && event.available > 0 && (
+      {event.status === "CANCELLED" ? (
+        <p className="card text-sm">This event was cancelled. Tickets for it are no longer valid.</p>
+      ) : !event.bookingOpen ? (
+        <p className="card text-sm text-muted-foreground">Booking closed when this event started.</p>
+      ) : event.available > 0 && (
         <div className="card">
-          {user?.role === "USER" ? (
+          {!user ? (
+            <Link to="/login" className="btn btn-primary">Log in to reserve</Link>
+          ) : user.role === "USER" ? (
             <>
               <h3 className="mb-4 text-lg font-semibold">Reserve tickets</h3>
               <p className="mb-4 text-sm text-muted-foreground">
-                Max 2 tickets per user. Reservation holds for 10 minutes.
+                Max 2 tickets per user. A reservation holds for 10 minutes, or until the event starts.
               </p>
               <div className="form-group mb-4 max-w-[120px]">
-                <label>Quantity</label>
-                <select
-                  value={quantity}
-                  onChange={(e) => setQuantity(Number(e.target.value))}
-                >
+                <label htmlFor="quantity">Quantity</label>
+                <select id="quantity" value={quantity} onChange={(e) => setQuantity(Number(e.target.value))}>
                   {[1, 2].filter((n) => n <= event.available).map((n) => (
                     <option key={n} value={n}>{n}</option>
                   ))}
                 </select>
               </div>
               {message && (
-                <p className={"mb-4 text-sm " + (message.type === "error" ? "text-message-error" : "text-message-success")}>
+                <p role="status" className={"mb-4 text-sm " + (message.type === "error" ? "text-message-error" : "text-message-success")}>
                   {message.text}
                 </p>
               )}
-              {user ? (
-                <button type="button" className="btn btn-primary" onClick={handleReserve} disabled={reserving}>
-                  {reserving ? "Reserving…" : "Reserve tickets"}
-                </button>
-              ) : (
-                <Link to="/login" className="btn btn-primary">Log in to reserve</Link>
-              )}
+              <button type="button" className="btn btn-primary" onClick={handleReserve} disabled={reserving}>
+                {reserving ? "Reserving…" : "Reserve tickets"}
+              </button>
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              View only. Only user accounts can reserve and purchase tickets.
-            </p>
+            <p className="text-sm text-muted-foreground">View only. Only customer accounts can reserve and buy tickets.</p>
           )}
         </div>
       )}
@@ -309,7 +306,7 @@ export default function EventDetail() {
           </div>
         )}
 
-        {user ? (
+        {event.status !== "APPROVED" ? null : user ? (
           <form onSubmit={handlePostComment} className="mt-4">
             {commentError && (
               <p className="mb-3 text-sm text-message-error">

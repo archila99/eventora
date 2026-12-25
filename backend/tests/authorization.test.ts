@@ -43,8 +43,8 @@ test('publishing holds the venue: closing it waits, or the event is refused', as
 
 test('simultaneous posts for one place, or by one artist, give one event and a clear answer', async () => {
   const f = await make(); const other = await make();
-  for (const rival of [f.artist, other.artist]) {
-    const date = f.freeDate(rival === f.artist ? 1 : 2);
+  for (let day = 1; day <= 20; day++) {
+    const rival = day % 2 ? f.artist : other.artist; const date = f.freeDate(day);
     const replies = await Promise.all([f.artist, rival].map(a => send(a, 'POST', '/events', post(f, { date }))));
     assert.deepEqual(replies.map(r => r.status).sort(), [201, 409]);
   }
@@ -73,7 +73,7 @@ test('missing records and repeated requests get a clear answer, never a server e
   const f = await make(); const [user] = f.attendees;
   for (const [who, method, path, body] of [
     [f.admin, 'PATCH', '/locations/none', { name: 'x' }], [f.admin, 'DELETE', '/locations/none'], [f.admin, 'PATCH', '/time-slots/none', { name: 'x' }],
-    [f.admin, 'DELETE', '/time-slots/none'], [f.admin, 'POST', '/admin/events/none/cancel', {}], [f.admin, 'PATCH', '/admin/events/none/capacity', { capacity: 1 }],
+    [f.admin, 'DELETE', '/time-slots/none'], [f.admin, 'POST', '/admin/events/none/cancel', { reason: 'No such event' }], [f.admin, 'PATCH', '/admin/events/none/capacity', { capacity: 1 }],
     [f.admin, 'POST', '/admin/tickets/none/refund'], [f.admin, 'PATCH', '/admin/users/none/deactivate'], [user, 'POST', '/events/none/comments', { content: 'x' }],
     [user, 'DELETE', `/events/${f.event.id}/comments/none`], [user, 'POST', '/reservations', { eventId: 'none', quantity: 1 }], [user, 'POST', '/tickets/purchase/none'],
   ] as const) assert.equal((await send(who, method, path, body)).status, 404, `${method} ${path}`);

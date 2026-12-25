@@ -19,13 +19,14 @@ const MIGRATIONS = {
   '20261224140000_password_reset': '80e9b9a66ffd762d6b565489cca52b1d482c4ab268b513683bb2a560e7a81136',
   '20261224150000_account_rules': '790a7b9ca71e26f6152d6d4a835c83fca08f915197f7e8975f1dfa6735ae40e3',
   '20261224160000_drop_unused_auth_tables': '7af4fc1415ca8922d7a68056314d6d9cd21fbf9134f1804e0652013cdf6be0f6',
+  '20261225180000_event_lifecycle': 'fdcb34d42296b982637c3de688bd7b12ea5c1d2b8bcdefe8471453567bf6dfee',
 };
 const names = async (query: Promise<Array<{ name: string }>>) => (await query).map(r => r.name).sort();
 
 before(verifyDatabase);
 after(() => prisma.$disconnect());
 
-test('original migrations are unedited, recorded in order and finished', async () => {
+test('migrations are unedited, recorded in order and finished', async () => {
   const rows = await prisma.$queryRaw<Array<{ migration_name: string; checksum: string; done: boolean }>>`
     SELECT migration_name, checksum, finished_at IS NOT NULL AND rolled_back_at IS NULL AS done
     FROM _prisma_migrations ORDER BY started_at`;
@@ -35,10 +36,11 @@ test('original migrations are unedited, recorded in order and finished', async (
   });
 });
 
-test('all seven CHECK constraints exist and are validated', async () => {
+test('all CHECK constraints exist and are validated', async () => {
   assert.deepEqual(await names(prisma.$queryRaw`SELECT conname::text AS name FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype = 'c' AND convalidated`), [
-    'Event_capacity_positive', 'Reservation_quantity_range', 'Reservation_status_valid', 'Ticket_sold_owner', 'Ticket_status_valid', 'User_email_normalised', 'User_role_valid']);
+    'Event_cancellation_complete', 'Event_capacity_positive', 'Event_status_valid', 'Event_times_ordered', 'Reservation_cancellation_reason', 'Reservation_quantity_range',
+    'Reservation_status_valid', 'Ticket_refund_details', 'Ticket_sold_owner', 'Ticket_status_valid', 'User_email_normalised', 'User_role_valid']);
 });
 
 test('the one-active-reservation rule is a valid partial unique index', async () => {
@@ -52,12 +54,12 @@ test('the one-active-reservation rule is a valid partial unique index', async ()
 test('foreign keys, unique constraints and booking indexes exist', async () => {
   const foreignKeys = await names(prisma.$queryRaw`SELECT conname::text AS name FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype = 'f' AND convalidated`);
-  for (const key of ['AuditLog_userId', 'Event_artistId', 'Event_locationId', 'Event_timeSlotId', 'EventComment_eventId', 'EventComment_parentId',
+  for (const key of ['AuditLog_userId', 'Event_artistId', 'Event_cancelledById', 'Event_locationId', 'Event_timeSlotId', 'EventComment_eventId', 'EventComment_parentId',
     'EventComment_userId', 'PasswordResetToken_userId', 'Reservation_eventId', 'Reservation_userId', 'Session_userId', 'Ticket_eventId', 'Ticket_reservationId',
     'Ticket_userId', 'VerificationCode_reservationId', 'VerificationCode_userId']) assert.ok(foreignKeys.includes(`${key}_fkey`), key);
   const unique = await names(prisma.$queryRaw`SELECT indexrelid::regclass::text AS name FROM pg_index
     WHERE indisunique AND NOT indisprimary AND indrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`);
-  for (const key of ['User_email_key', 'Session_tokenHash_key', 'SignupChallenge_secretHash_key', 'PasswordResetToken_tokenHash_key', 'Event_locationId_date_timeSlotId_key',
+  for (const key of ['User_email_key', 'Session_tokenHash_key', 'SignupChallenge_secretHash_key', 'PasswordResetToken_tokenHash_key',
     'VerificationCode_reservationId_key']) assert.ok(unique.includes(`"${key}"`), key);
   const indexes = await names(prisma.$queryRaw`SELECT indexname::text AS name FROM pg_indexes WHERE schemaname = 'public'`);
   for (const key of ['Reservation_status_expiresAt_idx', 'Reservation_eventId_userId_idx', 'Ticket_eventId_status_idx', 'Ticket_reservationId_idx',
@@ -76,7 +78,12 @@ test('PostgreSQL itself rejects invalid records', async () => {
     await rejects(prisma.ticket.create({ data: { eventId, status: 'SOLD', userId: user } }), /Ticket_sold_owner/);
     await rejects(prisma.ticket.create({ data: { eventId, status: 'SOLD', purchasedAt: new Date() } }), /Ticket_sold_owner/);
     await rejects(prisma.ticket.create({ data: { eventId: randomUUID() } }), /Foreign key constraint/);
-    await rejects(prisma.event.create({ data: { artistId: f.artist.id, locationId: f.location.id, timeSlotId: f.slot.id, date: f.event.date, capacity: 1 } }), /Unique constraint/);
+    await rejects(prisma.event.create({ data: { artistId: f.attendees[0].id, locationId: f.location.id, timeSlotId: f.slot.id, date: f.event.date, startsAt: f.event.startsAt, endsAt: f.event.endsAt, capacity: 1 } }), /Event_venue_free/);
+    await rejects(prisma.event.update({ where: { id: eventId }, data: { endsAt: f.event.startsAt } }), /Event_times_ordered/);
+    await rejects(prisma.event.update({ where: { id: eventId }, data: { status: 'HIDDEN' } }), /Event_status_valid/);
+    await rejects(prisma.event.update({ where: { id: eventId }, data: { status: 'CANCELLED', cancelledAt: new Date() } }), /Event_cancellation_complete/);
+    await rejects(prisma.ticket.create({ data: { eventId, refundedAt: new Date(), refundReason: 'ADMIN_REFUND' } }), /Ticket_refund_details/);
+    await rejects(prisma.reservation.create({ data: { eventId, userId: user, quantity: 1, expiresAt, status: 'CANCELLED' } }), /Reservation_cancellation_reason/);
     await rejects(prisma.user.create({ data: { email: f.artist.email, name: 'x', role: 'USER', password: 'unused' } }), /Unique constraint/);
     await rejects(prisma.user.update({ where: { id: user }, data: { role: 'SUPERUSER' } }), /User_role_valid/);
     for (const email of [f.artist.email.toUpperCase(), ` ${f.artist.email}`]) await rejects(prisma.user.create({ data: { email, name: 'x', role: 'USER', password: 'unused' } }), /User_email_normalised/);

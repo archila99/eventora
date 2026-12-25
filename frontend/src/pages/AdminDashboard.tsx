@@ -1,18 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   admin,
   locations,
   timeSlots,
   users,
 } from "../api";
-import type { EventItem } from "../api";
+import type { AdminEvent } from "../api";
+import { EventStatus } from "../components/events/EventStatus";
+import { ReasonDialog, type ReasonRequest } from "../components/ui/dialog";
+import { hasStarted } from "../lib/dates";
 import type { User } from "../api";
 
 type Tab = "events" | "locations" | "slots" | "reservations" | "purchases" | "audit" | "users";
 
 export default function AdminDashboard() {
   const [tab, setTab] = useState<Tab>("events");
-  const [eventList, setEventList] = useState<EventItem[]>([]);
+  const [eventList, setEventList] = useState<AdminEvent[]>([]);
   const [locList, setLocList] = useState<Awaited<ReturnType<typeof locations.all>>>([]);
   const [slotList, setSlotList] = useState<Awaited<ReturnType<typeof timeSlots.all>>>([]);
   const [resList, setResList] = useState<unknown[]>([]);
@@ -57,10 +60,29 @@ export default function AdminDashboard() {
     return () => ac.abort();
   }, [tab]);
 
+  const messageTimer = useRef<ReturnType<typeof setTimeout>>();
   const notify = (type: "ok" | "error", text: string) => {
     setMessage({ type, text });
-    setTimeout(() => setMessage(null), 4000);
+    clearTimeout(messageTimer.current);
+    messageTimer.current = setTimeout(() => setMessage(null), type === "ok" ? 4000 : 10000);
   };
+
+  /** Runs a change, then reloads the list and says how it went. */
+  const run = async (work: () => Promise<unknown>, done: string) => {
+    try {
+      await work();
+      notify("ok", done);
+      load();
+      return true;
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Something went wrong");
+      return false;
+    }
+  };
+  const [asking, setAsking] = useState<ReasonRequest | null>(null);
+  /** As above, after asking for a reason. Its errors appear in the window. */
+  const ask = (request: Omit<ReasonRequest, "onConfirm">, work: (reason: string) => Promise<unknown>, done: string) =>
+    setAsking({ ...request, onConfirm: async (reason) => { await work(reason); notify("ok", done); load(); } });
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "events", label: "Events" },
@@ -79,10 +101,11 @@ export default function AdminDashboard() {
         <p>Manage locations, time slots, events, and view all reservations and purchases</p>
       </div>
       {message && (
-        <p className={"mb-4 " + (message.type === "error" ? "text-message-error" : "text-message-success")}>
+        <p role={message.type === "error" ? "alert" : "status"} className={"mb-4 " + (message.type === "error" ? "text-message-error" : "text-message-success")}>
           {message.text}
         </p>
       )}
+      {asking && <ReasonDialog {...asking} onClose={() => setAsking(null)} />}
       <div className="mb-6 flex flex-wrap gap-2">
         {tabs.map((t) => (
           <button
@@ -101,7 +124,7 @@ export default function AdminDashboard() {
             <p className="text-muted-foreground">Loading…</p>
           ) : (
             <div className="grid">
-              {eventList.map((e: EventItem & { taken?: number; available?: number }) => (
+              {eventList.map((e) => (
                 <div key={e.id} className="card" style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
                   <div>
                     <h4 style={{ margin: "0 0 0.5rem 0" }}>{e.title || "Concert"}</h4>
@@ -111,14 +134,20 @@ export default function AdminDashboard() {
                     <p style={{ margin: "0.35rem 0 0 0", fontSize: "0.875rem" }}>
                       Capacity: {e.taken ?? 0}/{e.capacity}
                     </p>
-                    <span className={"badge " + (e.status === "APPROVED" ? "badge-approve" : "badge-cancel")}>
-                      {e.status}
-                    </span>
+                    <EventStatus event={e} />
+                    {e.status === "CANCELLED" && (
+                      <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                        Cancelled by {e.cancelledBy?.name} on {new Date(e.cancelledAt!).toLocaleString()}: {e.cancellationReason} {e.tickets.refunded} tickets refunded (simulated).
+                      </p>
+                    )}
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-                    {e.status === "APPROVED" && (
-                      <button className="btn btn-danger btn-sm" onClick={async () => { await admin.cancelEvent(e.id); load(); notify("ok", "Event cancelled"); }}>
-                        Cancel / delete event
+                    {e.status === "APPROVED" && !hasStarted(e) && (
+                      <button className="btn btn-danger btn-sm" onClick={() => ask({
+                        title: `Cancel “${e.title || "Concert"}”?`, danger: true, confirmLabel: "Cancel this event", reasonLabel: "Reason, shown to the artist and ticket holders",
+                        explanation: `This can't be undone. ${e.tickets.sold} sold and ${e.tickets.reserved} reserved tickets will stop being valid. Sold tickets are marked as refunded; this is a simulation and no money moves.`,
+                      }, (reason) => admin.cancelEvent(e.id, reason), "Event cancelled")}>
+                        Cancel event
                       </button>
                     )}
                     {e.status === "APPROVED" && (
@@ -130,15 +159,12 @@ export default function AdminDashboard() {
                               min={e.taken ?? 0}
                               max={e.location.maxCapacity}
                               value={capacityOverride.value}
+                              aria-label="New capacity"
                               onChange={(ev) => setCapacityOverride((c) => (c ? { ...c, value: ev.target.value } : null))}
                               style={{ width: 80, padding: "0.4rem" }}
                             />
                             <button className="btn btn-primary btn-sm" onClick={async () => {
-                              if (!capacityOverride || capacityOverride.id !== e.id) return;
-                              await admin.overrideCapacity(e.id, Number(capacityOverride.value));
-                              setCapacityOverride(null);
-                              load();
-                              notify("ok", "Capacity updated");
+                              if (await run(() => admin.overrideCapacity(e.id, Number(capacityOverride.value)), "Capacity updated")) setCapacityOverride(null);
                             }}>
                               Set
                             </button>
@@ -176,11 +202,9 @@ export default function AdminDashboard() {
               className="card mb-6 max-w-md"
               onSubmit={async (ev) => {
                 ev.preventDefault();
-                await locations.create(locForm);
+                if (!(await run(() => locations.create(locForm), "Location created"))) return;
                 setLocForm({ name: "", maxCapacity: 100 });
                 setShowLocForm(false);
-                load();
-                notify("ok", "Location created");
               }}
             >
               <div className="form-group mb-4">
@@ -216,7 +240,7 @@ export default function AdminDashboard() {
                 <div key={l.id} className="card flex items-center justify-between">
                   <span>{l.name} — max {l.maxCapacity} {!l.isActive && "(inactive)"}</span>
                   {l.isActive && (
-                    <button className="btn btn-danger btn-sm" onClick={async () => { await locations.deactivate(l.id); load(); notify("ok", "Deactivated"); }}>Deactivate</button>
+                    <button className="btn btn-danger btn-sm" onClick={() => run(() => locations.deactivate(l.id), "Deactivated")}>Deactivate</button>
                   )}
                 </div>
               ))}
@@ -242,11 +266,9 @@ export default function AdminDashboard() {
               className="card mb-6 max-w-md"
               onSubmit={async (ev) => {
                 ev.preventDefault();
-                await timeSlots.create(slotForm);
+                if (!(await run(() => timeSlots.create(slotForm), "Time slot created"))) return;
                 setSlotForm({ name: "", startTime: "13:00", endTime: "17:00" });
                 setShowSlotForm(false);
-                load();
-                notify("ok", "Time slot created");
               }}
             >
               <div className="form-group mb-4">
@@ -289,7 +311,7 @@ export default function AdminDashboard() {
                 <div key={s.id} className="card flex items-center justify-between">
                   <span>{s.name} — {s.startTime}–{s.endTime} {!s.isActive && "(inactive)"}</span>
                   {s.isActive && (
-                    <button className="btn btn-danger btn-sm" onClick={async () => { await timeSlots.deactivate(s.id); load(); notify("ok", "Deactivated"); }}>Deactivate</button>
+                    <button className="btn btn-danger btn-sm" onClick={() => run(() => timeSlots.deactivate(s.id), "Deactivated")}>Deactivate</button>
                   )}
                 </div>
               ))}
@@ -318,7 +340,7 @@ export default function AdminDashboard() {
                     <strong>Ticket {t.id.slice(0, 8)}…</strong> — {t.user?.name} ({t.user?.email}) · {t.event?.date} {t.event?.title ? `· ${t.event.title}` : ""}
                   </div>
                   {t.status === "SOLD" && (
-                    <button className="btn btn-danger btn-sm" onClick={async () => { await admin.refundTicket(t.id); load(); notify("ok", "Ticket refunded"); }}>
+                    <button className="btn btn-danger btn-sm" onClick={() => run(() => admin.refundTicket(t.id), "Ticket refunded")}>
                       Refund
                     </button>
                   )}
@@ -347,7 +369,7 @@ export default function AdminDashboard() {
               <div key={u.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
                 <span className="min-w-0 [overflow-wrap:anywhere]">{u.name}[{u.role.toLowerCase()}] — {u.email}</span>
                 {u.role !== "ADMIN" && (
-                  <button className="btn btn-danger btn-sm shrink-0" onClick={async () => { await admin.deactivateUser(u.id); load(); notify("ok", "User deactivated"); }}>Deactivate</button>
+                  <button className="btn btn-danger btn-sm shrink-0" onClick={() => run(() => admin.deactivateUser(u.id), "User deactivated")}>Deactivate</button>
                 )}
               </div>
             ))}

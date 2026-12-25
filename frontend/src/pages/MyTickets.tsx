@@ -23,7 +23,7 @@ export default function MyTickets() {
     <>
       <div className="page-header">
         <h1>My tickets</h1>
-        <p>Your purchased tickets</p>
+        <p>Every ticket you bought, including refunded ones</p>
       </div>
       {loading ? (
         <p className="text-muted-foreground">Loading…</p>
@@ -40,7 +40,15 @@ export default function MyTickets() {
               <p className="mt-1.5 text-sm">
                 Purchased {t.purchasedAt ? new Date(t.purchasedAt).toLocaleString() : "—"}
               </p>
-              <span className="badge badge-sold">SOLD</span>
+              {t.status === "SOLD" ? <span className="badge badge-sold">SOLD</span> : (
+                <>
+                  <span className="badge badge-cancel">REFUNDED</span>
+                  <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                    {t.refundReason === "EVENT_CANCELLED" ? `The event was cancelled: ${t.event.cancellationReason}` : "An administrator refunded this ticket."}
+                    {" "}This ticket is no longer valid. The refund is simulated; no money moved.
+                  </p>
+                </>
+              )}
             </div>
           ))}
         </div>

@@ -53,7 +53,7 @@ async function invariant(f: Awaited<ReturnType<typeof fixture>>) {
   for (const r of reservations) {
     const associated = tickets.filter(t => t.reservationId === r.id);
     assert.equal(associated.length, r.quantity);
-    const allowed = r.status === 'ACTIVE' ? ['RESERVED'] : r.status === 'EXPIRED' ? ['EXPIRED'] : ['SOLD', 'REFUNDED'];
+    const allowed = r.status === 'ACTIVE' ? ['RESERVED'] : r.status === 'EXPIRED' ? ['EXPIRED'] : r.status === 'CANCELLED' ? ['CANCELLED'] : ['SOLD', 'REFUNDED'];
     assert.ok(associated.every(t => allowed.includes(t.status)), `ticket states agree with ${r.status}`);
     if (r.status === 'CONVERTED') assert.ok(associated.every(t => t.userId === r.userId && t.purchasedAt !== null));
     const logs = await prisma.auditLog.findMany({ where: { entityId: r.id } });
@@ -307,16 +307,16 @@ test('related writers: duplicate refunds, cancellation versus purchase, unrelate
   assert.equal(await prisma.auditLog.count({ where: { entityId: sold[0].id, action: 'TICKET_REFUNDED' } }), 1);
   const next = await createReservation(f.event.id, f.attendees[1].id, 1);
   const control = pauseFirstEventLock();
-  const cancel = request(f.admin, `/admin/events/${f.event.id}/cancel`, {});
+  const cancel = request(f.admin, `/admin/events/${f.event.id}/cancel`, { reason: 'Test cancellation' });
   await control.entered;
   const purchase = request(f.attendees[1], `/tickets/purchase/${next.id}`, {});
   // No global mutex: a different event can complete while this event is locked.
   const independent = await make(1);
   assert.equal((await reserve(independent, 0)).status, 201);
   control.release();
-  assert.equal((await cancel).status, 200); assert.equal((await purchase).status, 404); hook = undefined;
-  assert.equal(await prisma.ticket.count({ where: { eventId: f.event.id } }), 0);
-  t.diagnostic('one refund/audit, cancellation removes bookings atomically, unrelated event remains independent');
+  assert.equal((await cancel).status, 200); assert.equal((await purchase).status, 409); hook = undefined;
+  assert.deepEqual((await prisma.ticket.findMany({ where: { eventId: f.event.id } })).map(t => t.status).sort(), ['CANCELLED', 'REFUNDED']);
+  t.diagnostic('one refund/audit, cancellation ends bookings atomically and keeps them, unrelated event remains independent');
 });
 
 test('database guards reject invalid quantities, ownerless sold tickets and duplicate active reservations', async () => {

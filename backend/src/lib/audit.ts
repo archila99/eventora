@@ -16,3 +16,9 @@ export async function auditLog(
     data: { action, entityType, entityId, userId, details: details && JSON.stringify(details) },
   });
 }
+
+/** Only what really changes, as { field: { from, to } }. */
+export function difference(before: Record<string, unknown>, changes: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(changes).filter(([key, to]) => to !== undefined && to !== before[key])
+    .map(([key, to]) => [key, { from: before[key], to }])) as Prisma.InputJsonObject;
+}
