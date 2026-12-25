@@ -1,20 +1,37 @@
+import { createHash } from "crypto";
 import { z } from "zod";
+import { RequestError } from "./requestError.js";
 
 /** The most records that one reply may contain, whatever the list. Comments have their own limit. */
 export const MAX_PAGE = 100;
 
-/** Where a page ended: the time that the list is sorted by, and the ID, which decides between equal times. */
-export type Position = { at: Date; id: string };
+/**
+ * Where a page ended: the time that the list is sorted by, and the ID, which decides between equal times.
+ * `of` identifies the filters of the list, and is missing for a list without any.
+ */
+export type Position = { at: Date; id: string; of?: string };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 
-const PLACE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z) ([\w-]{1,100})$/;
-const encode = ({ at, id }: Position) => Buffer.from(`${at.toISOString()} ${id}`).toString("base64url");
+const PLACE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z) ([\w-]{1,100})(?: ([0-9a-f]{12}))?$/;
+const encode = ({ at, id, of }: Position) => Buffer.from(`${at.toISOString()} ${id}${of ? ` ${of}` : ""}`).toString("base64url");
 
 function decode(cursor: string): Position | null {
-  const [, time, id] = PLACE.exec(Buffer.from(cursor, "base64url").toString("latin1")) ?? [];
+  const [, time, id, of] = PLACE.exec(Buffer.from(cursor, "base64url").toString("latin1")) ?? [];
   const at = new Date(time ?? NaN);
+  const position = { at, id, ...(of && { of }) };
   // Encoding it again must give the same text: no impossible date, stray character or second spelling.
-  return !Number.isNaN(at.getTime()) && encode({ at, id }) === cursor ? { at, id } : null;
+  return !Number.isNaN(at.getTime()) && encode(position) === cursor ? position : null;
+}
+
+/**
+ * Identifies the filters of a list, for its cursors. Give it only those that are set to something other than their default.
+ * Refuses a cursor that belongs to other filters, because continuing there would silently leave records out.
+ */
+export function sameList(filters: Record<string, string | string[] | undefined>, cursor?: Position): string | undefined {
+  const set = Object.entries(filters).filter(([, value]) => value !== undefined).sort(([a], [b]) => (a < b ? -1 : 1));
+  const of = set.length ? createHash("sha256").update(JSON.stringify(set)).digest("hex").slice(0, 12) : undefined;
+  if (cursor && cursor.of !== of) throw new RequestError(400, "cursor: This page belongs to a list with other filters. Start again from the first one.");
+  return of;
 }
 
 /**
@@ -44,9 +61,9 @@ export function beyond<Where extends object>(where: Where, field: "startsAt" | "
   return { AND: [where, { [field]: { [from]: at }, OR: [{ [field]: { [after]: at } }, { [field]: at, id: { [after]: id } }] }] };
 }
 
-/** One page of rows. Ask the database for `limit + 1`: the extra one only tells whether there is more. */
-export function toPage<Row extends { id: string }, T>(rows: Row[], limit: number, at: (row: Row) => Date, present: (row: Row) => T): Page<T> {
+/** One page of rows. Ask the database for `limit + 1`: the extra one only tells whether there is more. `of` comes from `sameList`. */
+export function toPage<Row extends { id: string }, T>(rows: Row[], limit: number, at: (row: Row) => Date, present: (row: Row) => T, of?: string): Page<T> {
   const items = rows.slice(0, limit);
   const last = items.at(-1);
-  return { items: items.map(present), nextCursor: rows.length > limit && last ? encode({ at: at(last), id: last.id }) : null };
+  return { items: items.map(present), nextCursor: rows.length > limit && last ? encode({ at: at(last), id: last.id, of }) : null };
 }

@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 
-type Props = { items: unknown[] | null; next: string | null; pages: number; busy: boolean; error: Error | null; loadMore: () => void; label: string };
+type Props = { items: unknown[] | null; next: string | null; pages: number; busy: boolean; error: Error | null; loadMore: () => void; label: string; always?: boolean };
 
-/** Goes below a list from usePages, and shows nothing while one page is enough. `label` names the records, such as "events". */
-export function LoadMore({ items, next, pages, busy, error, loadMore, label }: Props) {
+/** Goes below a list from usePages, and shows nothing while one page is enough, unless `always` is set. `label` names the records, such as "events". */
+export function LoadMore({ items, next, pages, busy, error, loadMore, label, always }: Props) {
   const count = useRef<HTMLParagraphElement>(null);
   const pressed = useRef(false);
   // The button goes away with the last page. Keyboard users continue from here instead of the top of the page.
@@ -13,7 +13,7 @@ export function LoadMore({ items, next, pages, busy, error, loadMore, label }: P
     if (!next) count.current?.focus();
   }, [busy, next]);
 
-  if (!items || (!next && !error && pages === 1)) return null;
+  if (!items || (!next && !error && pages === 1 && !always)) return null;
   return (
     <div className="flex flex-col items-center gap-3 py-4">
       {error && <p role="alert" className="text-sm text-message-error">Some {label} could not be loaded. Please try again.</p>}
@@ -24,7 +24,7 @@ export function LoadMore({ items, next, pages, busy, error, loadMore, label }: P
         </button>
       )}
       <p ref={count} role="status" tabIndex={-1} className="text-sm text-muted-foreground">
-        {next ? `Showing ${items.length} ${label}` : `Showing all ${items.length} ${label}`}
+        {next ? `Showing ${items.length} ${label}` : items.length === 1 ? `Showing 1 ${label.replace(/s$/, "")}` : `Showing all ${items.length} ${label}`}
       </p>
     </div>
   );

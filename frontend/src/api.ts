@@ -208,7 +208,7 @@ export interface EventComment {
 }
 
 export const events = {
-  list: (params: { when?: "upcoming" | "past"; date?: string; fromDate?: string; cursor?: string }, signal?: AbortSignal) =>
+  list: (params: { when?: "upcoming" | "past"; search?: string; locationId?: string; date?: string; fromDate?: string; toDate?: string; cursor?: string }, signal?: AbortSignal) =>
     api<Page<EventItem>>("/events" + query(params), signal ? { signal } : {}),
   get: (id: string, signal?: AbortSignal) =>
     api<EventItem & { taken: number; available: number }>("/events/" + id, signal ? { signal } : {}),
