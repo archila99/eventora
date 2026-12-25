@@ -1,53 +1,34 @@
+import { Ticket } from "lucide-react";
 import { useCallback } from "react";
+import { Link } from "react-router-dom";
 import { tickets } from "../api";
+import { TicketCard } from "../components/booking/TicketCard";
 import { LoadMore } from "../components/LoadMore";
-import { usePages } from "../lib/usePages";
+import { LoadFailed } from "../components/ui/alert";
+import { Button } from "../components/ui/button";
+import { EmptyState } from "../components/ui/empty-state";
+import { PageHeader } from "../components/ui/page-header";
+import { Skeleton } from "../components/ui/skeleton";
+import { usePages } from "../hooks/usePages";
+import { useTitle } from "../hooks/useTitle";
 
 export default function MyTickets() {
+  useTitle("My tickets");
   const list = usePages(useCallback((cursor, signal) => tickets.my(cursor, signal), []));
 
   return (
     <>
-      <div className="page-header">
-        <h1>My tickets</h1>
-        <p>Every ticket you bought, including refunded ones. Purchases and refunds are simulated: no money moves.</p>
-      </div>
-      {!list.items && list.error ? (
-        <p role="alert" className="text-sm text-message-error">Your tickets could not be loaded. <button type="button" className="btn btn-secondary btn-sm" onClick={list.reload}>Retry</button></p>
-      ) : !list.items ? (
-        <p className="text-muted-foreground">Loading…</p>
-      ) : list.items.length === 0 ? (
-        <p className="text-muted-foreground">No purchased tickets yet.</p>
-      ) : (
-        <div className="grid">
-          {list.items.map((t) => (
-            <div key={t.id} className="card">
-              <h3 className="mb-2 font-semibold">{t.event.title || "Concert"}</h3>
-              <p className="text-sm text-muted-foreground">
-                {t.event.location.name} · {t.event.date} · {t.event.timeSlot.name} ({t.event.timeSlot.startTime}–{t.event.timeSlot.endTime})
-              </p>
-              <p className="mt-1.5 text-sm">
-                Purchased {t.purchasedAt ? new Date(t.purchasedAt).toLocaleString() : "—"}
-              </p>
-              {t.status === "SOLD" ? (
-                <>
-                  <span className="badge badge-sold">SOLD</span>
-                  {t.event.unavailable && <p className="mt-1.5 text-sm text-muted-foreground">This event's page is not available at the moment. Your ticket is still valid.</p>}
-                </>
-              ) : (
-                <>
-                  <span className="badge badge-cancel">REFUNDED</span>
-                  <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                    {t.refundReason === "EVENT_CANCELLED" ? `The event was cancelled: ${t.event.cancellationReason}` : "An administrator refunded this ticket."}
-                    <span className="block">This ticket is no longer valid. The refund is simulated; no money moved.</span>
-                  </p>
-                </>
-              )}
-            </div>
-          ))}
-          <LoadMore {...list} label="tickets" />
-        </div>
-      )}
+      <PageHeader title="My tickets">Every ticket you bought, including refunded ones. Purchases and refunds are simulated: no money moves.</PageHeader>
+      {!list.items && list.error ? <LoadFailed onRetry={list.reload}>Your tickets could not be loaded.</LoadFailed>
+        : !list.items ? <Skeleton label="Loading your tickets…" />
+        : list.items.length === 0 ? (
+          <EmptyState icon={Ticket} title="No tickets yet" action={<Button asChild><Link to="/">Discover events</Link></Button>}>Tickets appear here once you complete the purchase of a reservation.</EmptyState>
+        ) : (
+          <>
+            <ul className="space-y-4">{list.items.map((t) => <li key={t.id}><TicketCard ticket={t} /></li>)}</ul>
+            <LoadMore {...list} label="tickets" />
+          </>
+        )}
     </>
   );
 }
