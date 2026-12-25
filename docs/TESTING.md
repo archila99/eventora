@@ -68,14 +68,14 @@ All tests share one network address, so repeating them more than twice in one ru
 
 ## Latest full run
 
-Commit `081c9c5`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
+Commit `89dd4fb`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
 the commits that follow it only update documentation or merge.
 
 - 57 of 57 tests without a database passed.
-- 120 of 120 database tests passed.
+- 125 of 125 database tests passed.
 - 28 of 28 browser tests passed.
 - Type checks and both production builds passed.
-- `npm ci` in a new checkout, without reusing installed packages, also passed on `d811147`, which has the same lock files.
+- `npm ci` in a new checkout, without reusing installed packages, also passed on the same commit.
 
 **Emails** are captured by a simulated provider in all automated tests. Real delivery through Resend was checked by hand on
 25 December 2026: sign-up code, reset link and password-change notice.
