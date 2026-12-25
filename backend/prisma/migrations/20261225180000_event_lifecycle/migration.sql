@@ -1,6 +1,6 @@
 -- Cancelling an event keeps it, its bookings and its tickets, and says who did it and why.
 -- Existing rows are kept. Rows that break a new rule stop the migration instead of being repaired.
-BEGIN;
+-- PostgreSQL runs this file as one transaction. An explicit BEGIN would hide the reason for a failure.
 -- Trusted since PostgreSQL 13, so the schema owner may install it. Needed by the overlap rule below.
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
@@ -41,4 +41,3 @@ ALTER TABLE "Ticket" DROP CONSTRAINT "Ticket_status_valid";
 ALTER TABLE "Ticket" ADD CONSTRAINT "Ticket_status_valid" CHECK (status IN ('RESERVED', 'SOLD', 'REFUNDED', 'EXPIRED', 'CANCELLED'));
 ALTER TABLE "Ticket" ADD CONSTRAINT "Ticket_refund_details" CHECK (("refundedAt" IS NULL) = ("refundReason" IS NULL)
   AND ("refundReason" IS NULL OR status = 'REFUNDED' AND "refundReason" IN ('EVENT_CANCELLED', 'ADMIN_REFUND')));
-COMMIT;

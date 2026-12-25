@@ -12,7 +12,7 @@ VITE_API_URL=http://localhost:3001 npm run build
 ```
 
 `npm run typecheck` covers the backend and its tests; the frontend is type-checked as part of the build. `npm test` covers
-configuration rules, refused requests, security headers, password rules, the administrator prompt, seed safeguards, and a check that no secrets are tracked in Git.
+configuration rules, permission policies, UK clock changes, refused requests, security headers, password rules, the administrator prompt, seed safeguards, and a check that no secrets are tracked in Git.
 
 ## With a database
 
@@ -35,10 +35,20 @@ Run one suite by name:
 |---|---|---|
 | `npm run test:concurrency` | 13 | Last-ticket races, purchase against expiry, capacity changes, rollback, deadlock retry |
 | `npm run test:integration -- auth` | 19 | Password guessing, limits behind a proxy, session limits, logout, deactivation, overlapping logins, requests from other sites |
+| `npm run test:integration -- permissions` | 4 | Every endpoint for seven kinds of people, refused requests that must change nothing, forged fields. Fails if an endpoint is missing |
+| `npm run test:integration -- authorization` | 7 | Changes that overlap a deactivation, venue closure, rollback when the audit record fails, repeated requests |
+| `npm run test:integration -- lifecycle` | 8 | Cancelling, simulated refunds, editing, the exact start time, cancelling against booking in both orders |
+| `npm run test:integration -- moderation` | 9 | Hiding and restoring events and comments, withdrawal, leaks of hidden text, overlapping decisions |
+| `npm run test:integration -- accounts` | 8 | Deactivation, released reservations, reactivation, overlapping changes, many at once |
+| `npm run test:integration -- integrity` | 9 | Impossible dates, double bookings, venue changes, limits under parallel requests |
+| `npm run test:integration -- upgrade` | 1 | A filled Phase 2 database: refused upgrade, recovery, comparison of every old value, then the real server with its restricted role |
 | `npm run test:integration -- signup` | 15 | Codes, takeover attempts, parallel guesses, limits, failed emails, cleanup |
 | `npm run test:integration -- password` | 11 | Reset links, changing a password, leaked passwords, hash upgrades |
 | `npm run test:integration -- admin` | 8 | First administrator, concurrent runs, rollback, no administrator through registration |
 | `npm run test:integration -- database` | 8 | Migrations, constraints, indexes and role permissions |
+
+Overlapping requests are arranged without delays: the first is stopped just before it commits, and continues once PostgreSQL reports that
+the second is waiting for it. Deadlines use a clock that the tests control.
 
 Set `CONCURRENCY_ITERATIONS=100` to repeat the last-ticket race more often.
 
@@ -50,22 +60,22 @@ With `TEST_DATABASE_URL` set as above and Google Chrome installed:
 npm run test:browser
 ```
 
-This builds the frontend, serves it with the API on port 3997, and runs eleven [Playwright](https://playwright.dev) tests, each at desktop
-size and at a phone width of 320 pixels. They cover browsing, reserving and buying, the artist and administrator pages, sign-up,
-password reset and change, several tabs, logout, and the session list. Any script error, or anything blocked by the content security policy, fails the test. Emails stay in memory.
+This builds the frontend, serves it with the API on port 3997, and runs fourteen [Playwright](https://playwright.dev) tests, each at desktop
+size and at a phone width of 320 pixels. They cover browsing, reserving and buying, publishing, editing and cancelling events, refund history, moderation of events and comments,
+account deactivation and reactivation, sign-up, password reset and change, several tabs, logout, and the session list. Any script error, or anything blocked by the content security policy, fails the test. Emails stay in memory.
 
 All tests share one network address, so repeating them more than twice in one run reaches the limit on sign-ups.
 
 ## Latest full run
 
-Commit `80992a2`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
+Commit `081c9c5`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
 the commits that follow it only update documentation or merge.
 
-- 47 of 47 tests without a database passed.
-- 74 of 74 database tests passed.
-- 22 of 22 browser tests passed.
+- 57 of 57 tests without a database passed.
+- 120 of 120 database tests passed.
+- 28 of 28 browser tests passed.
 - Type checks and both production builds passed.
-- `npm ci` in a new checkout, without reusing installed packages, also passed on `2f02d50`, which has the same lock files.
+- `npm ci` in a new checkout, without reusing installed packages, also passed on `d811147`, which has the same lock files.
 
 **Emails** are captured by a simulated provider in all automated tests. Real delivery through Resend was checked by hand on
 25 December 2026: sign-up code, reset link and password-change notice.

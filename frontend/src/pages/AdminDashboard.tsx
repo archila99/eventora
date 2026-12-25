@@ -137,7 +137,8 @@ export default function AdminDashboard() {
                     <EventStatus event={e} />
                     {e.status === "CANCELLED" && (
                       <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                        Cancelled by {e.cancelledBy?.name} on {new Date(e.cancelledAt!).toLocaleString()}: {e.cancellationReason} {e.tickets.refunded} tickets refunded (simulated).
+                        Cancelled by {e.cancelledBy?.name} on {new Date(e.cancelledAt!).toLocaleString()}: {e.cancellationReason}
+                        <span className="block">{e.tickets.refunded} tickets refunded (simulated).</span>
                       </p>
                     )}
                     {e.hiddenAt && (

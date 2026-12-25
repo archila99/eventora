@@ -40,8 +40,7 @@ export function useApi() {
   afterEach(async () => {
     intercept = undefined; clock = undefined; cookies.clear();
     await prisma.authThrottle.deleteMany();
-    // Latest first: customers of an earlier one may have booked a later one's event.
-    for (const f of owned.splice(0).reverse()) await cleanup(f);
+    await cleanup(...owned.splice(0));
   });
   after(async () => { server?.close(); rmSync(uploadsDir, { recursive: true, force: true }); await prisma.$disconnect(); });
 }

@@ -50,7 +50,7 @@ export default function MyTickets() {
                   <span className="badge badge-cancel">REFUNDED</span>
                   <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                     {t.refundReason === "EVENT_CANCELLED" ? `The event was cancelled: ${t.event.cancellationReason}` : "An administrator refunded this ticket."}
-                    {" "}This ticket is no longer valid. The refund is simulated; no money moved.
+                    <span className="block">This ticket is no longer valid. The refund is simulated; no money moved.</span>
                   </p>
                 </>
               )}

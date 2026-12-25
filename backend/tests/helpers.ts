@@ -59,11 +59,14 @@ export async function fixture(capacity: number, users = 2) {
   return { prefix, artist, attendees, admin, location, slot, event, freeDate };
 }
 
-export async function cleanup(f: Awaited<ReturnType<typeof fixture>>) {
+/** Removes fixtures. Those whose people booked or commented on each other's events must go together. */
+export async function cleanup(...list: Array<Awaited<ReturnType<typeof fixture>>>) {
+  if (!list.length) return;
   await verifyDatabase();
-  const userIds = [f.artist, f.admin, ...f.attendees].map(u => u.id);
+  const userIds = list.flatMap(f => [f.artist, f.admin, ...f.attendees]).map(u => u.id);
+  const [locationIds, slotIds] = [list.map(f => f.location.id), list.map(f => f.slot.id)];
   // Includes events the fixture's users published through the API.
-  const eventIds = [f.event.id, ...(await prisma.event.findMany({ where: { OR: [{ artistId: { in: userIds } }, { locationId: f.location.id }] }, select: { id: true } })).map(e => e.id)];
+  const eventIds = [...list.map(f => f.event.id), ...(await prisma.event.findMany({ where: { OR: [{ artistId: { in: userIds } }, { locationId: { in: locationIds } }] }, select: { id: true } })).map(e => e.id)];
   const eventId = { in: eventIds };
   // Every delete is scoped to UUID-owned fixtures; never truncate/reset/drop.
   await prisma.$transaction(async tx => {
@@ -74,8 +77,8 @@ export async function cleanup(f: Awaited<ReturnType<typeof fixture>>) {
     // Replies refer to their parents, and the database refuses to delete a comment that has any.
     while ((await tx.eventComment.deleteMany({ where: { eventId, replies: { none: {} } } })).count);
     await tx.event.deleteMany({ where: { id: eventId } });
-    await tx.location.delete({ where: { id: f.location.id } });
-    await tx.timeSlot.delete({ where: { id: f.slot.id } });
+    await tx.location.deleteMany({ where: { id: { in: locationIds } } });
+    await tx.timeSlot.deleteMany({ where: { id: { in: slotIds } } });
     await tx.user.deleteMany({ where: { id: { in: userIds } } });
   });
 }

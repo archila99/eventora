@@ -1,7 +1,7 @@
 # Architecture
 
-How Eventora is built, and why. For tables and roles see [DATABASE.md](DATABASE.md); for sign-in and permissions see
-[AUTHENTICATION.md](AUTHENTICATION.md).
+How Eventora is built, and why. For tables and roles see [DATABASE.md](DATABASE.md), for sign-in
+[AUTHENTICATION.md](AUTHENTICATION.md), and for permissions, moderation and event rules [AUTHORIZATION.md](AUTHORIZATION.md).
 
 ## Components
 
@@ -9,7 +9,7 @@ How Eventora is built, and why. For tables and roles see [DATABASE.md](DATABASE.
 flowchart TD
     UI["React single-page app"] -->|"JSON over HTTP"| API["Express REST API"]
     API --> MW["Authentication, role checks and Zod validation"]
-    MW --> SVC["Services: booking, sign-up, events"]
+    MW --> SVC["Services: booking, events, comments, accounts"]
     JOB["Reservation expiry worker"] --> SVC
     SVC --> PRISMA["Prisma ORM"]
     PRISMA --> PG[("PostgreSQL")]
@@ -19,14 +19,15 @@ flowchart TD
 |---|---|---|
 | Frontend | [`frontend/src`](../frontend/src) | Pages, role-based navigation, signed-in state shared between tabs |
 | Routes | [`backend/src/routes`](../backend/src/routes) | Validation, access checks, HTTP responses |
-| Services | [`backend/src/services`](../backend/src/services) | Business rules and transactions |
+| Services | [`backend/src/services`](../backend/src/services) | Transactions: lock, decide, change, record |
+| Policies | [`policy.ts`](../backend/src/lib/policy.ts) | Every permission rule, without database access |
 | Email | [`backend/src/email`](../backend/src/email) | Templates, and delivery through Resend, a local folder or test memory |
 | Expiry worker | [`expireReservations.ts`](../backend/src/jobs/expireReservations.ts) | Releases overdue reservations |
 | Configuration | [`backend/src/config`](../backend/src/config) | Validates settings before anything else loads |
 | Operator commands | [`backend/src/cli`](../backend/src/cli) | Migrations and creating the first administrator |
 
 The expiry worker is a timer inside the API process, not a separate service. Simple reads query Prisma directly from the
-routes; every operation that changes ticket inventory goes through
+routes. Every change goes through a service, and ticket inventory changes only in
 [`bookingService.ts`](../backend/src/services/bookingService.ts).
 
 ## The booking problem
@@ -40,7 +41,7 @@ prevent this at PostgreSQL's default isolation level, because neither transactio
 Reserving, purchasing, expiring, refunding, changing capacity and cancelling an event all follow one protocol:
 
 1. Start a transaction and set a 2-second lock timeout.
-2. Lock the event row with `SELECT ... FOR UPDATE`.
+2. Lock the account of the person, then the event row with `SELECT ... FOR UPDATE`.
 3. Lock any affected reservation rows, in a fixed order.
 4. Read the current state again, now that nobody else can change it.
 5. Check the rules, write the changes, and write the audit record.
@@ -64,7 +65,7 @@ sequenceDiagram
     B->>DB: Roll back (HTTP 409)
 ```
 
-Different events don't block each other. Always locking the event first reduces the chance of deadlock.
+Different events don't block each other. One [lock order](AUTHORIZATION.md#lock-order) for every kind of change prevents deadlocks between them.
 
 **What Eventora implements:** the lock order, the re-check after locking, the rules, and which errors are retried.
 **What PostgreSQL provides:** row locks, atomic commit and rollback, deadlock detection and constraint enforcement.
@@ -92,11 +93,14 @@ stateDiagram-v2
     [*] --> ACTIVE: reserve
     ACTIVE --> CONVERTED: purchase in time
     ACTIVE --> EXPIRED: deadline passed
+    ACTIVE --> CANCELLED: event cancelled or account deactivated
     CONVERTED --> [*]
     EXPIRED --> [*]
+    CANCELLED --> [*]
 ```
 
-A ticket moves from `RESERVED` to `SOLD` or `EXPIRED`, and an administrator can change `SOLD` to `REFUNDED`. Only
+A ticket moves from `RESERVED` to `SOLD`, `EXPIRED` or `CANCELLED`. A `SOLD` ticket becomes `REFUNDED` when its event is cancelled or an
+administrator refunds it. Refunds are simulated. Only
 `RESERVED` and `SOLD` tickets count towards capacity and the two-ticket limit.
 
 The worker runs at startup and every minute, handling up to 200 overdue reservations each time. Purchase makes the same check,
@@ -114,7 +118,5 @@ can't have two active reservations for an event, and a sold ticket must have an 
 - **Total capacity is enforced by the protocol, not by a constraint.** Any new code that changes tickets must follow it.
 - A very popular event is handled one booking at a time. Throughput has not been benchmarked.
 - An overdue reservation keeps its tickets until the worker or a purchase attempt expires it.
-- Creating an event checks the artist's schedule before inserting, without a lock. The database prevents two events in one venue slot, but not one artist booking two venues at the same moment.
-- Records for non-booking actions, such as creating an event or comment, are written after the change rather than in the same transaction. Creating the first administrator is an exception.
-- Cancelling an event deletes it with its reservations and tickets; only audit records remain.
+- The two-ticket limit is also enforced by the protocol. The database guarantees only one active reservation.
 - Testing used a single PostgreSQL server and one API process, not failover or several API servers.
