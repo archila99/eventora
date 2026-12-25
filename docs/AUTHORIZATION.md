@@ -142,7 +142,32 @@ Several rows of one kind are locked in ID order.
 | Venue, `FOR NO KEY UPDATE` | Publishing, changing the venue | One at a time per venue |
 | Parent comment, `FOR SHARE` | Replying | Withdrawing and hiding wait |
 
-Waiting is limited to 2 seconds, and a deadlock is retried at most twice.
+What each operation locks, in this order:
+
+| Operation | Account | Event | Then |
+|---|---|---|---|
+| Reserve | `SHARE` | `UPDATE` | |
+| Purchase, refund | `SHARE` | `UPDATE` | Reservation `UPDATE` |
+| Expiry worker | | `UPDATE` | Reservation `UPDATE` |
+| Edit, hide, restore an event | `SHARE` | `UPDATE` | |
+| Cancel an event | `SHARE` | `UPDATE` | Its active reservations `UPDATE` |
+| Change capacity | `SHARE` | `UPDATE` | Venue `SHARE` |
+| Publish | `NO KEY UPDATE` | | Venue `NO KEY UPDATE`, slot `SHARE` |
+| Change a venue or slot | `SHARE` | | Venue or slot `NO KEY UPDATE` |
+| Comment, reply | `SHARE` | `KEY SHARE` | Parent comment `SHARE` |
+| Withdraw, hide, restore a comment | `SHARE` | | Comment `NO KEY UPDATE` |
+| Deactivate, reactivate | Administrator `SHARE`, target `NO KEY UPDATE` | All affected, `UPDATE` | Active reservations `UPDATE` when deactivating |
+| Log in, end all sessions, set a password | `NO KEY UPDATE` | | |
+
+Tickets need no lock of their own, because they change only while their event is locked. Audit records refer to an account, which takes a
+`KEY SHARE` lock that none of the locks above conflicts with.
+
+**When something has to wait.** A lock wait ends after 2 seconds, with a 503 reply and `Retry-After`. If PostgreSQL still reports a deadlock or
+serialisation failure, the transaction starts again, at most twice, and then also ends in 503. Nothing else is retried.
+
+**Why publishing locks the venue.** With only a shared lock, two posts for the same place could both be inserted. Each then waited at the overlap
+rule for the other to finish: a deadlock. Now the second post waits at the venue before it has saved anything. A test checks exactly where it
+waits.
 
 ## Audit log
 
@@ -153,7 +178,7 @@ delete them. They contain reasons, counts and old and new values, but no passwor
 
 - An administrator can both hide and restore, without a second person. There is no appeal process.
 - Someone who opened an event before it was hidden keeps what their browser already loaded.
-- Withdrawn text is kept, so a request to erase personal data needs a database administrator.
+- Withdrawn text and closed accounts are kept without a time limit. A [retention policy](../DEPLOYMENT.md#before-launch-retention-and-erasure) is needed before launch.
 - Reactivation makes an artist's upcoming events public again at once.
 - Venue names can't be corrected after first use. Add a new venue instead.
 - Lists for administrators are not paged, and the audit log shows the latest 200 records.

@@ -16,6 +16,7 @@ what is only planned.
 | Password reset and change | Implemented and tested, including real delivery through Resend |
 | Dependency updates | Compatible security updates applied. Vite, React Router and Zod still need major versions; check `npm audit` before launch |
 | Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
+| Retention and erasure of personal data | **Not decided.** [Required before launch](#before-launch-retention-and-erasure) |
 | Server, Nginx, TLS and DNS | Planned, not verified |
 | Backups, restore tests and monitoring | **Not implemented** |
 
@@ -90,6 +91,19 @@ These steps were rehearsed on a disposable local server, not in Docker or on a V
    Nothing is inserted automatically, and the demo seed refuses to run in production.
 
 In production, the application refuses to start if its database role could change the schema.
+
+## Before launch: retention and erasure
+
+**Not decided or implemented yet.** Eventora hides, withdraws and deactivates, but never deletes business records. Before the public can
+register, the owner needs a written policy, with legal advice for UK data protection law, that answers:
+
+- How long to keep withdrawn and hidden comments, deactivated accounts, bookings, audit records and backups, and why.
+- What happens when someone asks for their data to be erased. For example, remove their comment text and replace their name and
+  email address, but keep anonymous bookings and audit records.
+- Who carries this out, how it is recorded, and how it also reaches restored backups.
+- What the privacy notice says. "Withdrawn" must not be presented as "deleted".
+
+The application's database role can't delete these records, so erasure needs a separate, audited command that runs with its own rights.
 
 ## Administrator recovery
 

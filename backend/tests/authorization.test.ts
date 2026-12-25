@@ -52,6 +52,16 @@ test('simultaneous posts for one place, or by one artist, give one event and a c
   }
 });
 
+test('posts for one venue queue at the venue, before either has saved anything', async () => {
+  // Waiting any later, at the overlap rule itself, let two posts wait for each other: a deadlock.
+  const f = await make(); const other = await make(); let statement = '';
+  const publish = (a: { id: string }) => () => send(a, 'POST', '/events', post(f));
+  const replies = await overlap(publish(f.artist), publish(other.artist), s => { statement = s; });
+  assert.deepEqual(replies.map(r => r.status), [201, 409]); assert.match(statement, /FROM "Location" WHERE .* FOR NO KEY UPDATE/);
+  await overlap(() => send(f.artist, 'POST', '/events', post(f, { date: f.freeDate(2) })), () => send(f.artist, 'POST', '/events', post(f, { date: f.freeDate(2), locationId: other.location.id })), s => { statement = s; });
+  assert.match(statement, /FROM "User" WHERE .* FOR NO KEY UPDATE/, 'and posts by one artist queue at the account');
+});
+
 test('nothing is saved when its audit record cannot be', async () => {
   const f = await make(); const venue = `/locations/${f.location.id}`; const slot = `/time-slots/${f.slot.id}`;
   const mine = (await send(f.attendees[0], 'POST', `/events/${f.event.id}/comments`, { content: 'kept' })).body.id;
