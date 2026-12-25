@@ -71,6 +71,11 @@ const schema = z
     }, "must be a PostgreSQL URL that includes a host and database name"),
     FRONTEND_URL: z.string().optional(),
     RESERVATION_EXPIRY_MINUTES: integer(1, 1440, 10),
+    MAX_UPCOMING_EVENTS_PER_ARTIST: integer(1, 10_000, 20),
+    MAX_UPCOMING_EVENTS_PER_VENUE: integer(1, 10_000, 10),
+    MAX_NEW_EVENTS_PER_DAY: integer(1, 10_000, 10),
+    MAX_DAYS_AHEAD: integer(1, 3650, 365),
+    MAX_COMMENTS_PER_10_MINUTES: integer(1, 10_000, 10),
     TRUSTED_PROXIES: integer(0, 3, 0),
     OTP_HMAC_SECRET: secret,
     SIGNUP_EMAILS_PER_DAY: integer(1, 1_000_000, 70),
@@ -88,6 +93,8 @@ export type AppConfig = Readonly<{
   /** The single browser origin allowed to call the API with credentials. */
   frontendOrigin: string;
   reservationExpiryMinutes: number;
+  /** What one account may do, so that nobody can fill every venue or flood the comments. */
+  limits: Readonly<{ upcomingEvents: number; upcomingEventsPerVenue: number; newEventsPerDay: number; daysAhead: number; commentsPer10Minutes: number }>;
   /** How many reverse proxies stand between clients and this server. */
   trustedProxies: number;
   otpHmacSecret: string;
@@ -158,6 +165,13 @@ export function parseEnv(source: Record<string, string | undefined>): AppConfig 
     databaseUrl: env.DATABASE_URL,
     frontendOrigin: origin ?? "http://localhost:5173",
     reservationExpiryMinutes: env.RESERVATION_EXPIRY_MINUTES,
+    limits: Object.freeze({
+      upcomingEvents: env.MAX_UPCOMING_EVENTS_PER_ARTIST,
+      upcomingEventsPerVenue: env.MAX_UPCOMING_EVENTS_PER_VENUE,
+      newEventsPerDay: env.MAX_NEW_EVENTS_PER_DAY,
+      daysAhead: env.MAX_DAYS_AHEAD,
+      commentsPer10Minutes: env.MAX_COMMENTS_PER_10_MINUTES,
+    }),
     trustedProxies: env.TRUSTED_PROXIES,
     otpHmacSecret: env.OTP_HMAC_SECRET.trim(),
     signupEmailsPerDay: env.SIGNUP_EMAILS_PER_DAY,

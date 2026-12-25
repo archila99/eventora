@@ -7,6 +7,7 @@ import { authorize, canComment, canHideComment, canReply, canRestoreComment, can
 import { prisma } from "../lib/prisma.js";
 import { RequestError } from "../lib/requestError.js";
 import { Role } from "../types.js";
+import { enforce, LIMITS } from "./throttleService.js";
 
 type CommentRow = { id: string; eventId: string; userId: string; withdrawnAt: Date | null; hiddenAt: Date | null };
 
@@ -55,6 +56,8 @@ async function depthOf(tx: Prisma.TransactionClient, id: string): Promise<number
 }
 
 export async function createComment(eventId: string, userId: string, input: { content: string; parentId?: string }) {
+  // Counted before the transaction, so attempts that fail count too and a rollback takes none back.
+  await enforce(LIMITS.comments, userId);
   return bookingTransaction(async (tx) => {
     const actor = await lockActor(tx, userId);
     // KEY SHARE is what the new row's foreign key takes anyway. It makes cancelling or hiding the event wait.

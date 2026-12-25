@@ -22,6 +22,7 @@ const MIGRATIONS = {
   '20261225180000_event_lifecycle': 'fdcb34d42296b982637c3de688bd7b12ea5c1d2b8bcdefe8471453567bf6dfee',
   '20261225190000_event_visibility': '3d3e1e06f5a6329ac59876775d516bd61f6210690f42c67e5ae81b82f62e964c',
   '20261225200000_comment_moderation': 'eacfe1570b9021ad766f19cbe89cb03e4e7ed13b9bdf8b3d61f623260ec3a1d1',
+  '20261225210000_domain_integrity': '8c57f076a8d8abe709940bb5953dd79088790e4c54db321cab9032d7de5368e7',
 };
 const names = async (query: Promise<Array<{ name: string }>>) => (await query).map(r => r.name).sort();
 
@@ -41,8 +42,8 @@ test('migrations are unedited, recorded in order and finished', async () => {
 test('all CHECK constraints exist and are validated', async () => {
   assert.deepEqual(await names(prisma.$queryRaw`SELECT conname::text AS name FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype = 'c' AND convalidated`), [
-    'EventComment_hiding_complete', 'Event_cancellation_complete', 'Event_capacity_positive', 'Event_hiding_complete', 'Event_status_valid', 'Event_times_ordered', 'Reservation_cancellation_reason', 'Reservation_quantity_range',
-    'Reservation_status_valid', 'Ticket_refund_details', 'Ticket_sold_owner', 'Ticket_status_valid', 'User_email_normalised', 'User_role_valid']);
+    'EventComment_hiding_complete', 'Event_cancellation_complete', 'Event_capacity_positive', 'Event_hiding_complete', 'Event_status_valid', 'Event_times_ordered', 'Location_capacity_positive', 'Reservation_cancellation_reason', 'Reservation_quantity_range',
+    'Reservation_status_valid', 'Ticket_refund_details', 'Ticket_sold_owner', 'Ticket_status_valid', 'TimeSlot_times_valid', 'User_email_normalised', 'User_role_valid']);
 });
 
 test('the one-active-reservation rule is a valid partial unique index', async () => {
@@ -129,10 +130,10 @@ test('the runtime role can work with data but not administer or rewrite the data
       await lockUser(tx, f.artist.id); await insertSession(tx, f.artist.id, 'Test');
       assert.equal((await tx.session.deleteMany({ where: { userId: f.artist.id } })).count, 1);
     });
-    await allowed(tx => tx.event.delete({ where: { id: f.event.id } }));
+    for (const change of [{ capacity: 7 }, { status: 'APPROVED' }]) await allowed(tx => tx.event.update({ where: { id: f.event.id }, data: change }));
     for (const sql of ['CREATE TABLE intruder (id int)', 'ALTER TABLE "User" ADD COLUMN x int', 'DROP TABLE "Ticket"', 'TRUNCATE "Ticket"',
       'ALTER TABLE "Reservation" DROP CONSTRAINT "Reservation_quantity_range"', 'DROP INDEX "Reservation_one_active_user_event"',
-      'DELETE FROM "AuditLog"', `UPDATE "AuditLog" SET action = 'x'`, 'DELETE FROM "User"', 'DELETE FROM _prisma_migrations',
+      'DELETE FROM "AuditLog"', `UPDATE "AuditLog" SET action = 'x'`, 'DELETE FROM "User"', 'DELETE FROM "Event"', 'DELETE FROM "EventComment"', 'DELETE FROM "Reservation"', 'DELETE FROM "Ticket"', 'DELETE FROM "Location"', 'DELETE FROM "TimeSlot"', 'DELETE FROM _prisma_migrations',
       'SELECT * FROM _prisma_migrations', 'DROP TABLE "Session"']) await denied(sql);
   } finally {
     await cleanup(f);

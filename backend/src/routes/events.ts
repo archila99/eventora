@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { problem } from "../lib/validation.js";
 import { authMiddleware, optionalAuth, requireRole, viewer, type AuthRequest } from "../middleware/auth.js";
+import { isCalendarDate } from "../lib/eventTime.js";
 import { UPLOADS } from "../lib/storage.js";
 import { Role } from "../types.js";
 import { commentsFor, createComment, withdrawComment } from "../services/commentService.js";
@@ -18,9 +19,13 @@ const eventText = {
   description: z.string().trim().max(MAX_EVENT_DESCRIPTION).optional(),
   imageUrl: z.string().max(200).optional(),
 };
+const calendarDate = z.string().refine(isCalendarDate, "This date does not exist. Use YYYY-MM-DD.");
+/** An empty filter, as a cleared form field sends it, counts as none. */
+const dateFilter = z.union([z.literal("").transform(() => undefined), calendarDate]).optional();
+const listSchema = z.object({ status: z.enum(["APPROVED", "CANCELLED"]).default("APPROVED"), date: dateFilter, fromDate: dateFilter });
 const createEventSchema = z.object({
   locationId: z.string(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: calendarDate,
   timeSlotId: z.string(),
   capacity: z.number().int().positive(),
   ...eventText,
@@ -39,8 +44,10 @@ export const eventsRouter = Router();
 const snapshot = { isolationLevel: "RepeatableRead" } as const;
 
 eventsRouter.get("/", asyncHandler(async (req, res) => {
-  const { status, date, fromDate } = req.query as Record<string, string | undefined>;
-  const where = { status: status === "CANCELLED" ? "CANCELLED" : "APPROVED", ...(date ? { date } : {}), ...(fromDate ? { date: { gte: fromDate } } : {}) };
+  const parsed = listSchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
+  const { status, date, fromDate } = parsed.data;
+  const where = { status, date: { ...(date && { equals: date }), ...(fromDate && { gte: fromDate }) } };
   return res.json(await prisma.$transaction((tx) => publicEvents(tx, where), snapshot));
 }));
 

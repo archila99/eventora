@@ -3,14 +3,17 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { problem } from "../lib/validation.js";
-import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
+import { MAX_NAME } from "../constants.js";
+import { CLOCK_TIME } from "../lib/eventTime.js";
+import { authMiddleware, optionalAuth, requireRole, type AuthRequest } from "../middleware/auth.js";
 import { Role } from "../types.js";
 import { createTimeSlot, updateTimeSlot } from "../services/venueService.js";
 
+const time = z.string().regex(CLOCK_TIME, "Use a time from 00:00 to 23:59");
 const createSchema = z.object({
-  name: z.string().min(1),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/),
+  name: z.string().trim().min(1).max(MAX_NAME),
+  startTime: time,
+  endTime: time,
 });
 const updateSchema = createSchema.partial().extend({ isActive: z.boolean().optional() });
 
@@ -29,9 +32,10 @@ timeSlotsRouter.get("/all", authMiddleware, requireRole(Role.ADMIN), asyncHandle
   return res.json(list);
 }));
 
-timeSlotsRouter.get("/:id", asyncHandler(async (req, res) => {
+/** One that is no longer offered is only for administrators. */
+timeSlotsRouter.get("/:id", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
   const slot = await prisma.timeSlot.findUnique({ where: { id: req.params.id } });
-  if (!slot) return res.status(404).json({ error: "Time slot not found" });
+  if (!slot || !slot.isActive && req.user?.role !== Role.ADMIN) return res.status(404).json({ error: "Time slot not found" });
   return res.json(slot);
 }));
 

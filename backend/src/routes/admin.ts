@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { problem } from "../lib/validation.js";
 import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
+import { RequestError } from "../lib/requestError.js";
 import { parseReason } from "../lib/reason.js";
 import { adminEvents } from "../services/eventView.js";
 import { Role } from "../types.js";
@@ -14,6 +15,13 @@ import { deactivateUser, reactivateUser } from "../services/userService.js";
 export const adminRouter = Router();
 const admin = authMiddleware;
 const onlyAdmin = requireRole(Role.ADMIN);
+
+/** Optional filters. A repeated one arrives as a list, which is not a valid filter. */
+function filters(req: express.Request) {
+  const parsed = z.object({ eventId: z.string(), entityType: z.string(), entityId: z.string() }).partial().safeParse(req.query);
+  if (!parsed.success) throw new RequestError(400, problem(parsed.error));
+  return parsed.data;
+}
 
 adminRouter.get("/events", admin, onlyAdmin, asyncHandler(async (_req, res) => {
   return res.json(await prisma.$transaction((tx) => adminEvents(tx), { isolationLevel: "RepeatableRead" }));
@@ -58,7 +66,7 @@ adminRouter.patch(
 );
 
 adminRouter.get("/reservations", admin, onlyAdmin, asyncHandler(async (req, res) => {
-  const eventId = req.query.eventId as string | undefined;
+  const { eventId } = filters(req);
   const list = await prisma.reservation.findMany({
     where: eventId ? { eventId } : {},
     include: {
@@ -73,7 +81,7 @@ adminRouter.get("/reservations", admin, onlyAdmin, asyncHandler(async (req, res)
 }));
 
 adminRouter.get("/purchases", admin, onlyAdmin, asyncHandler(async (req, res) => {
-  const eventId = req.query.eventId as string | undefined;
+  const { eventId } = filters(req);
   const sold = await prisma.ticket.findMany({
     where: { status: { in: ["SOLD", "REFUNDED"] }, ...(eventId ? { eventId } : {}) },
     include: {
@@ -88,8 +96,7 @@ adminRouter.get("/purchases", admin, onlyAdmin, asyncHandler(async (req, res) =>
 }));
 
 adminRouter.get("/audit", admin, onlyAdmin, asyncHandler(async (req, res) => {
-  const entityType = req.query.entityType as string | undefined;
-  const entityId = req.query.entityId as string | undefined;
+  const { entityType, entityId } = filters(req);
   const logs = await prisma.auditLog.findMany({
     where: {
       ...(entityType ? { entityType } : {}),

@@ -42,8 +42,10 @@ test('publishing holds the venue: closing it waits, or the event is refused', as
 });
 
 test('simultaneous posts for one place, or by one artist, give one event and a clear answer', async () => {
-  const f = await make(); const other = await make();
+  let f = await make(); let other = await make();
   for (let day = 1; day <= 20; day++) {
+    // New people now and then, because one artist can't post twenty events in a day.
+    if (day % 5 === 0) [f, other] = [await make(), await make()];
     const rival = day % 2 ? f.artist : other.artist; const date = f.freeDate(day);
     const replies = await Promise.all([f.artist, rival].map(a => send(a, 'POST', '/events', post(f, { date }))));
     assert.deepEqual(replies.map(r => r.status).sort(), [201, 409]);
@@ -57,7 +59,7 @@ test('nothing is saved when its audit record cannot be', async () => {
     for (const [who, method, path, body] of [
       [f.attendees[0], 'POST', `/events/${f.event.id}/comments`, { content: 'lost' }], [f.attendees[0], 'DELETE', `/events/${f.event.id}/comments/${mine}`],
       [f.artist, 'POST', '/events', post(f)], [f.admin, 'PATCH', venue, { maxCapacity: 77 }], [f.admin, 'DELETE', venue],
-      [f.admin, 'POST', '/locations', { name: f.prefix, maxCapacity: 1 }], [f.admin, 'PATCH', slot, { name: 'x' }], [f.admin, 'DELETE', slot],
+      [f.admin, 'POST', '/locations', { name: f.prefix, maxCapacity: 1 }], [f.admin, 'PATCH', slot, { isActive: false }], [f.admin, 'DELETE', slot],
       [f.admin, 'POST', '/time-slots', { name: f.prefix, startTime: '10:00', endTime: '11:00' }],
       [f.admin, 'PATCH', `/admin/users/${f.artist.id}/deactivate`], [f.artist, 'POST', '/auth/logout'],
     ] as const) assert.equal((await send(who, method, path, body)).status, 500, `${method} ${path}`);

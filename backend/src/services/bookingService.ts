@@ -80,11 +80,7 @@ export async function purchaseReservation(reservationId: string, userId: string)
 
 export async function expireReservation(id: string, eventId: string): Promise<boolean> {
   return bookingTransaction(async tx => {
-    // Cancellation can remove the event between discovery and this lock.
-    try { await lockEvent(tx, eventId); } catch (error) {
-      if (error instanceof BookingError && error.status === 404) return false;
-      throw error;
-    }
+    await lockEvent(tx, eventId);
     const row = await lockReservation(tx, id);
     if (!row || row.eventId !== eventId || row.status !== "ACTIVE") return false;
     if (row.expiresAt > await databaseNow(tx)) return false;

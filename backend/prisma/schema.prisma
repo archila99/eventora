@@ -209,8 +209,8 @@ model Ticket {
   updatedAt      DateTime  @updatedAt
 
   event        Event        @relation(fields: [eventId], references: [id])
-  reservation  Reservation? @relation(fields: [reservationId], references: [id])
-  user         User?        @relation(fields: [userId], references: [id])
+  reservation  Reservation? @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([eventId, status])
   @@index([reservationId])
@@ -239,4 +239,6 @@ model AuditLog {
   createdAt  DateTime @default(now())
 
   user User? @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId, createdAt])
 }
