@@ -9,6 +9,8 @@ test("logging in and out reaches every open tab, but not other browsers", async 
 
   await logIn(page, account);
   expect(await page.evaluate(() => document.cookie)).toBe("");
+  // Over HTTPS in production it is also Secure and has the __Host- prefix; see http.test.ts.
+  expect(await context.cookies()).toMatchObject([{ name: "eventora_session", httpOnly: true, sameSite: "Lax", path: "/" }]);
   expect(await page.evaluate(() => Object.keys(localStorage).sort())).toEqual(["auth-changed", "theme"]);
   await Promise.all([page, second, third].map((tab) => expectSignedIn(tab, true)));
 

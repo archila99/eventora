@@ -62,6 +62,10 @@ backend/backups
 # Prisma migrations must always be included
 !backend/prisma/migrations/**/*.sql
 
+# Written by local test servers
+backend/app.pid
+backend/app.url
+
 # Development emails
 **/.mail
 
@@ -73,6 +77,7 @@ docs
 **/*.md
 
 # Tests and load tests
+e2e
 backend/tests
 backend/tsconfig.test.json
 backend/scripts/run-db-tests.mjs

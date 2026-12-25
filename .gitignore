@@ -74,6 +74,9 @@ dump*.sql
 backend/node_modules/
 backend/dist/
 backend/uploads/
+# Written by local test servers
+/backend/app.pid
+/backend/app.url
 # Development emails, which contain working codes and links
 .mail/
 

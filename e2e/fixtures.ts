@@ -20,6 +20,8 @@ export const test = base.extend<{
   /** Another person or device, with its own cookies. */
   otherBrowser: () => Promise<Page>;
   newAccount: (role?: string) => Promise<Account>;
+  /** An approved event with five tickets. */
+  newEvent: () => Promise<{ id: string; title: string }>;
   emailTo: (address: string, template: string) => Promise<Email["data"]>;
 }>({
   problems: async ({}, use) => {
@@ -39,6 +41,7 @@ export const test = base.extend<{
     for (const context of opened) await context.close();
   },
   newAccount: async ({ request }, use) => use(async (role = "USER") => (await request.get(`/__test/account?role=${role}`)).json()),
+  newEvent: async ({ request }, use) => use(async () => (await request.get("/__test/event")).json()),
   emailTo: async ({ request }, use) => use(async (address, template) => {
     let found: Email | undefined;
     await expect.poll(async () => {
