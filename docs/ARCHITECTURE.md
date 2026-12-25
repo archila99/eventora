@@ -17,7 +17,7 @@ flowchart TD
 
 | Part | Where | Responsibility |
 |---|---|---|
-| Frontend | [`frontend/src`](../frontend/src) | Pages, role-based navigation, signed-in state shared between tabs |
+| Frontend | [`frontend/src`](../frontend/src) | Pages, role-based navigation, signed-in state shared between tabs. See [Frontend](FRONTEND.md) |
 | Routes | [`backend/src/routes`](../backend/src/routes) | Validation, access checks, HTTP responses |
 | Services | [`backend/src/services`](../backend/src/services) | Transactions: lock, decide, change, record |
 | Policies | [`policy.ts`](../backend/src/lib/policy.ts) | Every permission rule, without database access |

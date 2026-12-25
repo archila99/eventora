@@ -65,9 +65,19 @@ With `TEST_DATABASE_URL` set as above and Google Chrome installed:
 npm run test:browser
 ```
 
-This builds the frontend, serves it with the API on port 3997, and runs thirty [Playwright](https://playwright.dev) tests, each at desktop
+This builds the frontend, serves it with the API on port 3997, and runs 43 [Playwright](https://playwright.dev) tests, each at desktop
 size and at a phone width of 320 pixels. They cover where every address leads each kind of person, back and forward, browsing, searching, long lists, reserving and buying, lost replies, creating events with the keyboard and with values that are refused, editing and cancelling events, refund history, moderation of events and comments,
-account deactivation and reactivation, sign-up, password reset and change, several tabs, logout, and the session list. Any script error, or anything blocked by the content security policy, fails the test. Emails stay in memory.
+account deactivation and reactivation, sign-up, password reset and change, several tabs, logout, the session list, role-based navigation, the mobile menu, focus, dialogs, expired reservations, sold-out events and missing images.
+Every page is checked for sideways scrolling at 320, 375, 390, 768, 1024 and 1440 pixels, and with the accessibility rules of axe. Any script error, or anything blocked by the content security policy, fails the test. Emails stay in memory.
+
+To repeat them in Firefox and WebKit, the engine of Safari:
+
+```bash
+npx playwright install firefox webkit
+OTHER_BROWSERS=1 npm run test:browser -- --project=firefox --project=webkit --project="webkit phone"
+```
+
+Phones are simulated by size and touch. No physical phone has been tested.
 
 All tests share one network address, so repeating them more than twice in one run reaches the limit on sign-ups.
 
