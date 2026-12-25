@@ -65,6 +65,27 @@ To change the schema:
 
 `migrate diff` currently also proposes dropping the old `VerificationCode.code` column. Leave that out.
 
+## Backup and recovery
+
+Back up `eventora_dev` before migrating it. The file contains password hashes, so keep it private and outside the repository:
+
+```bash
+umask 077 && mkdir -p ~/eventora-backups
+pg_dump -h localhost -Fc -d eventora_dev -f ~/eventora-backups/eventora_dev.dump
+```
+
+To check a backup, restore it into a new database and compare the two. To recover, stop the application and run:
+
+```bash
+psql -X -h localhost -d postgres -c 'ALTER DATABASE eventora_dev RENAME TO eventora_dev_failed'
+pg_restore -h localhost --exit-on-error --create -d postgres ~/eventora-backups/eventora_dev.dump
+psql -X -h localhost -d eventora_dev -c 'ALTER SCHEMA public OWNER TO eventora_migrator'
+npm run db:migrate
+```
+
+This keeps the failed database under another name. The third command is needed because PostgreSQL 14 backups don't record who owns the
+`public` schema.
+
 ## Roles
 
 | Role | Used by | Can do |
