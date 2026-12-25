@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import type { Prisma } from '@prisma/client';
 import { applyRuntimePrivileges, assertDataOnlyRole, RUNTIME_PRIVILEGES } from '../src/db/runtimeRole.js';
@@ -23,6 +24,7 @@ const MIGRATIONS = {
   '20261225190000_event_visibility': 'aa3b6b6b364d370d944fefe68ee2fc8075d87bc619a4dc53941084097183330b',
   '20261225200000_comment_moderation': '2df6284d6be6806481c6fbe19e744678e1abe81a980cde890311ae0308f01811',
   '20261225210000_domain_integrity': 'f7d3eb87a88d961efaca720a1f9e785ee13591551e47a00137b162e2339d3e26',
+  '20261225220000_list_indexes': '42db285cea9e584ff8c7efbfb7a3e4f527112172071ed94d18904bc510b7b20d',
 };
 const names = async (query: Promise<Array<{ name: string }>>) => (await query).map(r => r.name).sort();
 
@@ -67,6 +69,23 @@ test('foreign keys, unique constraints and booking indexes exist', async () => {
   const indexes = await names(prisma.$queryRaw`SELECT indexname::text AS name FROM pg_indexes WHERE schemaname = 'public'`);
   for (const key of ['Reservation_status_expiresAt_idx', 'Reservation_eventId_userId_idx', 'Ticket_eventId_status_idx', 'Ticket_reservationId_idx',
     'Ticket_userId_eventId_status_idx']) assert.ok(indexes.includes(key), key);
+});
+
+test('the list indexes are valid, sorted as the lists are, and usable for every status', async () => {
+  const rows = await prisma.$queryRaw<Array<{ name: string; valid: boolean; def: string }>>`
+    SELECT c.relname::text AS name, i.indisvalid AND i.indisready AS valid, pg_get_indexdef(c.oid) AS def FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE c.relname IN ('Event_startsAt_id_idx', 'Reservation_userId_createdAt_idx', 'AuditLog_createdAt_idx') ORDER BY name`;
+  assert.ok(rows.every(r => r.valid));
+  assert.deepEqual(rows.map(r => r.def.replace(/^.* USING /, '')), ['btree ("createdAt")', 'btree ("startsAt", id)', 'btree ("userId", "createdAt")']);
+  const invalid = await prisma.$queryRaw`SELECT indexrelid::regclass::text FROM pg_index WHERE NOT indisvalid`; assert.deepEqual(invalid, []);
+});
+
+test('the Prisma schema and the migrations describe the same tables', () => {
+  const { DATABASE_URL } = process.env;
+  const { stdout, status } = spawnSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'diff', '--from-url', DATABASE_URL!, '--to-schema-datamodel', 'prisma/schema.prisma', '--script'], { encoding: 'utf8' });
+  assert.equal(status, 0);
+  // The old column is known and kept on purpose: see DATABASE.md.
+  assert.deepEqual(stdout.split('\n').filter(line => line.trim() && !line.startsWith('--')), ['ALTER TABLE "VerificationCode" DROP COLUMN "code";']);
 });
 
 test('PostgreSQL itself rejects invalid records', async () => {
