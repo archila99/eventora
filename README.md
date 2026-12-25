@@ -9,7 +9,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 **Status: in development and not deployed.**
 
 - Purchases are simulated. No payment is taken.
-- Sign-up codes are emailed, but the final security review is not finished, so the application must not be opened to the public yet.
+- Sign-up codes are emailed, but there is no production setup or bot protection for sign-up, so the application must not be opened to the public yet.
 
 **Contents:** [Features](#features) · [Technology](#technology) · [Architecture](#architecture) ·
 [Engineering highlights](#engineering-highlights) · [Local setup](#local-setup) · [Configuration](#configuration) ·
@@ -262,7 +262,7 @@ plan and is not a working address. The current `Dockerfile` does not build. See 
 | Phase | Work | Status |
 |---|---|---|
 | 1 | Security foundations and verification | Completed locally; external security closure pending |
-| 2 | Genuine email verification and authentication security | In progress |
+| 2 | Genuine email verification and authentication security | Completed |
 | 3 | Authorisation and content moderation | Planned |
 | 4 | Booking and backend reliability | Planned |
 | 5 | Frontend architecture and usability | Planned |

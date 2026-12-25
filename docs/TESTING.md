@@ -67,7 +67,8 @@ the commits that follow it only update documentation or merge.
 - Type checks and both production builds passed.
 - `npm ci` in a new checkout, without reusing installed packages, also passed on `2f02d50`, which has the same lock files.
 
-**Emails** were captured by a simulated provider. Delivery through Resend has not been tested.
+**Emails** are captured by a simulated provider in all automated tests. Real delivery through Resend was checked by hand on
+25 December 2026: sign-up code, reset link and password-change notice.
 
 **Not measured:** code coverage and performance. There is no continuous integration yet, and PostgreSQL 16, the planned
 production version, has not been tested.
