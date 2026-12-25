@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { auditLog } from "../lib/audit.js";
+import { auditLog, difference } from "../lib/audit.js";
 import { bookingTransaction } from "../lib/bookingTransaction.js";
 import { lockActor } from "../lib/locks.js";
 import { authorize, canManageVenues } from "../lib/policy.js";
@@ -14,12 +14,6 @@ const asAdmin = <T>(adminId: string, work: (tx: Prisma.TransactionClient) => Pro
   authorize(canManageVenues(await lockActor(tx, adminId)));
   return work(tx);
 });
-
-/** Only what really changes, as { field: { from, to } }. */
-function difference(before: Record<string, unknown>, changes: Record<string, unknown>) {
-  return Object.fromEntries(Object.entries(changes).filter(([key, to]) => to !== undefined && to !== before[key])
-    .map(([key, to]) => [key, { from: before[key], to }])) as Prisma.InputJsonObject;
-}
 
 export const createLocation = (adminId: string, data: LocationInput) => asAdmin(adminId, async (tx) => {
   const location = await tx.location.create({ data });

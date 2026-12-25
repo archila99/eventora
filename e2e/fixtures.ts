@@ -20,8 +20,8 @@ export const test = base.extend<{
   /** Another person or device, with its own cookies. */
   otherBrowser: () => Promise<Page>;
   newAccount: (role?: string) => Promise<Account>;
-  /** An approved event with five tickets. */
-  newEvent: () => Promise<{ id: string; title: string }>;
+  /** An upcoming event with five tickets, and the account of its artist. */
+  newEvent: () => Promise<{ id: string; title: string; artist: Account }>;
   emailTo: (address: string, template: string) => Promise<Email["data"]>;
 }>({
   problems: async ({}, use) => {

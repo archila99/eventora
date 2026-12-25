@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { auditLog } from "../lib/audit.js";
 import { bookingTransaction } from "../lib/bookingTransaction.js";
 import { lockActor } from "../lib/locks.js";
-import { authorize, canComment, canDeleteComment } from "../lib/policy.js";
+import { authorize, canComment, canDeleteComment, type EventFacts } from "../lib/policy.js";
 import { RequestError } from "../lib/requestError.js";
 
 async function lockComment(tx: Prisma.TransactionClient, eventId: string, id: string) {
@@ -15,8 +15,8 @@ export async function createComment(eventId: string, userId: string, input: { co
   return bookingTransaction(async (tx) => {
     const actor = await lockActor(tx, userId);
     // KEY SHARE is what the new row's foreign key takes anyway. It makes cancelling the event wait.
-    const [event] = await tx.$queryRaw<Array<{ artistId: string; status: string }>>`
-      SELECT "artistId", status FROM "Event" WHERE id = ${eventId} FOR KEY SHARE`;
+    const [event] = await tx.$queryRaw<EventFacts[]>`
+      SELECT "artistId", status, "startsAt" FROM "Event" WHERE id = ${eventId} FOR KEY SHARE`;
     if (!event) throw new RequestError(404, "Event not found");
     authorize(canComment(actor, event));
     if (input.parentId) {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { eventTimes } from '../src/lib/eventTime.js';
 import { prisma } from '../src/lib/prisma.js';
 import { hashSessionToken } from '../src/services/sessionService.js';
 
@@ -49,8 +50,9 @@ export async function fixture(capacity: number, users = 2) {
   } });
   const location = await prisma.location.create({ data: { name: prefix, maxCapacity: 100 } });
   const slot = await prisma.timeSlot.create({ data: { name: prefix, startTime: '13:00', endTime: '17:00' } });
+  const date = dateIn(60);
   const event = await prisma.event.create({ data: {
-    artistId: artist.id, locationId: location.id, timeSlotId: slot.id, date: dateIn(60), capacity,
+    artistId: artist.id, locationId: location.id, timeSlotId: slot.id, date, ...eventTimes(date, slot.startTime, slot.endTime), capacity,
   } });
   /** A date on which nothing in this fixture happens yet. */
   const freeDate = (n: number) => dateIn(60 + n);

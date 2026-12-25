@@ -2,6 +2,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
+import { problem } from "../lib/validation.js";
 import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
 import { Role } from "../types.js";
 import { createLocation, updateLocation } from "../services/venueService.js";
@@ -34,13 +35,13 @@ const admin = [authMiddleware, requireRole(Role.ADMIN)];
 
 locationsRouter.post("/", admin, asyncHandler(async (req: AuthRequest, res) => {
   const parsed = createSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
   return res.status(201).json(await createLocation(req.user!.userId, parsed.data));
 }));
 
 locationsRouter.patch("/:id", admin, asyncHandler(async (req: AuthRequest, res) => {
   const parsed = updateSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
   return res.json(await updateLocation(req.user!.userId, req.params.id, parsed.data));
 }));
 

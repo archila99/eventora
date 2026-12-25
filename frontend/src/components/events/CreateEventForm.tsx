@@ -4,11 +4,10 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
-import { EVENT_IMAGES, type EventImage } from "../../constants/eventImages";
-
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
-}
+import { EVENT_IMAGES } from "../../constants/eventImages";
+import { todayUK } from "../../lib/dates";
+import { MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../../lib/limits";
+import { ImagePicker } from "./ImagePicker";
 
 type CreateEventFormProps = {
   onSuccess: () => void;
@@ -23,7 +22,7 @@ export function CreateEventForm({ onSuccess, onCancel }: CreateEventFormProps) {
     date: "",
     timeSlotId: "",
     capacity: 100,
-    imageUrl: EVENT_IMAGES[0] as EventImage,
+    imageUrl: EVENT_IMAGES[0] as string,
   });
   const titleRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
@@ -84,31 +83,13 @@ export function CreateEventForm({ onSuccess, onCancel }: CreateEventFormProps) {
             </div>
           </div>
           <div className="mt-4 space-y-2">
-            <label className="text-sm font-medium text-muted-foreground">Event image</label>
-            <div className="grid grid-cols-3 gap-2">
-              {EVENT_IMAGES.map((src) => {
-                const selected = form.imageUrl === src;
-                return (
-                  <button
-                    key={src}
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, imageUrl: src }))}
-                    className={[
-                      "overflow-hidden rounded-md border",
-                      selected ? "ring-2 ring-ring shadow-sm scale-[1.02]" : "opacity-90 hover:opacity-100",
-                    ].join(" ")}
-                    aria-pressed={selected}
-                  >
-                    <img src={src} alt="" className="aspect-square w-full object-cover" />
-                  </button>
-                );
-              })}
-            </div>
+            <p className="text-sm font-medium text-muted-foreground">Event image</p>
+            <ImagePicker value={form.imageUrl} onChange={(imageUrl) => setForm((f) => ({ ...f, imageUrl }))} />
           </div>
         </div>
 
         <div className="p-4">
-          {submitError && <p className="mb-3 text-sm text-destructive">{submitError}</p>}
+          {submitError && <p role="alert" className="mb-3 text-sm text-destructive">{submitError}</p>}
           <div className="grid grid-2 gap-4">
             <div className="form-group">
               <label>Location</label>
@@ -128,7 +109,7 @@ export function CreateEventForm({ onSuccess, onCancel }: CreateEventFormProps) {
             </div>
             <div className="form-group">
               <label>Date</label>
-              <Input type="date" min={todayISO()} value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} required />
+              <Input type="date" min={todayUK()} value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} required />
             </div>
             <div className="form-group">
               <label>Time slot</label>
@@ -154,11 +135,11 @@ export function CreateEventForm({ onSuccess, onCancel }: CreateEventFormProps) {
           <div className="mt-2 space-y-3">
             <div className="space-y-2">
               <label className="text-sm font-medium text-muted-foreground">Title</label>
-              <Input ref={titleRef} defaultValue="" name="title" placeholder="Event title (optional)" />
+              <Input ref={titleRef} defaultValue="" name="title" maxLength={MAX_EVENT_TITLE} placeholder="Event title (optional)" />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-muted-foreground">Description</label>
-              <Textarea ref={descriptionRef} defaultValue="" name="description" rows={3} placeholder="Describe your event (optional)" />
+              <Textarea ref={descriptionRef} defaultValue="" name="description" maxLength={MAX_EVENT_DESCRIPTION} rows={3} placeholder="Describe your event (optional)" />
             </div>
             <div className="flex gap-2">
               <Button type="submit" disabled={submitting || !form.imageUrl}>

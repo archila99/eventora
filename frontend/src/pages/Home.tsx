@@ -3,17 +3,14 @@ import { events } from "../api";
 import { useAuth } from "../AuthContext";
 import type { EventItem } from "../api";
 import { EventPost } from "../components/events/EventPost";
+import { todayUK } from "../lib/dates";
 import { Input } from "../components/ui/input";
-
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
-}
 
 export default function Home() {
   const { user } = useAuth();
   const [list, setList] = useState<EventItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [dateFilter, setDateFilter] = useState(todayISO());
+  const [dateFilter, setDateFilter] = useState(todayUK());
   const [connectionError, setConnectionError] = useState(false);
 
   useEffect(() => {

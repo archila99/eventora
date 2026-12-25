@@ -29,6 +29,7 @@ async function main() {
   if (passwordProblem) refuse(`SEED_DEMO_PASSWORD is not acceptable (${passwordProblem.toLowerCase()})`);
 
   const { prisma } = await import("../src/lib/prisma.js");
+  const { eventTimes } = await import("../src/lib/eventTime.js");
   try {
     const [row] = await prisma.$queryRaw<Array<{ name: string; purpose: string | null }>>`
       SELECT current_database() AS name, shobj_description(oid, 'pg_database') AS purpose
@@ -53,12 +54,12 @@ async function main() {
       const evening = await slot("Evening", "18:00", "22:00");
 
       const events = [
-        { title: "Demo: Midwinter Strings", description: "A fictional chamber concert.", locationId: hall.id, timeSlotId: evening.id, date: futureDate(21), capacity: 200, imageUrl: "/images/city-1.jpg" },
-        { title: "Demo: Lantern Sessions", description: "A fictional small-venue show, handy for testing sell-outs.", locationId: club.id, timeSlotId: afternoon.id, date: futureDate(35), capacity: 4, imageUrl: "/images/city-5.jpg" },
+        { title: "Demo: Midwinter Strings", description: "A fictional chamber concert.", locationId: hall.id, slot: evening, date: futureDate(21), capacity: 200, imageUrl: "/images/city-1.jpg" },
+        { title: "Demo: Lantern Sessions", description: "A fictional small-venue show, handy for testing sell-outs.", locationId: club.id, slot: afternoon, date: futureDate(35), capacity: 4, imageUrl: "/images/city-5.jpg" },
       ];
-      for (const event of events) {
+      for (const { slot, ...event } of events) {
         if (!(await tx.event.findFirst({ where: { artistId: artist.id, title: event.title } }))) {
-          await tx.event.create({ data: { ...event, artistId: artist.id } });
+          await tx.event.create({ data: { ...event, artistId: artist.id, timeSlotId: slot.id, ...eventTimes(event.date, slot.startTime, slot.endTime) } });
         }
       }
     });

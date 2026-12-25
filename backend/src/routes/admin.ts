@@ -2,8 +2,10 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import express, { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { authMiddleware, requireRole } from "../middleware/auth.js";
-import { withEventImageDisplayUrl } from "../lib/storage.js";
+import { problem } from "../lib/validation.js";
+import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
+import { parseReason } from "../lib/reason.js";
+import { adminEvents } from "../services/eventView.js";
 import { Role } from "../types.js";
 import { cancelEvent, changeEventCapacity, refundTicket } from "../services/bookingService.js";
 import { deactivateUser } from "../services/userService.js";
@@ -12,34 +14,12 @@ const admin = authMiddleware;
 const onlyAdmin = requireRole(Role.ADMIN);
 
 adminRouter.get("/events", admin, onlyAdmin, asyncHandler(async (_req, res) => {
-  const result = await prisma.$transaction(async tx => {
-    const list = await tx.event.findMany({
-      include: {
-        artist: { select: { id: true, name: true, email: true } },
-        location: { select: { id: true, name: true, maxCapacity: true } },
-        timeSlot: { select: { id: true, name: true, startTime: true, endTime: true } },
-      },
-      orderBy: [{ date: "asc" }, { createdAt: "desc" }],
-    });
-    const withTaken = await Promise.all(
-      list.map(async (e) => {
-        const taken = await tx.ticket.count({ where: { eventId: e.id, status: { in: ["RESERVED", "SOLD"] } } });
-        return { ...e, taken, available: e.capacity - taken };
-      })
-    );
-    const withDisplayUrl = withTaken.map((e) => withEventImageDisplayUrl(e));
-    return withDisplayUrl;
-  }, { isolationLevel: "RepeatableRead" });
-  return res.json(result);
+  return res.json(await prisma.$transaction((tx) => adminEvents(tx), { isolationLevel: "RepeatableRead" }));
 }));
 
-adminRouter.post(
-  "/events/:id/cancel", admin, onlyAdmin,
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    await cancelEvent(req.params.id, req.user!.userId);
-    return res.json({ message: "Event deleted; reservations and tickets removed; slot is free for a new event." });
-  })
-);
+adminRouter.post("/events/:id/cancel", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  return res.json({ message: "Event cancelled", ...await cancelEvent(req.params.id, req.user!.userId, parseReason(req.body)) });
+}));
 
 const overrideCapacitySchema = z.object({ capacity: z.number().int().positive() });
 
@@ -49,7 +29,7 @@ adminRouter.patch(
   onlyAdmin,
   asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
     const parsed = overrideCapacitySchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+    if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
     const capacity = await changeEventCapacity(req.params.id, parsed.data.capacity, req.user!.userId);
     return res.json({ message: "Capacity updated", capacity });
   })
@@ -73,7 +53,7 @@ adminRouter.get("/reservations", admin, onlyAdmin, asyncHandler(async (req, res)
 adminRouter.get("/purchases", admin, onlyAdmin, asyncHandler(async (req, res) => {
   const eventId = req.query.eventId as string | undefined;
   const sold = await prisma.ticket.findMany({
-    where: { status: "SOLD", ...(eventId ? { eventId } : {}) },
+    where: { status: { in: ["SOLD", "REFUNDED"] }, ...(eventId ? { eventId } : {}) },
     include: {
       event: {
         select: { id: true, date: true, title: true, location: true, timeSlot: true },

@@ -8,18 +8,20 @@ function sqlState(error: unknown): string | undefined {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     return String(error.meta?.code ?? "");
   }
+  // Model queries report some PostgreSQL errors only as text.
+  if (error instanceof Prisma.PrismaClientUnknownRequestError) return /code: "(\w{5})"/.exec(error.message)?.[1];
   return undefined;
 }
 
 export function retryableTransaction(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.code === "P2034" || ["40P01", "40001"].includes(sqlState(error) || ""));
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034" ||
+    ["40P01", "40001"].includes(sqlState(error) ?? "");
 }
 
 export function databaseBusy(error: unknown): boolean {
   return retryableTransaction(error) ||
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (["P2028", "P2024"].includes(error.code) || ["55P03", "57014"].includes(sqlState(error) || ""));
+    error instanceof Prisma.PrismaClientKnownRequestError && ["P2028", "P2024"].includes(error.code) ||
+    ["55P03", "57014"].includes(sqlState(error) ?? "");
 }
 
 // For every change to bookings, events, comments and venues. See locks.ts for the lock order.
@@ -40,8 +42,8 @@ export async function bookingTransaction<T>(work: (tx: Prisma.TransactionClient)
 }
 
 export async function lockEvent(tx: Prisma.TransactionClient, eventId: string) {
-  const [event] = await tx.$queryRaw<Array<{ id: string; capacity: number; status: string; locationId: string; artistId: string }>>`
-    SELECT id, capacity, status, "locationId", "artistId" FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
+  const [event] = await tx.$queryRaw<Array<{ id: string; capacity: number; status: string; locationId: string; artistId: string; startsAt: Date }>>`
+    SELECT id, capacity, status, "locationId", "artistId", "startsAt" FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
   if (!event) throw new BookingError(404, "Event not found");
   return event;
 }

@@ -1,27 +1,37 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
-import express, { Router } from "express";
+import { Router } from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
+import { problem } from "../lib/validation.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const uploadsDir = path.join(__dirname, "..", "..", "uploads");
 import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
-import { withEventImageDisplayUrl, streamGcsImageToResponse } from "../lib/storage.js";
+import { streamGcsImageToResponse } from "../lib/storage.js";
 import { Role } from "../types.js";
 import { createComment, deleteComment } from "../services/commentService.js";
-import { publishEvent } from "../services/eventService.js";
+import { cancelEvent } from "../services/bookingService.js";
+import { editEvent, publishEvent } from "../services/eventService.js";
+import { artistEvents, publicEvent, publicEvents } from "../services/eventView.js";
+import { MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../constants.js";
+import { parseReason } from "../lib/reason.js";
 
+const eventText = {
+  title: z.string().trim().max(MAX_EVENT_TITLE).optional(),
+  description: z.string().trim().max(MAX_EVENT_DESCRIPTION).optional(),
+  imageUrl: z.string().max(200).optional(),
+};
 const createEventSchema = z.object({
   locationId: z.string(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   timeSlotId: z.string(),
   capacity: z.number().int().positive(),
-  title: z.string().optional(),
-  description: z.string().optional(),
-  imageUrl: z.string().optional(),
+  ...eventText,
 });
+// Strict, so that an attempt to change the date, venue or time is refused instead of ignored.
+const editEventSchema = z.object(eventText).strict();
 
 const createCommentSchema = z.object({
   content: z.string().trim().min(1, "Comment cannot be empty").max(500, "Comment is too long (max 500 characters)"),
@@ -30,40 +40,13 @@ const createCommentSchema = z.object({
 
 export const eventsRouter = Router();
 
-eventsRouter.get("/", asyncHandler(async (req, res, next) => {
-  try {
-    const status = req.query.status as string | undefined;
-    const date = req.query.date as string | undefined; // exact date filter (legacy)
-    const fromDate = req.query.fromDate as string | undefined; // upcoming filter: date >= fromDate
-    const result = await prisma.$transaction(async tx => {
-      const list = await tx.event.findMany({
-        where: {
-          status: status === "CANCELLED" ? "CANCELLED" : "APPROVED",
-          ...(date ? { date } : {}),
-          ...(fromDate ? { date: { gte: fromDate } } : {}),
-        },
-        include: {
-          artist: { select: { id: true, name: true } },
-          location: { select: { id: true, name: true, maxCapacity: true } },
-          timeSlot: { select: { id: true, name: true, startTime: true, endTime: true } },
-        },
-        orderBy: { date: "asc" },
-      });
-      const withAvailable = list.map((e) => {
-        return tx.ticket.count({ where: { eventId: e.id, status: { in: ["RESERVED", "SOLD"] } } }).then((taken) => ({
-          ...e,
-          taken,
-          available: e.capacity - taken,
-        }));
-      });
-      const result = await Promise.all(withAvailable);
-      const withDisplayUrl = result.map((e) => withEventImageDisplayUrl(e));
-      return withDisplayUrl;
-    }, { isolationLevel: "RepeatableRead" });
-    return res.json(result);
-  } catch (e) {
-    next(e);
-  }
+/** Reads events and their ticket counts at one moment, so that availability always adds up. */
+const snapshot = { isolationLevel: "RepeatableRead" } as const;
+
+eventsRouter.get("/", asyncHandler(async (req, res) => {
+  const { status, date, fromDate } = req.query as Record<string, string | undefined>;
+  const where = { status: status === "CANCELLED" ? "CANCELLED" : "APPROVED", ...(date ? { date } : {}), ...(fromDate ? { date: { gte: fromDate } } : {}) };
+  return res.json(await prisma.$transaction((tx) => publicEvents(tx, where), snapshot));
 }));
 
 eventsRouter.get("/:id/image", asyncHandler(async (req, res, next) => {
@@ -88,27 +71,9 @@ eventsRouter.get("/:id/image", asyncHandler(async (req, res, next) => {
   }
 }));
 
-eventsRouter.get("/:id", asyncHandler(async (req, res, next) => {
-  try {
-    const result = await prisma.$transaction(async tx => {
-      const event = await tx.event.findUnique({
-        where: { id: req.params.id },
-        include: {
-          artist: { select: { id: true, name: true } },
-          location: { select: { id: true, name: true, maxCapacity: true } },
-          timeSlot: { select: { id: true, name: true, startTime: true, endTime: true } },
-        },
-      });
-      if (!event) return null;
-      const taken = await tx.ticket.count({ where: { eventId: event.id, status: { in: ["RESERVED", "SOLD"] } } });
-      const withDisplayUrl = withEventImageDisplayUrl({ ...event, taken, available: event.capacity - taken });
-      return withDisplayUrl;
-    }, { isolationLevel: "RepeatableRead" });
-    if (!result) return res.status(404).json({ error: "Event not found" });
-    return res.json(result);
-  } catch (e) {
-    next(e);
-  }
+eventsRouter.get("/:id", asyncHandler(async (req, res) => {
+  const event = await prisma.$transaction((tx) => publicEvent(tx, req.params.id), snapshot);
+  return event ? res.json(event) : res.status(404).json({ error: "Event not found" });
 }));
 
 eventsRouter.get("/:id/comments", asyncHandler(async (req, res) => {
@@ -127,7 +92,7 @@ eventsRouter.get("/:id/comments", asyncHandler(async (req, res) => {
 
 eventsRouter.post("/:id/comments", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
   const parsed = createCommentSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
   return res.status(201).json(await createComment(req.params.id, req.user!.userId, parsed.data));
 }));
 
@@ -136,31 +101,24 @@ eventsRouter.delete("/:id/comments/:commentId", authMiddleware, asyncHandler(asy
   return res.json({ message: "Comment deleted" });
 }));
 
-eventsRouter.post("/", authMiddleware, requireRole(Role.ARTIST), asyncHandler(async (req: AuthRequest, res) => {
+const artist = [authMiddleware, requireRole(Role.ARTIST)];
+
+eventsRouter.post("/", artist, asyncHandler(async (req: AuthRequest, res) => {
   const parsed = createEventSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  return res.status(201).json(withEventImageDisplayUrl(await publishEvent(req.user!.userId, parsed.data)));
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
+  return res.status(201).json(await publishEvent(req.user!.userId, parsed.data));
 }));
 
-eventsRouter.get(
-  "/my/requests",
-  authMiddleware,
-  requireRole(Role.ARTIST),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res, next) => {
-    try {
-      const list = await prisma.event.findMany({
-        where: { artistId: req.user!.userId, status: "APPROVED" },
-        include: {
-          artist: { select: { id: true, name: true } },
-          location: { select: { id: true, name: true } },
-          timeSlot: { select: { id: true, name: true, startTime: true, endTime: true } },
-        },
-        orderBy: [{ date: "asc" }, { createdAt: "desc" }],
-      });
-      const withDisplayUrl = list.map((e) => withEventImageDisplayUrl(e));
-      return res.json(withDisplayUrl);
-    } catch (e) {
-      next(e);
-    }
-  })
-);
+eventsRouter.patch("/:id", artist, asyncHandler(async (req: AuthRequest, res) => {
+  const parsed = editEventSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Only the title, description and image can be changed" });
+  return res.json(await editEvent(req.params.id, req.user!.userId, parsed.data));
+}));
+
+eventsRouter.post("/:id/cancel", artist, asyncHandler(async (req: AuthRequest, res) => {
+  return res.json({ message: "Event cancelled", ...await cancelEvent(req.params.id, req.user!.userId, parseReason(req.body)) });
+}));
+
+eventsRouter.get("/my/requests", artist, asyncHandler(async (req: AuthRequest, res) => {
+  return res.json(await prisma.$transaction((tx) => artistEvents(tx, req.user!.userId), snapshot));
+}));
