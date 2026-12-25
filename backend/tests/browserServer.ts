@@ -11,7 +11,7 @@ import { fixture, verifyDatabase } from './helpers.js';
 
 await verifyDatabase();
 await prisma.authThrottle.deleteMany();
-const password = `browser ${randomUUID()}`;
+const password = `browser-1-${randomUUID()}`;
 const hash = await hashPassword(password);
 const app = createApp({ uploadsDir: '/nonexistent', frontendDir: process.env.E2E_FRONTEND_DIR });
 

@@ -5,18 +5,16 @@ import { hashPassword, needsRehash, passwordProblem, verifyPassword } from '../s
 
 const email = 'operator@example.invalid';
 
-test('new passwords: length in characters, and no composition rules', () => {
-  assert.match(passwordProblem('mauve lantern!', email)!, /at least 15/); assert.equal(passwordProblem('mauve lantern!!', email), null);
-  assert.equal(passwordProblem('ветер над рекой', email), null, 'any alphabet'); assert.equal(passwordProblem('🎻🦜🌊🍋🧭🪁🎲🧵🌵🎷🪐🍄🧊🦔🛶', email), null, 'an emoji is one character');
+test('new passwords need eight characters, a number and a special character', () => {
+  assert.match(passwordProblem('kettle7', email)!, /at least 8/); assert.match(passwordProblem('ketl#7m', email)!, /at least 8/); assert.equal(passwordProblem('ketle#7m', email), null);
+  assert.match(passwordProblem('mauve-lantern', email)!, /a number/); assert.match(passwordProblem('mauve lantern 42', email)!, /special character/, 'a space is not one');
+  for (const fine of ['ab12!@#$', 'ветер#42', 'été2026?', 'mauve_lantern_7', '🎻violin42']) assert.equal(passwordProblem(fine, email), null, fine);
   const long = 'Quartz-lemur-42-'.repeat(8); assert.equal(long.length, 128); assert.equal(passwordProblem(long, email), null); assert.match(passwordProblem(long + 'x', email)!, /at most 128/);
-  assert.match(passwordProblem('Quartz\u0000lemur-42-violin', email)!, /control/);
+  assert.match(passwordProblem('Quartz\u0000lemur-42', email)!, /control/);
 });
 
-test('new passwords: predictable ones are refused, without banning ordinary words', () => {
-  for (const weak of ['aaaaaaaaaaaaaaaaaaaa', 'abababababababab', '123456789012345', 'Password12345678!', 'qwertyuiopasdfghjkl', 'eventora-eventora-1', 'operatoroperator', email, 'Welcome-Admin-2026']) {
-    assert.match(passwordProblem(weak, email)!, /too easy to guess/, weak);
-  }
-  for (const fine of ['my password is a purple kettle', 'the-Operator-was-here-dancing', '830572916640285', 'correct horse battery staple']) assert.equal(passwordProblem(fine, email), null, fine);
+test('new passwords: predictable ones are refused even if they have every kind of character', () => {
+  for (const weak of ['Password1!', 'Qwerty1!', '12345678!', 'aaaaaaa1!', 'Welcome#1', 'eventora1!', 'operator1!', `${email}1`]) assert.match(passwordProblem(weak, email)!, /too easy to guess/, weak);
 });
 
 test('hashes are salted, verify correctly and tell long passwords apart', async () => {

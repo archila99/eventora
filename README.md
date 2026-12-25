@@ -129,7 +129,7 @@ You need Git, Node.js 20 or later, npm, and a running PostgreSQL server with its
    npm run db:migrate
    ```
 
-5. **Add demo data** (optional). First set `SEED_DEMO_PASSWORD` in `backend/.env` to a password of 15 to 128 characters.
+5. **Add demo data** (optional). First set `SEED_DEMO_PASSWORD` in `backend/.env` to a password of 8 to 128 characters, with a number and a special character.
 
    ```bash
    NODE_ENV=development npm run db:seed -- --confirm eventora_dev

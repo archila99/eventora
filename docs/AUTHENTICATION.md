@@ -70,8 +70,8 @@ change whose `Origin` header isn't exactly `FRONTEND_URL`, and any body that isn
 
 ## Passwords
 
-- **Length:** 15 to 128 characters, in any alphabet. There are no "one symbol, one digit" rules.
-- **Predictable passwords** are refused, such as repeated characters, or the email name with a number.
+- **Rules:** 8 to 128 characters in any alphabet, with at least one number and one special character. A space is not a special character.
+- **Predictable passwords** are refused even if they follow those rules, such as `Password1!` or the email name with `1!` added.
 - **Leaked passwords** are refused using [Have I Been Pwned](https://haveibeenpwned.com/Passwords). Only the first five characters of
   the password's SHA-1 hash are sent. If the service doesn't answer, the other rules still apply.
 - **Storage:** scrypt with a random salt (N=2^15, r=8, p=3, as OWASP recommends). It runs outside the main thread, at most three at a time.
