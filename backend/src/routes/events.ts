@@ -2,6 +2,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
+import { paging } from "../lib/paging.js";
 import { characters, problem } from "../lib/validation.js";
 import { authMiddleware, optionalAuth, requireRole, viewer, type AuthRequest } from "../middleware/auth.js";
 import { isCalendarDate } from "../lib/eventTime.js";
@@ -11,7 +12,7 @@ import { commentsFor, createComment, withdrawComment } from "../services/comment
 import { cancelEvent } from "../services/bookingService.js";
 import { editEvent, publishEvent } from "../services/eventService.js";
 import { artistEvents, eventFor, mayView, publicEvents } from "../services/eventView.js";
-import { MAX_COMMENT_LENGTH, MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../constants.js";
+import { COMMENTS_PER_PAGE, EVENTS_PER_PAGE, MAX_COMMENT_LENGTH, MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE, RECORDS_PER_PAGE } from "../constants.js";
 import { parseReason } from "../lib/reason.js";
 
 const eventText = {
@@ -22,7 +23,13 @@ const eventText = {
 const calendarDate = z.string().refine(isCalendarDate, "This date does not exist. Use YYYY-MM-DD.");
 /** An empty filter, as a cleared form field sends it, counts as none. */
 const dateFilter = z.union([z.literal("").transform(() => undefined), calendarDate]).optional();
-const listSchema = z.object({ status: z.enum(["APPROVED", "CANCELLED"]).default("APPROVED"), date: dateFilter, fromDate: dateFilter });
+const listSchema = z.object({
+  when: z.enum(["upcoming", "past"]).default("upcoming"),
+  status: z.enum(["APPROVED", "CANCELLED"]).default("APPROVED"),
+  date: dateFilter, fromDate: dateFilter, ...paging(EVENTS_PER_PAGE),
+}).refine(({ when, status }) => when === "upcoming" || status === "APPROVED", { path: ["status"], message: "Past events that were cancelled are not listed" });
+const ownPage = z.object(paging(RECORDS_PER_PAGE));
+const commentPage = z.object(paging(COMMENTS_PER_PAGE, COMMENTS_PER_PAGE));
 const createEventSchema = z.object({
   locationId: z.string(),
   date: calendarDate,
@@ -46,9 +53,9 @@ const snapshot = { isolationLevel: "RepeatableRead" } as const;
 eventsRouter.get("/", asyncHandler(async (req, res) => {
   const parsed = listSchema.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
-  const { status, date, fromDate } = parsed.data;
+  const { when, status, date, fromDate, ...page } = parsed.data;
   const where = { status, date: { ...(date && { equals: date }), ...(fromDate && { gte: fromDate }) } };
-  return res.json(await prisma.$transaction((tx) => publicEvents(tx, where), snapshot));
+  return res.json(await prisma.$transaction((tx) => publicEvents(tx, when, where, page), snapshot));
 }));
 
 /** Uploaded images of older events. They follow the same rule as the event itself. */
@@ -67,7 +74,9 @@ eventsRouter.get("/:id", optionalAuth, asyncHandler(async (req: AuthRequest, res
 eventsRouter.get("/:id/comments", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
   const eventId = req.params.id;
   if (!(await mayView(viewer(req), eventId))) return res.status(404).json({ error: "Event not found" });
-  return res.json(await commentsFor(viewer(req), eventId));
+  const parsed = commentPage.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
+  return res.json(await commentsFor(viewer(req), eventId, parsed.data));
 }));
 
 eventsRouter.post("/:id/comments", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
@@ -100,5 +109,7 @@ eventsRouter.post("/:id/cancel", artist, asyncHandler(async (req: AuthRequest, r
 }));
 
 eventsRouter.get("/my/requests", artist, asyncHandler(async (req: AuthRequest, res) => {
-  return res.json(await prisma.$transaction((tx) => artistEvents(tx, req.user!.userId), snapshot));
+  const parsed = ownPage.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
+  return res.json(await prisma.$transaction((tx) => artistEvents(tx, req.user!.userId, parsed.data), snapshot));
 }));

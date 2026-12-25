@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prisma } from '../src/lib/prisma.js';
 import { createReservation, purchaseReservation } from '../src/services/bookingService.js';
-import { auditCount, make, overlap, send, setClock, uploads, useApi, withFailingAudit } from './harness.js';
+import { auditCount, everyPage, make, overlap, send, setClock, uploads, useApi, withFailingAudit } from './harness.js';
 
 useApi();
 type F = Awaited<ReturnType<typeof make>>;
@@ -27,10 +27,10 @@ test('a hidden event disappears from every public address, for everyone but its 
   assert.equal((await moderate(f, 'hide')).status, 200);
   for (const who of [null, f.attendees[0], rival.artist]) assert.deepEqual(await see(who), [404, 404, 404]);
   for (const who of [f.artist, f.admin]) assert.deepEqual(await see(who), [200, 200, 200]);
-  for (const list of ['/events', `/events?date=${f.event.date}`, '/events?status=CANCELLED']) assert.ok(!JSON.stringify((await send(null, 'GET', list)).body).includes(id), list);
-  const mine = (await send(f.artist, 'GET', '/events/my/requests')).body[0];
+  for (const list of ['/events', `/events?date=${f.event.date}`, '/events?status=CANCELLED', '/events?when=past']) assert.ok(!JSON.stringify(await everyPage(null, list)).includes(id), list);
+  const mine = (await send(f.artist, 'GET', '/events/my/requests')).body.items[0];
   assert.deepEqual([mine.isPublic, mine.hiddenReason], [false, reason]);
-  const [row] = (await send(f.admin, 'GET', '/admin/events')).body.filter((e: any) => e.id === id);
+  const [row] = (await everyPage(f.admin, '/admin/events')).filter(e => e.id === id);
   assert.deepEqual([row.hiddenReason, row.hiddenBy.id], [reason, f.admin.id]);
   // Another artist can't tell a hidden event from a missing one.
   const [hiddenReply, missing] = [await send(rival.artist, 'PATCH', `/events/${id}`, { title: 'x' }), await send(rival.artist, 'PATCH', '/events/none', { title: 'x' })];
@@ -51,7 +51,7 @@ test('hiding pauses booking, keeps sold tickets and the venue, and shows custome
   assert.equal((await send(holder, 'POST', `/tickets/purchase/${held.id}`)).status, 409);
   assert.equal((await send(visitor, 'POST', `/events/${f.event.id}/comments`, { content: 'x' })).status, 404);
   assert.equal((await send(f.artist, 'POST', '/events', { locationId: f.location.id, timeSlotId: f.slot.id, date: f.event.date, capacity: 1, imageUrl: '/images/city-1.jpg' })).status, 409, 'the venue is still taken');
-  const [ticket] = (await send(owner, 'GET', '/tickets/my')).body; const [reservation] = (await send(holder, 'GET', '/reservations/my')).body;
+  const [ticket] = (await send(owner, 'GET', '/tickets/my')).body.items; const [reservation] = (await send(holder, 'GET', '/reservations/my')).body.items;
   const one = (await send(holder, 'GET', `/reservations/${held.id}`)).body;
   assert.equal(ticket.status, 'SOLD');
   for (const booking of [ticket, reservation, one]) {
@@ -72,7 +72,7 @@ test('only administrators moderate events, with a reason, and every step stays o
   assert.equal((await moderate(f, 'restore')).status, 409);
   assert.deepEqual((await statuses(Promise.all([1, 2, 3].map(() => moderate(f, 'hide'))))).sort(), [200, 409, 409]);
   await moderate(f, 'restore'); await moderate(f, 'hide');
-  const history = (await send(f.admin, 'GET', `/admin/audit?entityType=Event&entityId=${f.event.id}`)).body;
+  const history = (await send(f.admin, 'GET', `/admin/audit?entityType=Event&entityId=${f.event.id}`)).body.items;
   assert.deepEqual(history.map((h: any) => [h.action, JSON.parse(h.details).reason, h.userId]), ['EVENT_HIDDEN', 'EVENT_RESTORED', 'EVENT_HIDDEN'].map(a => [a, reason, f.admin.id]));
   for (const action of ['restore', 'hide'] as const) {
     const before = await event(f);
@@ -120,7 +120,7 @@ test('moderation that overlaps booking or cancellation gives a valid result in e
 const say = async (f: F, who: { id: string }, content: string, parentId?: string) => (await send(who, 'POST', `/events/${f.event.id}/comments`, { content, parentId })).body.id as string;
 const withdraw = (f: F, who: { id: string } | null, id: string) => send(who, 'DELETE', `/events/${f.event.id}/comments/${id}`);
 const moderateComment = (f: F, action: 'hide' | 'restore', id: string, who: { id: string } | null = f.admin) => send(who, 'POST', `/admin/comments/${id}/${action}`, { reason });
-const read = async (f: F, who: { id: string } | null) => new Map<string, any>((await send(who, 'GET', `/events/${f.event.id}/comments`)).body.map((c: any) => [c.id, c]));
+const read = async (f: F, who: { id: string } | null) => new Map<string, any>((await send(who, 'GET', `/events/${f.event.id}/comments`)).body.items.map((c: any) => [c.id, c]));
 
 test('withdrawing a comment keeps every reply, and its text is shown to nobody again', async () => {
   const f = await make(10, 3); const [author, second, third] = f.attendees;

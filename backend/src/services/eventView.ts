@@ -1,7 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { beyond, toPage, type Paging } from "../lib/paging.js";
 import { canViewEvent, isPublic, type Actor } from "../lib/policy.js";
 import { withDisplayImage } from "../lib/storage.js";
+import { COUNTED, ticketCounts, type TicketCounts } from "../lib/ticketCounts.js";
 
 /*
  * What each reader sees of an event. Every query names its columns, so that a new one, such as a
@@ -27,12 +29,9 @@ export const bookedEvent = {
   location: { select: { id: true, name: true } }, timeSlot: names.timeSlot, ...restrictions,
 } satisfies Prisma.EventSelect;
 
-type Counts = { reserved: number; sold: number; refunded: number };
-
-async function countTickets(tx: Prisma.TransactionClient, eventIds: string[]): Promise<(id: string) => Counts> {
-  const rows = await tx.ticket.groupBy({ by: ["eventId", "status"], where: { eventId: { in: eventIds } }, _count: true });
-  const count = (id: string, status: string) => rows.find((r) => r.eventId === id && r.status === status)?._count ?? 0;
-  return (id) => ({ reserved: count(id, "RESERVED"), sold: count(id, "SOLD"), refunded: count(id, "REFUNDED") });
+async function countTickets(tx: Prisma.TransactionClient, eventIds: string[]) {
+  const groups = await tx.ticket.groupBy({ by: ["eventId", "status"], where: { eventId: { in: eventIds }, status: { in: COUNTED } }, _count: true });
+  return ticketCounts(groups);
 }
 
 /** Replaces the restrictions with the one thing the customer needs to know about them. */
@@ -43,7 +42,7 @@ export function forCustomer<T extends { event: { hiddenAt: Date | null; accountR
 
 type Row = { id: string; capacity: number; status: string; startsAt: Date; imageUrl: string | null; hiddenAt: Date | null; accountRestrictedAt: Date | null };
 
-function present<T extends Row>({ hiddenAt, accountRestrictedAt, ...event }: T, { reserved, sold }: Counts) {
+function present<T extends Row>({ hiddenAt, accountRestrictedAt, ...event }: T, { reserved, sold }: TicketCounts) {
   const taken = reserved + sold;
   const visible = isPublic({ hiddenAt, accountRestrictedAt });
   return withDisplayImage({
@@ -51,12 +50,23 @@ function present<T extends Row>({ hiddenAt, accountRestrictedAt, ...event }: T, 
   });
 }
 
-export async function publicEvents(tx: Prisma.TransactionClient, where: Prisma.EventWhereInput) {
+/** Upcoming events have not started yet, which is also how long they can be booked. The rest are past, latest first. */
+export type When = "upcoming" | "past" | "all";
+function inTime(when: When) {
+  const now = new Date();
+  if (when === "all") return { order: "asc" as const, where: {} };
+  return when === "upcoming" ? { order: "asc" as const, where: { startsAt: { gt: now } } } : { order: "desc" as const, where: { startsAt: { lte: now } } };
+}
+
+/** One page of the events that everyone may see. Tickets are counted only for the events on it. */
+export async function publicEvents(tx: Prisma.TransactionClient, when: When, where: Prisma.EventWhereInput, { limit, cursor }: Paging) {
+  const time = inTime(when);
   const list = await tx.event.findMany({
-    where: { ...where, hiddenAt: null, accountRestrictedAt: null }, select: { ...publicFields, ...restrictions }, orderBy: { startsAt: "asc" },
+    where: beyond({ ...where, ...time.where, hiddenAt: null, accountRestrictedAt: null }, "startsAt", time.order, cursor),
+    select: { ...publicFields, ...restrictions }, orderBy: [{ startsAt: time.order }, { id: time.order }], take: limit + 1,
   });
-  const counts = await countTickets(tx, list.map((e) => e.id));
-  return list.map((e) => present(e, counts(e.id)));
+  const counts = await countTickets(tx, list.slice(0, limit).map((e) => e.id));
+  return toPage(list, limit, (e) => e.startsAt, (e) => present(e, counts(e.id)));
 }
 
 /** One event, or null if it doesn't exist or this person may not see it. Its artist also learns why it is hidden. */
@@ -74,21 +84,24 @@ export async function mayView(viewer: Actor | null, id: string): Promise<boolean
 }
 
 /** The artist's own events in every state, with totals but nothing about who bought tickets. */
-export async function artistEvents(tx: Prisma.TransactionClient, artistId: string) {
+export async function artistEvents(tx: Prisma.TransactionClient, artistId: string, { limit, cursor }: Paging) {
   const list = await tx.event.findMany({
-    where: { artistId }, select: { ...publicFields, ...restrictions, hiddenReason: true, cancellationReason: true, cancelledById: true }, orderBy: { startsAt: "desc" },
+    where: beyond({ artistId }, "startsAt", "desc", cursor),
+    select: { ...publicFields, ...restrictions, hiddenReason: true, cancellationReason: true, cancelledById: true }, orderBy: [{ startsAt: "desc" }, { id: "desc" }], take: limit + 1,
   });
-  const counts = await countTickets(tx, list.map((e) => e.id));
-  return list.map(({ cancelledById, ...e }) =>
+  const counts = await countTickets(tx, list.slice(0, limit).map((e) => e.id));
+  return toPage(list, limit, (e) => e.startsAt, ({ cancelledById, ...e }) =>
     ({ ...present(e, counts(e.id)), hiddenAt: e.hiddenAt, tickets: counts(e.id), cancelledByAdmin: cancelledById !== null && cancelledById !== artistId }));
 }
 
-export async function adminEvents(tx: Prisma.TransactionClient) {
+export async function adminEvents(tx: Prisma.TransactionClient, when: When, { limit, cursor }: Paging) {
+  const time = inTime(when);
   const person = { select: { id: true, name: true } };
   const list = await tx.event.findMany({
+    where: beyond(time.where, "startsAt", time.order, cursor),
     select: { ...publicFields, ...restrictions, artist: { select: { id: true, name: true, email: true } }, cancellationReason: true, cancelledBy: person, hiddenReason: true, hiddenBy: person },
-    orderBy: [{ startsAt: "asc" }, { createdAt: "desc" }],
+    orderBy: [{ startsAt: time.order }, { id: time.order }], take: limit + 1,
   });
-  const counts = await countTickets(tx, list.map((e) => e.id));
-  return list.map((e) => ({ ...present(e, counts(e.id)), hiddenAt: e.hiddenAt, accountRestrictedAt: e.accountRestrictedAt, tickets: counts(e.id) }));
+  const counts = await countTickets(tx, list.slice(0, limit).map((e) => e.id));
+  return toPage(list, limit, (e) => e.startsAt, (e) => ({ ...present(e, counts(e.id)), hiddenAt: e.hiddenAt, accountRestrictedAt: e.accountRestrictedAt, tickets: counts(e.id) }));
 }

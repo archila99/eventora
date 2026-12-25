@@ -86,6 +86,23 @@ Different events don't block each other. One [lock order](AUTHORIZATION.md#lock-
 
 The code is in [`bookingTransaction.ts`](../backend/src/lib/bookingTransaction.ts).
 
+## Long lists
+
+Events, bookings, comments and audit records are never deleted, so every list of them comes [one page at a time](API.md#lists).
+
+- **Cursors instead of page numbers.** A page starts after the last record of the previous one, compared by time and ID. With page numbers,
+  every new booking would shift the list, so an administrator would see some records twice and miss others. A late page would also
+  cost more than an early one. In exchange, nobody can jump to page 37: visitors use "Load more", administrators "Previous" and "Next".
+- **The database does the work.** It filters, sorts and stops after one page, using [indexes](DATABASE.md#indexes-for-lists).
+  It also gets one record more than needed, which tells whether there is another page without counting.
+- **Tickets are counted per page.** One query counts the tickets of the events on the page, in the same `REPEATABLE READ` snapshot as the
+  events. The number of queries does not depend on the number of events.
+- **One pass over the counts.** The totals go into a map first. Searching the list of totals again for every event, as before, took time in
+  proportion to events × totals. Now it is events + totals.
+
+A page is consistent in itself, but two pages are read at different moments. The rules are in the [API documentation](API.md#lists), the code is
+in [`paging.ts`](../backend/src/lib/paging.ts), and the measurements are in [Performance](PERFORMANCE.md).
+
 ## Reservation lifecycle
 
 ```mermaid

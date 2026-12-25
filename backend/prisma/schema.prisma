@@ -149,6 +149,7 @@ model Event {
   // One event at a time per venue: exclusion constraint Event_venue_free, which Prisma cannot express.
   @@index([artistId, date])
   @@index([date, status])
+  @@index([startsAt, id])
 }
 
 model EventComment {
@@ -194,6 +195,7 @@ model Reservation {
 
   @@index([status, expiresAt])
   @@index([eventId, userId])
+  @@index([userId, createdAt])
 }
 
 model Ticket {
@@ -241,4 +243,5 @@ model AuditLog {
   user User? @relation(fields: [userId], references: [id])
 
   @@index([entityType, entityId, createdAt])
+  @@index([createdAt])
 }

@@ -62,7 +62,7 @@ if (process.argv[2] === 'browser') {
 }
 // Optional suite names narrow the run, e.g. `run-db-tests.mjs concurrency`.
 const suites = { concurrency: 'tests/concurrency.test.ts', admin: 'tests/admin.test.ts', database: 'tests/database.test.ts', auth: 'tests/auth.test.ts',
-  authorization: 'tests/authorization.test.ts', lifecycle: 'tests/lifecycle.test.ts', moderation: 'tests/moderation.test.ts', accounts: 'tests/accounts.test.ts', integrity: 'tests/integrity.test.ts', permissions: 'tests/permissions.test.ts', upgrade: 'tests/upgrade.test.ts', signup: 'tests/signup.test.ts', password: 'tests/passwordReset.test.ts' };
+  authorization: 'tests/authorization.test.ts', lifecycle: 'tests/lifecycle.test.ts', moderation: 'tests/moderation.test.ts', accounts: 'tests/accounts.test.ts', integrity: 'tests/integrity.test.ts', permissions: 'tests/permissions.test.ts', paging: 'tests/paging.test.ts', scale: 'tests/scale.test.ts', upgrade: 'tests/upgrade.test.ts', signup: 'tests/signup.test.ts', password: 'tests/passwordReset.test.ts' };
 const selected = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(suites);
 if (selected.some(name => !suites[name])) throw new Error(`Unknown suite. Choose from: ${Object.keys(suites).join(', ')}.`);
 run(['--import', 'tsx', '--test', '--test-concurrency=1', ...selected.map(name => suites[name])]);

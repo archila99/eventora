@@ -20,7 +20,7 @@ export default function () {
   check(res, { "health ok": (r) => r.status === 200 && r.json("ok") === true });
 
   const events = http.get(`${BASE_URL}/api/events`);
-  check(events, { "events listed": (r) => r.status === 200 && Array.isArray(r.json()) });
+  check(events, { "events listed": (r) => r.status === 200 && Array.isArray(r.json("items")) });
 
   const locations = http.get(`${BASE_URL}/api/locations`);
   check(locations, { "locations listed": (r) => r.status === 200 && Array.isArray(r.json()) });

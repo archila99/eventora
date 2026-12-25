@@ -54,7 +54,7 @@ export default function ({ session }) {
 
   // Public: list events
   const eventsList = http.get(`${BASE_URL}/api/events`);
-  check(eventsList, { "events listed": (r) => r.status === 200 && Array.isArray(r.json()) });
+  check(eventsList, { "events listed": (r) => r.status === 200 && Array.isArray(r.json("items")) });
 
   sleep(0.3);
 
@@ -62,7 +62,7 @@ export default function ({ session }) {
   http.get(`${BASE_URL}/api/events`);
 
   // Get first event id for detail (if any)
-  const events = eventsList.json() || [];
+  const events = eventsList.json("items") || [];
   if (events.length > 0) {
     const firstId = events[0].id;
     const detail = http.get(`${BASE_URL}/api/events/${firstId}`);

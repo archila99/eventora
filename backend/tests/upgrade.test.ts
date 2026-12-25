@@ -105,9 +105,9 @@ test('a filled Phase 2 database upgrades without losing or changing anything, an
       return { status: r.status, body: await r.json() as any };
     };
     for (let i = 0; ; i++) { try { await call('GET', '/health/db'); break; } catch (error) { if (i > 100 || server.exitCode !== null) throw new Error(`The server did not start: ${log}`, { cause: error }); await new Promise(r => setTimeout(r, 100)); } }
-    assert.deepEqual((await call('GET', `/events?fromDate=${dateIn(0)}`)).body.map((e: any) => [e.id, e.available]), [['upcoming', 8]]);
-    assert.deepEqual((await call('GET', '/tickets/my')).body.map((t: any) => t.status).sort(), ['REFUNDED', 'SOLD'], 'an old session and its tickets still work');
-    assert.deepEqual((await call('GET', '/events/upcoming/comments')).body.map((c: any) => c.id).sort(), ['c1', 'c2', 'c3']);
+    assert.deepEqual((await call('GET', `/events?fromDate=${dateIn(0)}`)).body.items.map((e: any) => [e.id, e.available]), [['upcoming', 8]]);
+    assert.deepEqual((await call('GET', '/tickets/my')).body.items.map((t: any) => t.status).sort(), ['REFUNDED', 'SOLD'], 'an old session and its tickets still work');
+    assert.deepEqual((await call('GET', '/events/upcoming/comments')).body.items.map((c: any) => c.id).sort(), ['c1', 'c2', 'c3']);
     const hold = await call('POST', '/reservations', { eventId: 'upcoming', quantity: 1 }); assert.equal(hold.status, 201, JSON.stringify(hold.body));
     assert.equal((await call('POST', `/tickets/purchase/${hold.body.id}`)).status, 200); assert.equal((await call('DELETE', '/events/upcoming/comments/c1')).status, 200);
     assert.equal(await db.eventComment.count(), 3);

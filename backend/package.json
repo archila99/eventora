@@ -16,7 +16,7 @@
     "email:test": "tsx src/cli/testEmail.ts",
     "db:studio": "prisma studio --schema db/inspection.prisma --hostname 127.0.0.1 --port 5556",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
-    "test": "node --import tsx --test tests/safety.test.ts tests/config.test.ts tests/email.test.ts tests/adminInput.test.ts tests/password.test.ts tests/policy.test.ts tests/eventTime.test.ts tests/validation.test.ts tests/http.test.ts tests/repository.test.ts",
+    "test": "node --import tsx --test tests/safety.test.ts tests/config.test.ts tests/email.test.ts tests/adminInput.test.ts tests/password.test.ts tests/policy.test.ts tests/eventTime.test.ts tests/validation.test.ts tests/ticketCounts.test.ts tests/pagingRules.test.ts tests/http.test.ts tests/repository.test.ts",
     "test:integration": "node scripts/run-db-tests.mjs",
     "test:concurrency": "node scripts/run-db-tests.mjs concurrency"
   },
