@@ -86,7 +86,7 @@ export default function MyReservations() {
                     {r.event.status === "CANCELLED" && (
                       <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                         The event was cancelled: {r.event.cancellationReason}
-                        {r.status === "CONVERTED" && " Your tickets show their refund under My tickets."}
+                        {r.status === "CONVERTED" && <span className="block">Your tickets show their refund under My tickets.</span>}
                       </p>
                     )}
                   </div>
