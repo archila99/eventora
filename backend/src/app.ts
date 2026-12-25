@@ -84,7 +84,7 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
     }
     const refused = clientError(err);
     if (err instanceof RequestError && err.retryAfterSeconds) res.setHeader("Retry-After", String(err.retryAfterSeconds));
-    if (refused) return res.status(refused.status).json({ error: refused.message });
+    if (refused) return res.status(refused.status).json({ error: refused.message, ...(err instanceof RequestError && err.extra) });
     log("error", "request_failed", { ...where, ...describe(err) });
     res.status(500).json({ error: "Internal Server Error" });
   });

@@ -202,3 +202,31 @@ test("an artist edits and cancels an event, and ticket holders keep their histor
   await expect(buyer.getByText("This event was cancelled.")).toBeVisible();
   await expect(buyer.getByRole("button", { name: "Reserve tickets" })).toHaveCount(0);
 });
+
+test("a reservation or purchase whose reply is lost is found again instead of repeated", async ({ page, newEvent, newAccount }) => {
+  const event = await newEvent();
+  await logIn(page, await newAccount());
+  // The server handles the request, but the browser never hears about it.
+  const loseReply = (address: string) => page.route(address, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await loseReply("**/api/reservations");
+  await reserve(page, event, 2);
+  await expect(page.getByText(/You are holding 2 tickets for this event until \d/)).toBeVisible();
+  await expect(page.getByText("3 of 5 tickets available")).toBeVisible();
+  await page.getByRole("button", { name: "Reserve tickets" }).click();
+  await expect(page.getByText(/You are holding 2 tickets/)).toBeVisible();
+  await expectFits(page);
+  await page.getByRole("link", { name: "Go to My reservations" }).click();
+
+  await loseReply("**/api/tickets/purchase/*");
+  await card(page, event.title).getByRole("button", { name: "Purchase now" }).click();
+  await page.getByRole("button", { name: "Confirm purchase" }).click();
+  await expect(page.getByText("Purchase confirmed")).toBeVisible();
+  await expect(card(page, event.title).getByText("CONVERTED")).toBeVisible();
+  await expect(card(page, event.title)).toHaveCount(1);
+  await page.goto("/tickets");
+  await expect(card(page, event.title)).toHaveCount(2);
+});

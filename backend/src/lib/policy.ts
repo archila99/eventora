@@ -93,11 +93,12 @@ export function canReserveEvent(actor: Actor, event: EventFacts, now: Date): Ref
 }
 
 /** Someone else's reservation looks exactly like one that doesn't exist. */
+export function ownsReservation(actor: Actor, reservation: { userId: string } | undefined): Refusal {
+  return canBook(actor) ?? (reservation?.userId === actor.id ? null : { status: 404, message: "Reservation not found or expired" });
+}
+
 export function canPurchaseReservation(actor: Actor, reservation: { userId: string } | undefined, event: EventFacts, now: Date): Refusal {
-  const refused = canBook(actor);
-  if (refused) return refused;
-  if (reservation?.userId !== actor.id) return { status: 404, message: "Reservation not found or expired" };
-  return isOpen(event, now);
+  return ownsReservation(actor, reservation) ?? isOpen(event, now);
 }
 
 export function canComment(actor: Actor, event: EventFacts): Refusal {
