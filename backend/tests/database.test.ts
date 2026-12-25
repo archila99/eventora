@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import type { Prisma } from '@prisma/client';
 import { applyRuntimePrivileges, assertDataOnlyRole, RUNTIME_PRIVILEGES } from '../src/db/runtimeRole.js';
 import { prisma } from '../src/lib/prisma.js';
-import { insertSession, lockUser } from '../src/services/sessionService.js';
+import { lockUser } from '../src/lib/locks.js';
+import { insertSession } from '../src/services/sessionService.js';
 import { cleanup, fixture, verifyDatabase } from './helpers.js';
 
 // Applied migrations are immutable history. Change the schema with a new migration, never by editing these.

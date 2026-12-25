@@ -19,7 +19,7 @@ export async function login(email: string, password: string, clientAddress: stri
   const user = await prisma.user.findUnique({ where: { email } });
   if (!pair.allowed) {
     // Once per window: an attacker must not be able to flood the audit log.
-    if (user && pair.count === LIMITS.loginPerAccountAndAddress.max + 1) await auditLog("LOGIN_BLOCKED", "User", user.id, user.id);
+    if (user && pair.count === LIMITS.loginPerAccountAndAddress.max + 1) await auditLog("LOGIN_BLOCKED", "User", user.id, user.id, undefined, prisma);
     throw tooManyAttempts(pair.retryAfter);
   }
   const account = await countUse(LIMITS.loginPerAccount, email);
@@ -28,7 +28,7 @@ export async function login(email: string, password: string, clientAddress: stri
   const matches = await verifyPassword(password, user?.password ?? (await decoy()));
   if (!user || user.deletedAt || !matches) {
     // The typed address of an unknown account is not recorded: people type passwords there by mistake.
-    if (user) await auditLog("LOGIN_FAILED", "User", user.id, user.id);
+    if (user) await auditLog("LOGIN_FAILED", "User", user.id, user.id, undefined, prisma);
     return null;
   }
   const token = await createSession(user.id, device, user.password, needsRehash(user.password) ? await hashPassword(password) : undefined);

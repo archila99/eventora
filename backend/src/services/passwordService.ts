@@ -6,9 +6,10 @@ import { auditLog } from "../lib/audit.js";
 import { RequestError } from "../lib/requestError.js";
 import { newPasswordProblem } from "../lib/breachCheck.js";
 import { hashPassword, passwordProblem, verifyPassword } from "../lib/password.js";
+import { lockUser } from "../lib/locks.js";
 import { prisma } from "../lib/prisma.js";
 import { Role } from "../types.js";
-import { hashSessionToken, insertSession, lockUser, type SessionUser } from "./sessionService.js";
+import { hashSessionToken, insertSession, type SessionUser } from "./sessionService.js";
 import { countUse, enforce, forgetUses, LIMITS, resetUses, tooManyAttempts } from "./throttleService.js";
 
 export const RESET_MINUTES = 30;

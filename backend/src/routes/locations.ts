@@ -1,10 +1,10 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
-import express, { Router } from "express";
+import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { authMiddleware, requireRole } from "../middleware/auth.js";
+import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
 import { Role } from "../types.js";
-import { auditLog } from "../lib/audit.js";
+import { createLocation, updateLocation } from "../services/venueService.js";
 
 const createSchema = z.object({ name: z.string().min(1), maxCapacity: z.number().int().positive() });
 const updateSchema = createSchema.partial().extend({ isActive: z.boolean().optional() });
@@ -30,45 +30,22 @@ locationsRouter.get("/:id", asyncHandler(async (req, res) => {
   return res.json(loc);
 }));
 
-locationsRouter.post(
-  "/",
-  authMiddleware,
-  requireRole(Role.ADMIN),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    const parsed = createSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-    const loc = await prisma.location.create({ data: parsed.data });
-    await auditLog("LOCATION_CREATED", "Location", loc.id, req.user?.userId);
-    return res.status(201).json(loc);
-  })
-);
+const admin = [authMiddleware, requireRole(Role.ADMIN)];
 
-locationsRouter.patch(
-  "/:id",
-  authMiddleware,
-  requireRole(Role.ADMIN),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    const parsed = updateSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-    const loc = await prisma.location.update({
-      where: { id: req.params.id },
-      data: parsed.data,
-    });
-    await auditLog("LOCATION_UPDATED", "Location", loc.id, req.user?.userId);
-    return res.json(loc);
-  })
-);
+locationsRouter.post("/", admin, asyncHandler(async (req: AuthRequest, res) => {
+  const parsed = createSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  return res.status(201).json(await createLocation(req.user!.userId, parsed.data));
+}));
 
-locationsRouter.delete(
-  "/:id",
-  authMiddleware,
-  requireRole(Role.ADMIN),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    await prisma.location.update({
-      where: { id: req.params.id },
-      data: { isActive: false },
-    });
-    await auditLog("LOCATION_DEACTIVATED", "Location", req.params.id, req.user?.userId);
-    return res.status(204).send();
-  })
-);
+locationsRouter.patch("/:id", admin, asyncHandler(async (req: AuthRequest, res) => {
+  const parsed = updateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  return res.json(await updateLocation(req.user!.userId, req.params.id, parsed.data));
+}));
+
+/** Deactivates it. The record stays, because events refer to it. */
+locationsRouter.delete("/:id", admin, asyncHandler(async (req: AuthRequest, res) => {
+  await updateLocation(req.user!.userId, req.params.id, { isActive: false });
+  return res.status(204).send();
+}));

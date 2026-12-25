@@ -1,8 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { auditLog } from "../lib/audit.js";
-import { prisma } from "../lib/prisma.js";
-import { Role } from "../types.js";
-import { lockUser } from "./sessionService.js";
+import { bookingTransaction } from "../lib/bookingTransaction.js";
+import { lockActorAndTarget } from "../lib/locks.js";
+import { authorize, canManageAccount } from "../lib/policy.js";
+import { RequestError } from "../lib/requestError.js";
 
 export async function createVerifiedUser(
   db: Prisma.TransactionClient,
@@ -21,14 +22,13 @@ export async function createVerifiedUser(
 }
 
 /** Deactivates the account, ends all its sessions and records it, or does none of these. */
-export async function deactivateUser(userId: string, adminId: string): Promise<"NOT_FOUND" | "IS_ADMIN" | null> {
-  return prisma.$transaction(async (tx) => {
-    const user = await lockUser(tx, userId);
-    if (!user) return "NOT_FOUND";
-    if (user.role === Role.ADMIN) return "IS_ADMIN";
+export async function deactivateUser(userId: string, adminId: string): Promise<void> {
+  await bookingTransaction(async (tx) => {
+    const { actor, target } = await lockActorAndTarget(tx, adminId, userId);
+    if (!target) throw new RequestError(404, "User not found");
+    authorize(canManageAccount(actor, target));
     await tx.user.update({ where: { id: userId }, data: { deletedAt: new Date() } });
     await tx.session.deleteMany({ where: { userId } });
     await auditLog("USER_DEACTIVATED", "User", userId, adminId, undefined, tx);
-    return null;
   });
 }

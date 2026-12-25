@@ -7,7 +7,8 @@ import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/lib/password.js';
 import { prisma } from '../src/lib/prisma.js';
 import { login as logIn } from '../src/services/loginService.js';
-import { hashSessionToken, lockUser, SESSION_LIMITS } from '../src/services/sessionService.js';
+import { lockUser } from '../src/lib/locks.js';
+import { hashSessionToken, SESSION_LIMITS } from '../src/services/sessionService.js';
 import { countUse, LIMITS } from '../src/services/throttleService.js';
 import { cleanup, deferred, fixture, ORIGIN, sessionCookie, verifyDatabase } from './helpers.js';
 
@@ -215,7 +216,7 @@ test('deactivation is all or nothing, and administrators cannot be deactivated',
   assert.equal((await send('PATCH', `/admin/users/${user.id}/deactivate`, adminCookie)).status, 500);
   failOn = undefined;
   assert.equal(await me(cookie), 200, 'nothing changed');
-  assert.equal((await send('PATCH', `/admin/users/${admin.id}/deactivate`, adminCookie)).status, 400);
+  assert.equal((await send('PATCH', `/admin/users/${admin.id}/deactivate`, adminCookie)).status, 403);
   assert.equal((await send('PATCH', '/admin/users/missing/deactivate', adminCookie)).status, 404);
   assert.equal((await send('PATCH', `/admin/users/${user.id}/deactivate`, adminCookie)).status, 200);
   assert.equal(await me(cookie), 401);

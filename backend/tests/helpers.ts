@@ -13,6 +13,9 @@ export async function sessionCookie(userId: string) {
   return `eventora_session=${token}`;
 }
 
+/** A date this many days from now, so that no test depends on the current year. */
+export const dateIn = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
 export function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   const promise = new Promise<T>(r => { resolve = r; });
@@ -47,22 +50,27 @@ export async function fixture(capacity: number, users = 2) {
   const location = await prisma.location.create({ data: { name: prefix, maxCapacity: 100 } });
   const slot = await prisma.timeSlot.create({ data: { name: prefix, startTime: '13:00', endTime: '17:00' } });
   const event = await prisma.event.create({ data: {
-    artistId: artist.id, locationId: location.id, timeSlotId: slot.id, date: '2099-01-01', capacity,
+    artistId: artist.id, locationId: location.id, timeSlotId: slot.id, date: dateIn(60), capacity,
   } });
-  return { prefix, artist, attendees, admin, location, slot, event };
+  /** A date on which nothing in this fixture happens yet. */
+  const freeDate = (n: number) => dateIn(60 + n);
+  return { prefix, artist, attendees, admin, location, slot, event, freeDate };
 }
 
 export async function cleanup(f: Awaited<ReturnType<typeof fixture>>) {
   await verifyDatabase();
   const userIds = [f.artist, f.admin, ...f.attendees].map(u => u.id);
+  // Includes events the fixture's users published through the API.
+  const eventIds = [f.event.id, ...(await prisma.event.findMany({ where: { OR: [{ artistId: { in: userIds } }, { locationId: f.location.id }] }, select: { id: true } })).map(e => e.id)];
+  const eventId = { in: eventIds };
   // Every delete is scoped to UUID-owned fixtures; never truncate/reset/drop.
   await prisma.$transaction(async tx => {
-    await tx.auditLog.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { entityId: f.event.id }] } });
+    await tx.auditLog.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { entityId: { in: [...eventIds, ...userIds] } }] } });
     await tx.verificationCode.deleteMany({ where: { userId: { in: userIds } } });
-    await tx.ticket.deleteMany({ where: { eventId: f.event.id } });
-    await tx.reservation.deleteMany({ where: { eventId: f.event.id } });
-    await tx.eventComment.deleteMany({ where: { eventId: f.event.id } });
-    await tx.event.deleteMany({ where: { id: f.event.id } });
+    await tx.ticket.deleteMany({ where: { eventId } });
+    await tx.reservation.deleteMany({ where: { eventId } });
+    await tx.eventComment.deleteMany({ where: { eventId } });
+    await tx.event.deleteMany({ where: { id: eventId } });
     await tx.location.delete({ where: { id: f.location.id } });
     await tx.timeSlot.delete({ where: { id: f.slot.id } });
     await tx.user.deleteMany({ where: { id: { in: userIds } } });

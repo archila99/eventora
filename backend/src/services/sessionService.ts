@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "crypto";
 import type { Prisma } from "@prisma/client";
 import { auditLog } from "../lib/audit.js";
+import { lockUser } from "../lib/locks.js";
 import { prisma } from "../lib/prisma.js";
 import { Role } from "../types.js";
 
@@ -31,16 +32,6 @@ export interface SessionUser {
 /** The token is 256 random bits, so a plain hash is enough: there is nothing to guess. */
 export function hashSessionToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
-}
-
-/**
- * Locks an account while its sessions, password or status change, so that none of these can slip
- * past another. NO KEY UPDATE does not block bookings, which only reference the user row.
- */
-export async function lockUser(tx: Prisma.TransactionClient, userId: string) {
-  const [user] = await tx.$queryRaw<Array<{ id: string; role: string; password: string; deletedAt: Date | null }>>`
-    SELECT id, role, password, "deletedAt" FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`;
-  return user;
 }
 
 /** Must run in a transaction that holds `lockUser`. Returns the token to put in the cookie. */
@@ -123,11 +114,18 @@ export async function deleteExpiredSessions(now: Date): Promise<void> {
   await prisma.session.deleteMany({ where: expired(now) });
 }
 
-/** Returns whose session it was, or null if it had already ended. */
-export async function endSession(token: string): Promise<string | null> {
-  const [ended] = await prisma.$queryRaw<Array<{ userId: string }>>`
-    DELETE FROM "Session" WHERE "tokenHash" = ${hashSessionToken(token)} RETURNING "userId"`;
-  return ended?.userId ?? null;
+/** Ends a session that this browser is replacing with a new one. */
+export async function endSession(token: string): Promise<void> {
+  await prisma.session.deleteMany({ where: { tokenHash: hashSessionToken(token) } });
+}
+
+/** Ends a session because its user asked to. Does nothing if it had already ended. */
+export async function logOut(token: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const [ended] = await tx.$queryRaw<Array<{ userId: string }>>`
+      DELETE FROM "Session" WHERE "tokenHash" = ${hashSessionToken(token)} RETURNING "userId"`;
+    if (ended) await auditLog("LOGOUT", "User", ended.userId, ended.userId, undefined, tx);
+  });
 }
 
 function expired(now: Date) {
