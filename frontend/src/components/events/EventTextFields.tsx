@@ -15,7 +15,7 @@ export function EventTextFields({ id, title, description, titleError, onTitle, o
         {(field) => <input {...field} type="text" value={title} maxLength={MAX_EVENT_TITLE} placeholder="e.g. Cardiff Summer Music Festival" autoComplete="off" onChange={(e) => onTitle(e.target.value)} className={control(!!titleError)} />}
       </Field>
       <Field id={`${id}-description`} label="Event description" count={{ used: description.length, maximum: MAX_EVENT_DESCRIPTION }}>
-        {(field) => <textarea {...field} value={description} maxLength={MAX_EVENT_DESCRIPTION} rows={5} placeholder="Tell visitors about your event..." onChange={(e) => onDescription(e.target.value)} className={cn(control(), "h-auto py-2.5")} />}
+        {(field) => <textarea {...field} value={description} maxLength={MAX_EVENT_DESCRIPTION} rows={6} placeholder="Tell visitors about your event..." onChange={(e) => onDescription(e.target.value)} className={cn(control(), "h-auto py-2.5")} />}
       </Field>
     </>
   );

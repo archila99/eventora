@@ -1,29 +1,50 @@
+import { Monitor } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { auth, type UserSession } from "../api";
 import { useAuth } from "../AuthContext";
 import { NewPasswordFields } from "../components/NewPasswordFields";
+import { Alert, LoadFailed } from "../components/ui/alert";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../components/ui/card";
-import { Input } from "../components/ui/input";
+import { ReasonDialog } from "../components/ui/dialog";
+import { PasswordField } from "../components/ui/field";
+import { PageHeader } from "../components/ui/page-header";
+import { Skeleton } from "../components/ui/skeleton";
+import { useToast } from "../components/ui/toast";
+import { useTitle } from "../hooks/useTitle";
+import { moment } from "../lib/dates";
+
+const ROLES = { USER: "Customer", ARTIST: "Artist", ADMIN: "Administrator" };
 
 export default function Account() {
+  useTitle("Account settings");
   const { user } = useAuth();
   // Changing the password ends other sessions, so the list must be loaded again.
   const [changes, setChanges] = useState(0);
   return (
-    <>
-      <div className="page-header">
-        <h1>Account</h1>
-        <p className="break-words">{user?.name} · {user?.email}</p>
-      </div>
-      <div className="max-w-md space-y-6">
+    <div className="mx-auto max-w-3xl">
+      <PageHeader title="Account">Your profile, your password and the devices you are logged in on.</PageHeader>
+      <div className="space-y-6">
+        <Section title="Profile" text="These details were set when you signed up.">
+          <dl className="grid gap-4 text-sm sm:grid-cols-3">
+            {[["Name", user?.name], ["Email", user?.email], ["Account type", user && ROLES[user.role]]].map(([name, value]) => <div key={name}><dt className="text-muted-foreground">{name}</dt><dd className="written font-semibold">{value}</dd></div>)}
+          </dl>
+        </Section>
         <ChangePassword onChanged={() => setChanges((n) => n + 1)} />
         <Sessions reloadKey={changes} />
       </div>
-    </>
+    </div>
   );
 }
+
+const Section = ({ title, text, children }: { title: string; text: string; children: React.ReactNode }) => (
+  <section aria-label={title} className="card p-5 sm:p-7">
+    <h2 className="text-lg font-bold tracking-tight">{title}</h2>
+    <p className="mb-5 mt-1 text-sm text-muted-foreground">{text}</p>
+    {children}
+  </section>
+);
 
 function ChangePassword({ onChanged }: { onChanged: () => void }) {
   const [current, setCurrent] = useState("");
@@ -54,39 +75,28 @@ function ChangePassword({ onChanged }: { onChanged: () => void }) {
   };
 
   return (
-    <Card className="shadow-sm">
-      <CardHeader className="space-y-2">
-        <CardTitle>Change password</CardTitle>
-        <CardDescription>Your other devices will be signed out.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          {saved && <p role="status" className="text-sm text-message-success">Password changed. Other devices were signed out.</p>}
-          <div className="space-y-2">
-            <label htmlFor="current-password" className="text-sm font-medium text-muted-foreground">Current password</label>
-            <Input id="current-password" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" />
-          </div>
-          <NewPasswordFields password={password} repeated={repeated} onPassword={setPassword} onRepeated={setRepeated} />
-          <Button type="submit" className="min-h-[44px] text-base" disabled={loading}>
-            {loading ? "Saving…" : "Change password"}
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
+    <Section title="Change password" text="Your other devices will be signed out.">
+      <form onSubmit={handleSubmit} className="max-w-md space-y-5">
+        {error && <Alert kind="danger">{error}</Alert>}
+        {saved && <Alert kind="success">Password changed. Other devices were signed out.</Alert>}
+        <PasswordField id="current-password" label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" />
+        <NewPasswordFields password={password} repeated={repeated} onPassword={setPassword} onRepeated={setRepeated} />
+        <Button type="submit" loading={loading}>{loading ? "Saving…" : "Change password"}</Button>
+      </form>
+    </Section>
   );
 }
 
 function Sessions({ reloadKey }: { reloadKey: number }) {
   const [list, setList] = useState<UserSession[] | null>(null);
-  const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const notify = useToast();
   const navigate = useNavigate();
-  const { sessionStarted } = useAuth();
+  const { sessionStarted, logout } = useAuth();
 
-  const load = useCallback((signal?: AbortSignal) => auth.sessions(signal).then(setList).catch((err: unknown) => {
-    if ((err as { name?: string })?.name !== "AbortError") setError("Could not load your sessions");
-  }), []);
+  const load = useCallback((signal?: AbortSignal) => auth.sessions(signal).then((sessions) => { setList(sessions); setFailed(false); }, () => { if (!signal?.aborted) setFailed(true); }), []);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -94,54 +104,49 @@ function Sessions({ reloadKey }: { reloadKey: number }) {
     return () => ac.abort();
   }, [load, reloadKey]);
 
-  const run = async (action: () => Promise<unknown>) => {
-    setError("");
+  const run = async (action: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     try {
       await action();
+      if (done) notify("ok", done);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Request failed");
+      notify("error", err instanceof Error ? err.message : "Request failed");
     } finally {
       setBusy(false);
     }
   };
 
-  const end = (id: string) => run(() => auth.endSession(id).finally(() => load()));
-  const endAll = () => run(async () => {
+  const end = (id: string) => run(() => auth.endSession(id).finally(() => load()), "Device logged out");
+  const endThis = () => run(async () => { await logout(); navigate("/"); });
+  const endAll = async () => {
     await auth.logoutEverywhere();
     await sessionStarted();
     navigate("/login");
-  });
+  };
 
   return (
-    <Card className="shadow-sm">
-      <CardHeader className="space-y-2">
-        <CardTitle>Where you&apos;re logged in</CardTitle>
-        <CardDescription>If you don&apos;t recognise something here, log it out and change your password.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <ul className="space-y-3">
-          {list?.map((s) => (
-            <li key={s.id} className="flex items-center justify-between gap-3 text-sm">
-              <div>
-                <div className="font-medium">{s.device}{s.current && " (this browser)"}</div>
-                <div className="text-muted-foreground">
-                  Since {new Date(s.createdAt).toLocaleDateString()} · Last used {new Date(s.lastUsedAt).toLocaleString()}
-                </div>
+    <Section title="Where you’re logged in" text="If you don’t recognise something here, log it out and change your password.">
+      {asking && (
+        <ReasonDialog title="Log out everywhere?" explanation="You will be logged out on every device, including this one, and need your password to log in again." confirmLabel="Log out everywhere" onConfirm={endAll} onClose={() => setAsking(false)} />
+      )}
+      {failed ? <LoadFailed onRetry={() => void load()}>Your sessions could not be loaded.</LoadFailed> : !list ? <Skeleton label="Loading your sessions…" /> : (
+        <ul className="divide-y rounded-md border">
+          {list.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-4 text-sm">
+              <Monitor aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{s.device}{s.current && " (this browser)"}</p>
+                <p className="text-muted-foreground">Last used {moment(s.lastUsedAt)}. Logged in {moment(s.createdAt)}.</p>
               </div>
-              {!s.current && (
-                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void end(s.id)} aria-label={`Log out ${s.device}`}>
-                  Log out
-                </Button>
-              )}
+              {s.current ? <Badge tone="success">Current</Badge> : <Button size="sm" variant="secondary" disabled={busy} onClick={() => void end(s.id)} aria-label={`Log out ${s.device}`}>Log out</Button>}
             </li>
           ))}
         </ul>
-        <Button type="button" variant="outline" className="min-h-[44px]" disabled={busy} onClick={() => void endAll()}>
-          Log out everywhere
-        </Button>
-      </CardContent>
-    </Card>
+      )}
+      <div className="mt-5 flex flex-wrap gap-3">
+        <Button variant="secondary" disabled={busy} onClick={() => void endThis()}>Log out of this browser</Button>
+        <Button variant="dangerQuiet" disabled={busy} onClick={() => setAsking(true)}>Log out everywhere</Button>
+      </div>
+    </Section>
   );
 }

@@ -1,15 +1,20 @@
+import { Mic, Ticket } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, auth, type PendingSignup, type Role } from "../api";
 import { useAuth } from "../AuthContext";
+import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../components/ui/card";
-import { Input } from "../components/ui/input";
+import { control, Field, PasswordField, TextField } from "../components/ui/field";
+import { useTitle } from "../hooks/useTitle";
+import { AuthHeading } from "../layouts/AuthLayout";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PASSWORD_HINT } from "../lib/passwordRules";
+import { cn } from "../lib/utils";
 
 const messageOf = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
 export default function Register() {
+  useTitle("Create account");
   const [pending, setPending] = useState<PendingSignup | null>(null);
   const [checking, setChecking] = useState(true);
   const [emailSent, setEmailSent] = useState(true);
@@ -95,59 +100,52 @@ function VerifyForm({ pending, emailSent, onRestart, onResent }: {
   };
 
   return (
-    <div className="mx-auto mt-6 w-full max-w-sm px-1 sm:mt-10">
-      <Card className="shadow-sm">
-        <CardHeader className="space-y-2">
-          <CardTitle>Check your email</CardTitle>
-          <CardDescription className="break-words">
-            {emailSent
-              ? <>We sent an email to <strong>{pending.email}</strong>. Enter the 6-digit code from it. It may take a minute, or be in your spam folder.</>
-              : <>We couldn&apos;t send an email to <strong>{pending.email}</strong>. Please try sending it again.</>}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={verify} className="space-y-4">
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
-            {!expired && (
-              <>
-                <div className="space-y-2">
-                  <label htmlFor="signup-code" className="text-sm font-medium text-muted-foreground">Verification code</label>
-                  <Input
-                    id="signup-code"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    placeholder="000000"
-                    value={code}
-                    onChange={(e) => {
-                      // Not limited by maxLength, which would cut a code pasted with spaces.
-                      setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
-                      setError("");
-                    }}
-                    className="w-40 font-mono text-base tracking-[0.25em]"
-                  />
-                </div>
-                <Button type="submit" className="w-full min-h-[44px] text-base" disabled={code.length !== 6 || busy}>
-                  Verify and continue
-                </Button>
-                {pending.canResend && (
-                  <Button type="button" variant="outline" className="w-full min-h-[44px] text-base" disabled={cooldown > 0 || busy} onClick={resend}>
-                    {cooldown > 0 ? `Resend code (in ${cooldown}s)` : "Resend code"}
-                  </Button>
-                )}
-              </>
+    <>
+      <AuthHeading title="Check your email">
+        {emailSent
+          ? <>We sent an email to <strong className="text-foreground">{pending.email}</strong>. Enter the 6-digit code from it. It may take a minute, or be in your spam folder.</>
+          : <>We couldn&apos;t send an email to <strong className="text-foreground">{pending.email}</strong>. Please try sending it again.</>}
+      </AuthHeading>
+      <form onSubmit={verify} className="space-y-5">
+        {error && <Alert kind="danger">{error}</Alert>}
+        {notice && <Alert kind="success">{notice}</Alert>}
+        {!expired && (
+          <>
+            <Field id="signup-code" label="Verification code" required plain>
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="000000"
+                  value={code}
+                  onChange={(e) => {
+                    // Not limited by maxLength, which would cut a code pasted with spaces.
+                    setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                    setError("");
+                  }}
+                  className={cn(control(), "h-14 text-center font-mono !text-2xl tracking-[0.4em] placeholder:text-muted-foreground/40")}
+                />
+              )}
+            </Field>
+            <Button type="submit" className="w-full" disabled={code.length !== 6 || busy}>Verify and continue</Button>
+            {pending.canResend && (
+              <Button variant="secondary" className="w-full tabular-nums" disabled={cooldown > 0 || busy} onClick={resend}>
+                {cooldown > 0 ? `Resend code (in ${cooldown}s)` : "Resend code"}
+              </Button>
             )}
-            <p className="text-sm text-muted-foreground">
-              Wrong address or no more codes?{" "}
-              <button type="button" className="underline" onClick={onRestart}>Start again</button>
-            </p>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+          </>
+        )}
+      </form>
+      <p className="mt-6 text-center text-sm text-muted-foreground">
+        Wrong address or no more codes? <button type="button" className="link" onClick={onRestart}>Start again</button>
+      </p>
+    </>
   );
 }
+
+const ROLES = [["USER", "Buy tickets", "Discover and book events", Ticket], ["ARTIST", "Post events", "Publish events as an artist", Mic]] as const;
 
 function SignupForm({ onStarted }: { onStarted: (pending: PendingSignup | null, emailSent: boolean) => void }) {
   const [email, setEmail] = useState("");
@@ -171,44 +169,29 @@ function SignupForm({ onStarted }: { onStarted: (pending: PendingSignup | null, 
   };
 
   return (
-    <div className="mx-auto mt-6 w-full max-w-sm px-1 sm:mt-10">
-      <Card className="shadow-sm">
-        <CardHeader className="space-y-2">
-          <CardTitle>Create account</CardTitle>
-          <CardDescription>We&apos;ll email you a code to confirm your address.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Name</label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} autoComplete="name" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Email</label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Password</label>
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" />
-              <p className="text-xs text-muted-foreground">{PASSWORD_HINT}</p>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Role</label>
-              <select className="h-10 min-h-[44px] w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                <option value="USER">User (buy tickets)</option>
-                <option value="ARTIST">Artist (post events)</option>
-              </select>
-            </div>
-            <Button type="submit" className="w-full min-h-[44px] text-base" disabled={loading}>
-              {loading ? "Sending code…" : "Register"}
-            </Button>
-            <p className="text-sm text-muted-foreground">
-              Already have an account? <Link to="/login">Log in</Link>
-            </p>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+    <>
+      <AuthHeading title="Create account">We&apos;ll email you a code to confirm your address.</AuthHeading>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {error && <Alert kind="danger">{error}</Alert>}
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-semibold">I want to</legend>
+          <div className="grid grid-cols-2 gap-3">
+            {ROLES.map(([value, label, text, Icon]) => (
+              <label key={value} className="relative flex cursor-pointer flex-col gap-1 rounded-md border border-input bg-card p-3.5 text-sm transition-colors hover:border-foreground/60 has-[:checked]:border-primary has-[:checked]:bg-info-soft has-[:checked]:ring-1 has-[:checked]:ring-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background">
+                <input type="radio" name="role" value={value} checked={role === value} onChange={() => setRole(value)} className="absolute right-3 top-3 size-4 accent-primary focus-visible:ring-0" />
+                <Icon aria-hidden="true" className="mb-1 size-5 text-info" />
+                <span className="font-semibold">{label}</span>
+                <span className="text-xs text-muted-foreground">{text}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <TextField id="name" label="Name" value={name} onChange={setName} maxLength={100} autoComplete="name" hint="Shown with your comments and events" />
+        <TextField id="email" label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
+        <PasswordField id="password" label="Password" value={password} onChange={setPassword} minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" hint={PASSWORD_HINT} />
+        <Button type="submit" className="w-full" loading={loading}>{loading ? "Sending code…" : "Register"}</Button>
+      </form>
+      <p className="mt-6 text-center text-sm text-muted-foreground">Already have an account? <Link to="/login" className="link">Log in</Link></p>
+    </>
   );
 }

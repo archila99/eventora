@@ -69,16 +69,16 @@ export function Combobox({ field, choices, value, onChange, onTyped, placeholder
       />
       {text && (
         <button type="button" aria-label={`Clear ${one}`} onClick={clear}
-          className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground">
           <X aria-hidden="true" className="size-5" />
         </button>
       )}
-      <div className={cn("absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg", !open && "hidden")}>
+      <div className={cn("absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-raised", !open && "hidden")}>
         <ul ref={list} id={`${field.id}-list`} role="listbox" aria-label={many} className="max-h-64 overflow-y-auto">
           {shown.map((choice, i) => (
             // The mouse button must not take the focus away from the field.
             <li key={choice.id} id={optionId(i)} role="option" aria-selected={choice.id === value} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(choice)} onMouseMove={() => setActive(i)}
-              className={cn("flex min-h-[44px] cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm", i === active && "bg-blue-600 text-white", choice.id === value && "font-semibold")}>
+              className={cn("flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm", i === active && "bg-primary text-primary-foreground", choice.id === value && "font-semibold")}>
               <span className="min-w-0 [overflow-wrap:anywhere]">{choice.name}</span>
               {choice.detail && <span className={cn("shrink-0 text-xs", i !== active && "text-muted-foreground")}>{choice.detail}</span>}
             </li>

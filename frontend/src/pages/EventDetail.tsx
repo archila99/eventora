@@ -1,133 +1,79 @@
-import { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
-import { ApiError, events, outcomeUnknown, reservations, type Reservation } from "../api";
-import { useAuth } from "../AuthContext";
-import type { EventItem } from "../api";
+import { CalendarDays, CalendarX, Clock, MapPin, UserRound } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ApiError, events, type EventItem } from "../api";
+import { BookingPanel } from "../components/booking/BookingPanel";
 import { Comments } from "../components/events/Comments";
+import { EventImage } from "../components/events/EventImage";
+import { EventStatus } from "../components/events/EventStatus";
+import { Alert, LoadFailed } from "../components/ui/alert";
+import { Button } from "../components/ui/button";
+import { EmptyState } from "../components/ui/empty-state";
+import { Skeleton } from "../components/ui/skeleton";
+import { useTitle } from "../hooks/useTitle";
+import { longDay, timeRange } from "../lib/dates";
+import { titleOf } from "../lib/utils";
+
+type Shown = EventItem & { taken: number; available: number };
 
 export default function EventDetail() {
   const { id } = useParams<{ id: string }>();
-  const { user } = useAuth();
-  const [event, setEvent] = useState<(EventItem & { taken: number; available: number }) | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [reserving, setReserving] = useState(false);
-  const [quantity, setQuantity] = useState(1);
-  const [message, setMessage] = useState<{ type: "ok" | "error"; text: string; link?: boolean } | null>(null);
+  const [event, setEvent] = useState<Shown | null>(null);
+  const [problem, setProblem] = useState<"missing" | "failed" | null>(null);
+  useTitle(event ? titleOf(event) : problem === "missing" ? "Event not found" : "Event");
 
-  useEffect(() => {
+  const load = useCallback((signal?: AbortSignal) => {
     if (!id) return;
-    const ac = new AbortController();
-    events
-      .get(id, ac.signal)
-      .then(setEvent)
-      .catch((err) => {
-        if ((err as { name?: string })?.name !== "AbortError") setEvent(null);
-      })
-      .finally(() => setLoading(false));
-    return () => ac.abort();
+    setProblem(null);
+    events.get(id, signal).then(setEvent, (err) => { if (!signal?.aborted) setProblem(err instanceof ApiError && err.status === 404 ? "missing" : "failed"); });
   }, [id]);
+  useEffect(() => {
+    const abort = new AbortController();
+    setEvent(null);
+    load(abort.signal);
+    return () => abort.abort();
+  }, [load]);
 
-  const handleReserve = async () => {
-    if (!user) {
-      setMessage({ type: "error", text: "Please log in to reserve tickets." });
-      return;
-    }
-    if (!event || event.status !== "APPROVED") return;
-    setReserving(true);
-    setMessage(null);
-    const until = (r: Reservation) => new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    try {
-      const created = await reservations.create({ eventId: event.id, quantity: Math.min(quantity, Math.max(1, event.available)) });
-      setMessage({ type: "ok", text: `Reservation created. Complete the purchase before ${until(created)}.`, link: true });
-    } catch (err: unknown) {
-      // Perhaps this or an earlier request did reach the server. What is held there decides.
-      const existing = err instanceof ApiError && err.data.code === "RESERVATION_EXISTS" ? (err.data.reservation as Reservation)
-        : outcomeUnknown(err) ? await reservations.heldFor(event.id).catch(() => undefined) : undefined;
-      if (existing) setMessage({ type: "ok", text: `You are holding ${existing.quantity} ${existing.quantity === 1 ? "ticket" : "tickets"} for this event until ${until(existing)}.`, link: true });
-      else if (outcomeUnknown(err)) setMessage({ type: "error", text: "We could not confirm your reservation. You can try again: nothing is reserved twice." });
-      else setMessage({ type: "error", text: err instanceof Error ? err.message : "Reservation failed" });
-    } finally {
-      setReserving(false);
-      // Shows how many tickets are left now.
-      events.get(event.id).then(setEvent).catch(() => undefined);
-    }
-  };
-
-  if (loading || !event) {
-    return <p className="text-muted-foreground">{loading ? "Loading…" : "Event not found."}</p>;
+  if (!event) {
+    return problem === "missing" ? <EmptyState icon={CalendarX} title="Event not found." action={<Button asChild><Link to="/">Discover events</Link></Button>}>It may have been removed, or the address is not complete.</EmptyState>
+      : problem ? <LoadFailed onRetry={() => load()}>This event could not be loaded.</LoadFailed>
+      : <Skeleton shape="detail" label="Loading the event…" />;
   }
 
+  const facts = [[CalendarDays, "Date", longDay(event.date)], [Clock, "Time", `${timeRange(event.timeSlot)} (UK time)`], [MapPin, "Venue", event.location.name], [UserRound, "Artist", event.artist.name]] as const;
   return (
     <>
-      <p className="mb-4">
-        <Link to="/">← Events</Link>
-      </p>
-      <div className="card mb-4">
-        <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:gap-6">
-          {event.imageUrl && (
-            <img src={event.imageUrl} alt="" className="h-[200px] w-full rounded-lg object-cover sm:h-[200px] sm:w-[200px]" />
-          )}
-          <div className="min-w-0 flex-1">
-            <h1 className="mb-2 text-xl font-semibold sm:text-2xl">{event.title || "Concert"}</h1>
-            <p className="text-muted-foreground">
-              {event.artist.name}[artist] · {event.location.name}
-            </p>
-            <p className="mt-1.5">
-              {event.date} · {event.timeSlot.name} ({event.timeSlot.startTime}–{event.timeSlot.endTime})
-            </p>
-            <p className="mt-1.5">
-              <strong>{event.available}</strong> of {event.capacity} tickets available
-            </p>
-            {event.description && <p className="mt-4">{event.description}</p>}
+      <p className="mb-4"><Link to="/" className="link inline-flex min-h-9 items-center coarse:min-h-11">← Events</Link></p>
+      {!event.isPublic && (
+        <Alert kind="warning" className="mb-5"><strong>This event is hidden from the public.</strong> {event.hiddenReason ? `Reason: ${event.hiddenReason}` : "Its artist's account is deactivated."}</Alert>
+      )}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr] lg:gap-x-8">
+        <div className="card overflow-hidden">
+          <EventImage src={event.imageUrl} eager sizes="(min-width: 1024px) 50rem, 100vw" className="aspect-[3/2] w-full sm:aspect-[2/1]" />
+          <div className="p-5 sm:p-7">
+            <EventStatus event={event} />
+            <h1 className="written mt-3 text-2xl font-bold leading-tight tracking-tight sm:text-4xl">{titleOf(event)}</h1>
+            <dl className="mt-5 grid gap-4 sm:grid-cols-2">
+              {facts.map(([Icon, name, value]) => (
+                <div key={name} className="relative min-h-10 pl-[3.25rem]">
+                  <dt className="text-xs text-muted-foreground"><span className="absolute left-0 top-0 grid size-10 place-items-center rounded-md bg-info-soft text-info"><Icon aria-hidden="true" className="size-5" /></span>{name}</dt>
+                  <dd className="written text-sm font-semibold sm:text-base">{value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </div>
-      </div>
-      {!event.isPublic && (
-        <p role="note" className="card mb-4 text-sm [overflow-wrap:anywhere]">
-          <strong>This event is hidden from the public.</strong> {event.hiddenReason ? `Reason: ${event.hiddenReason}` : "Its artist's account is deactivated."}
-        </p>
-      )}
-      {event.status === "CANCELLED" ? (
-        <p className="card text-sm">This event was cancelled. Tickets for it are no longer valid.</p>
-      ) : !event.bookingOpen ? (
-        <p className="card text-sm text-muted-foreground">{event.isPublic ? "Booking closed when this event started." : "Booking is paused."}</p>
-      ) : event.available <= 0 && !message ? (
-        <p className="card text-sm text-muted-foreground">No tickets are available at the moment. Reserved tickets that nobody buys become available again.</p>
-      ) : (
-        <div className="card">
-          {!user ? (
-            <Link to="/login" className="btn btn-primary">Log in to reserve</Link>
-          ) : user.role === "USER" ? (
-            <>
-              <h3 className="mb-4 text-lg font-semibold">Reserve tickets</h3>
-              <p className="mb-4 text-sm text-muted-foreground">
-                Max 2 tickets per user. A reservation holds for 10 minutes, or until the event starts. Purchases are simulated: no money is taken, and tickets are not valid for a real event.
-              </p>
-              <div className="form-group mb-4 max-w-[120px]">
-                <label htmlFor="quantity">Quantity</label>
-                <select id="quantity" value={Math.min(quantity, Math.max(1, event.available))} onChange={(e) => setQuantity(Number(e.target.value))}>
-                  {[1, 2].filter((n) => n <= event.available).map((n) => (
-                    <option key={n} value={n}>{n}</option>
-                  ))}
-                </select>
-              </div>
-              {message && (
-                <p role="status" className={"mb-4 text-sm " + (message.type === "error" ? "text-message-error" : "text-message-success")}>
-                  {message.text}
-                  {message.link && <> <Link to="/reservations" className="underline">Go to My reservations</Link></>}
-                </p>
-              )}
-              <button type="button" className="btn btn-primary" onClick={handleReserve} disabled={reserving || event.available <= 0}>
-                {reserving ? "Reserving…" : "Reserve tickets"}
-              </button>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">View only. Only customer accounts can reserve and buy tickets.</p>
+        <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-24"><BookingPanel event={event} onChanged={() => { events.get(event.id).then(setEvent).catch(() => undefined); }} /></div></div>
+        <div className="min-w-0 space-y-6 lg:row-start-2">
+          {event.description && (
+            <section aria-labelledby="about" className="card p-5 sm:p-7">
+              <h2 id="about" className="text-lg font-bold tracking-tight">About this event</h2>
+              <p className="written mt-3 max-w-prose whitespace-pre-line leading-relaxed text-foreground/90">{event.description}</p>
+            </section>
           )}
+          <Comments eventId={event.id} open={event.status === "APPROVED" && event.isPublic} />
         </div>
-      )}
-
-      <Comments eventId={event.id} open={event.status === "APPROVED" && event.isPublic} />
+      </div>
     </>
   );
 }

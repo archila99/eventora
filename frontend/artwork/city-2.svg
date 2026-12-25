@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800">
+<title>Record</title>
+<rect x="0" y="0" width="1200" height="800" fill="#f59e0b" />
+<path d="M0 800 V520 Q300 420 600 520 T1200 520 V800Z" fill="#f97316" />
+<path d="M0 800 V650 Q300 560 600 650 T1200 650 V800Z" fill="#ea580c" />
+<circle cx="616" cy="416" r="318" fill="#7c2d12" opacity=".25"/>
+<circle cx="600" cy="400" r="318" fill="#0b1736" />
+<circle cx="600" cy="400" r="298" fill="none" stroke="#2a3d78" stroke-width="3"/>
+<circle cx="600" cy="400" r="279" fill="none" stroke="#1b2a55" stroke-width="3"/>
+<circle cx="600" cy="400" r="260" fill="none" stroke="#1b2a55" stroke-width="3"/>
+<circle cx="600" cy="400" r="241" fill="none" stroke="#2a3d78" stroke-width="3"/>
+<circle cx="600" cy="400" r="222" fill="none" stroke="#1b2a55" stroke-width="3"/>
+<circle cx="600" cy="400" r="203" fill="none" stroke="#1b2a55" stroke-width="3"/>
+<circle cx="600" cy="400" r="184" fill="none" stroke="#2a3d78" stroke-width="3"/>
+<circle cx="600" cy="400" r="165" fill="none" stroke="#1b2a55" stroke-width="3"/>
+<circle cx="600" cy="400" r="146" fill="none" stroke="#1b2a55" stroke-width="3"/>
+<path d="M600 400 L826 174 A320 320 0 0 1 888 262Z" fill="#93c5fd" opacity=".22"/>
+<path d="M600 400 L374 626 A320 320 0 0 1 312 538Z" fill="#93c5fd" opacity=".22"/>
+<circle cx="600" cy="400" r="112" fill="#2563eb" />
+<circle cx="600" cy="400" r="82" fill="#fef3c7" />
+<path d="M600 318 A82 82 0 0 1 600 482Z" fill="#f97316" />
+<circle cx="600" cy="400" r="13" fill="#0b1736" />
+<circle cx="1030" cy="170" r="46" fill="#0b1736" />
+<circle cx="1030" cy="170" r="20" fill="#fef3c7" />
+<path d="M1030 170 V430 L900 560" fill="none" stroke="#0b1736" stroke-width="20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="858" y="540" width="62" height="34" rx="6" fill="#fef3c7" transform="rotate(-45 889 557)"/>
+</svg>

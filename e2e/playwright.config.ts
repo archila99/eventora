@@ -11,11 +11,17 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   reporter: "list",
-  // Uses the installed Chrome, so no browser is downloaded.
-  use: { baseURL, channel: "chrome", screenshot: "only-on-failure" },
+  use: { baseURL, screenshot: "only-on-failure" },
   projects: [
-    { name: "desktop", use: { viewport: { width: 1280, height: 800 } } },
-    { name: "phone", use: { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true } },
+    // The installed Chrome, so no browser is downloaded.
+    { name: "desktop", use: { channel: "chrome", viewport: { width: 1280, height: 800 } } },
+    { name: "phone", use: { channel: "chrome", viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true } },
+    // These need `npx playwright install firefox webkit` first. See docs/TESTING.md.
+    ...(process.env.OTHER_BROWSERS === "1" ? [
+      { name: "firefox", use: { browserName: "firefox" as const, viewport: { width: 1280, height: 800 } } },
+      { name: "webkit", use: { browserName: "webkit" as const, viewport: { width: 1280, height: 800 } } },
+      { name: "webkit phone", use: { browserName: "webkit" as const, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    ] : []),
   ],
   webServer: {
     command: "node --import tsx tests/browserServer.ts",

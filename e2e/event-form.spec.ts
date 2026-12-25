@@ -116,11 +116,11 @@ test("times follow the venue and date, capacity follows the venue, and a valid e
   await submit.dblclick();
   await expect(page.getByRole("article", { name: `Gala ${mark}` })).toHaveCount(1);
   expect(requests).toBe(1);
-  await expect(page).toHaveURL(/\/artist$/);
+  await expect(page).toHaveURL(/\/artist\/events$/);
   await expect(page.getByText("Event published.")).toBeVisible();
   await page.getByRole("link", { name: `See Gala ${mark} as visitors do` }).click();
   await expect(page.getByText("1200 of 1200 tickets available")).toBeVisible();
-  await page.goto("/artist");
+  await page.goto("/artist/events");
   await expect(page.getByText("Event published.")).toHaveCount(0);
 });
 
@@ -153,7 +153,7 @@ test("when the server refuses or can't be reached, everything typed stays", asyn
 test("editing offers the same fields for text and image, and nothing that is fixed", async ({ page, newEvent }) => {
   const event = await newEvent();
   await logIn(page, event.artist);
-  await page.goto("/artist");
+  await page.goto("/artist/events");
   await page.getByRole("article", { name: event.title }).getByRole("button", { name: "Edit" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("The venue, date, time and capacity can't be changed");

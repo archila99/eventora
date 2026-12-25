@@ -21,6 +21,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 | [Database](docs/DATABASE.md) | Tables, constraints, migrations, roles and viewing data |
 | [Authentication](docs/AUTHENTICATION.md) | Registration, sessions, passwords and administrators |
 | [Authorisation](docs/AUTHORIZATION.md) | Permissions, moderation, cancellation, accounts, limits and event times |
+| [Frontend](docs/FRONTEND.md) | Structure, design system, accessibility and image sources |
 | [API](docs/API.md) | Every endpoint and who can use it |
 | [Testing](docs/TESTING.md) | Running the tests and the latest results |
 | [Performance](docs/PERFORMANCE.md) | Measurements with much data, before and after paging |
@@ -51,7 +52,7 @@ Versions are the ones installed from the lockfiles.
 | Deployment | Docker and Nginx are planned, not working yet |
 
 Tested with Node.js 22.21 and PostgreSQL 14.24. PostgreSQL 16 is the planned production version and has not been tested.
-The built site is meant for Chrome and Edge 107, Firefox 104, Safari 16 and later. Only Chrome is tested.
+The built site is meant for Chrome and Edge 107, Firefox 104, Safari 16 and later. The automated tests run in Chrome; Firefox and WebKit, the engine of Safari, are an [optional run](docs/TESTING.md#in-a-browser).
 
 ## Architecture
 
@@ -232,10 +233,10 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 
 ## Testing
 
-The repository has 286 automated tests: 68 need no database, 158 run against real PostgreSQL, and 60 run in Chrome. They cover booking races,
-rollback, permissions on every endpoint, moderation, cancellation, search, event creation, a lost database, long lists, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, administrator creation, constraints and role permissions.
+The repository has 312 automated tests: 68 need no database, 158 run against real PostgreSQL, and 86 run in Chrome. They cover booking races,
+rollback, permissions on every endpoint, moderation, cancellation, search, event creation, a lost database, long lists, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, navigation, automatic accessibility checks, administrator creation, constraints and role permissions.
 
-All 286 passed on commit `1b6589e` on 25 December 2026. There is no continuous integration or coverage figure yet. See
+All 312 passed on commit `b14cf2b` on 25 December 2026. There is no continuous integration or coverage figure yet. See
 [Testing](docs/TESTING.md) and [Performance](docs/PERFORMANCE.md).
 
 ## Project structure
@@ -259,7 +260,8 @@ backend/
 docs/            Detailed documentation
 e2e/             Browser tests
 frontend/
-  public/images/ Event images
+  artwork/       Vector sources of the event images
+  public/        Event images and icons
   src/           React application
 k6/              Load test scripts
 scripts/         Copies the shared image list into both applications
@@ -280,8 +282,8 @@ plan and is not a working address. The current `Dockerfile` does not build. See 
 | 2 | Genuine email verification and authentication security | Completed |
 | 3 | Authorisation and content moderation | Completed locally |
 | 4 | Booking and backend reliability, search, event form | Completed locally |
-| 5 | Frontend architecture and usability | Planned |
-| 6 | Responsive desktop and mobile redesign | Planned |
+| 5 | Frontend architecture and usability | Completed locally |
+| 6 | Responsive desktop and mobile redesign | Completed locally |
 | 7 | Production Docker configuration | Planned |
 | 8 | Comprehensive quality assurance | Planned |
 | 9 | VPS deployment | Planned |

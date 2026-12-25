@@ -9,6 +9,7 @@ test("a reset link works once and signs out every device", async ({ page, otherB
 
   await page.goto("/login");
   await page.getByRole("link", { name: "Forgot password?" }).click();
+  await expect(page.getByRole("heading", { name: "Forgot password" })).toBeVisible(); // the login page has an email field too
   await page.getByLabel("Email").fill(account.email);
   await page.getByRole("button", { name: "Send link" }).click();
   await expect(page.getByText("Check your email")).toBeVisible();
