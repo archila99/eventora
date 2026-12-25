@@ -1,4 +1,4 @@
-# Authentication and access
+# Authentication
 
 ## Registration
 
@@ -89,7 +89,7 @@ stays signed in. After a reset, the user logs in normally.
 Administrators can change their password but can't reset it by email, because access to their mailbox would then be enough to control
 Eventora.
 
-## Permissions
+## Roles
 
 | Role | Granted by |
 |---|---|
@@ -97,8 +97,8 @@ Eventora.
 | `ARTIST` | Registration |
 | `ADMIN` | `npm run admin:create` only |
 
-[`auth.ts`](../backend/src/middleware/auth.ts) checks the session, current role and account status on protected routes. Reserving
-also checks them inside its transaction. The frontend hides pages by role, but only the API enforces access.
+[`auth.ts`](../backend/src/middleware/auth.ts) checks the session, current role and account status on protected routes, and every change checks
+them again inside its transaction. [AUTHORIZATION.md](AUTHORIZATION.md) lists what each role may do.
 
 ## Administrators
 

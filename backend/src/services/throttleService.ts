@@ -1,3 +1,4 @@
+import { config } from "../config/env.js";
 import { RequestError } from "../lib/requestError.js";
 import { authHmac } from "../lib/authHmac.js";
 import { prisma, utc } from "../lib/prisma.js";
@@ -20,6 +21,7 @@ export const LIMITS = {
   resetPerAddress: { name: "reset-ip", max: 10, windowMs: HOUR },
   resetPerEmail: { name: "reset-email", max: 3, windowMs: HOUR },
   passwordCheck: { name: "password-check", max: 5, windowMs: 15 * MINUTE },
+  comments: { name: "comments", max: config.limits.commentsPer10Minutes, windowMs: 10 * MINUTE },
 } satisfies Record<string, Limit>;
 
 export type Use = { key: string; count: number; allowed: boolean; retryAfter: number };

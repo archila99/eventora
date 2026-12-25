@@ -3,13 +3,12 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { authMiddleware, type AuthRequest } from "../middleware/auth.js";
 import { emailAddress } from "../lib/emailAddress.js";
-import { auditLog } from "../lib/audit.js";
 import { clientAddress } from "../lib/clientAddress.js";
 import { deviceName } from "../lib/deviceName.js";
 import { clearSessionCookie, clearSignupCookie, sessionToken, setSessionCookie, setSignupCookie, signupSecret } from "../lib/sessionCookie.js";
 import { login } from "../services/loginService.js";
 import { changePassword, requestPasswordReset, resetPassword } from "../services/passwordService.js";
-import { endAllSessions, endOwnSession, endSession, listSessions } from "../services/sessionService.js";
+import { endAllSessions, endOwnSession, endSession, listSessions, logOut } from "../services/sessionService.js";
 import { findSignup, resendCode, startSignup, verifySignup } from "../services/signupService.js";
 
 // The real rules are in passwordProblem; this only refuses absurd sizes early.
@@ -39,8 +38,7 @@ export const authRouter = Router();
 authRouter.post("/logout", asyncHandler(async (req, res) => {
   const token = sessionToken(req);
   // End the session first: if that fails, the browser keeps its cookie and the user can try again.
-  const userId = token ? await endSession(token) : null;
-  if (userId) await auditLog("LOGOUT", "User", userId, userId);
+  if (token) await logOut(token);
   clearSessionCookie(res);
   return res.json({ ok: true });
 }));

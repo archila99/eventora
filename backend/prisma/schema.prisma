@@ -20,9 +20,12 @@ model User {
   updatedAt       DateTime  @updatedAt
 
   eventsAsArtist        Event[]                  @relation("EventArtist")
+  eventsCancelled       Event[]                  @relation("EventCancelledBy")
+  eventsHidden          Event[]                  @relation("EventHiddenBy")
   reservations          Reservation[]
   tickets               Ticket[]
-  comments              EventComment[]
+  comments              EventComment[]           @relation("CommentAuthor")
+  commentsHidden        EventComment[]           @relation("CommentHiddenBy")
   auditLogs             AuditLog[]
   verificationCodes     VerificationCode[]
   sessions              Session[]
@@ -120,16 +123,30 @@ model Event {
   imageUrl     String?     // optional event photo URL
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
-  cancelledAt DateTime?
+  // The UTC instants of the date and time slot, read as UK local time when the event was published.
+  startsAt DateTime
+  endsAt   DateTime
+  // All three are set exactly when status is CANCELLED, which is final.
+  cancelledAt        DateTime?
+  cancelledById      String?
+  cancellationReason String?
+  // Hidden by an administrator: all three set, or none.
+  hiddenAt     DateTime?
+  hiddenById   String?
+  hiddenReason String?
+  // Hidden because the artist's account was deactivated. Independent of the above.
+  accountRestrictedAt DateTime?
 
   artist        User          @relation("EventArtist", fields: [artistId], references: [id])
+  cancelledBy   User?         @relation("EventCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  hiddenBy      User?         @relation("EventHiddenBy", fields: [hiddenById], references: [id], onDelete: Restrict)
   location      Location      @relation(fields: [locationId], references: [id])
   timeSlot      TimeSlot      @relation(fields: [timeSlotId], references: [id])
   reservations Reservation[]
   tickets       Ticket[]
   comments      EventComment[]
 
-  @@unique([locationId, date, timeSlotId])
+  // One event at a time per venue: exclusion constraint Event_venue_free, which Prisma cannot express.
   @@index([artistId, date])
   @@index([date, status])
 }
@@ -141,10 +158,17 @@ model EventComment {
   parentId  String?
   content   String
   createdAt DateTime @default(now())
+  // Taken back by its author, which is final. The text stays in the database but is never shown.
+  withdrawnAt  DateTime?
+  // Hidden by an administrator: all three set, or none.
+  hiddenAt     DateTime?
+  hiddenById   String?
+  hiddenReason String?
 
+  hiddenBy User? @relation("CommentHiddenBy", fields: [hiddenById], references: [id], onDelete: Restrict)
   event Event @relation(fields: [eventId], references: [id])
-  user  User  @relation(fields: [userId], references: [id])
-  parent  EventComment?  @relation("EventCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  user  User  @relation("CommentAuthor", fields: [userId], references: [id])
+  parent  EventComment?  @relation("EventCommentReplies", fields: [parentId], references: [id], onDelete: Restrict)
   replies EventComment[] @relation("EventCommentReplies")
 
   @@index([eventId, createdAt])
@@ -157,7 +181,8 @@ model Reservation {
   eventId   String
   userId    String
   quantity  Int      // 1 or 2
-  status    String   @default("ACTIVE") // ACTIVE | EXPIRED | CONVERTED
+  status    String   @default("ACTIVE") // ACTIVE | EXPIRED | CONVERTED | CANCELLED
+  cancellationReason String? // EVENT_CANCELLED | ACCOUNT_DEACTIVATED, only when CANCELLED
   expiresAt DateTime
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -176,14 +201,16 @@ model Ticket {
   eventId        String
   reservationId  String?
   userId         String?   // set when sold
-  status         String    @default("RESERVED") // RESERVED | SOLD | REFUNDED | EXPIRED
+  status         String    @default("RESERVED") // RESERVED | SOLD | REFUNDED | EXPIRED | CANCELLED (a hold that ended before it was bought)
+  refundedAt     DateTime?
+  refundReason   String?   // EVENT_CANCELLED | ADMIN_REFUND. Simulated: no money moves
   purchasedAt    DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
   event        Event        @relation(fields: [eventId], references: [id])
-  reservation  Reservation? @relation(fields: [reservationId], references: [id])
-  user         User?        @relation(fields: [userId], references: [id])
+  reservation  Reservation? @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([eventId, status])
   @@index([reservationId])
@@ -212,4 +239,6 @@ model AuditLog {
   createdAt  DateTime @default(now())
 
   user User? @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId, createdAt])
 }

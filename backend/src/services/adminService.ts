@@ -41,7 +41,7 @@ export async function createInitialAdmin(input: { email: string; name: string; p
       data: { email: email.data, name: name.data, password, role: Role.ADMIN, emailVerifiedAt: new Date() },
       select: { id: true, email: true, name: true },
     });
-    await auditLog("ADMIN_PROVISIONED", "User", admin.id, admin.id, JSON.stringify({ source: "operator-cli" }), tx);
+    await auditLog("ADMIN_PROVISIONED", "User", admin.id, admin.id, { source: "operator-cli" }, tx);
     return admin;
   });
 }

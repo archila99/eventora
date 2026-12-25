@@ -64,6 +64,14 @@ model Event {
   createdAt   DateTime
   updatedAt   DateTime
   cancelledAt DateTime?
+  startsAt           DateTime
+  endsAt             DateTime
+  cancelledById      String?
+  cancellationReason String?
+  hiddenAt            DateTime?
+  hiddenById          String?
+  hiddenReason        String?
+  accountRestrictedAt DateTime?
 
   artist       User           @relation(fields: [artistId], references: [id])
   location     Location       @relation(fields: [locationId], references: [id])
@@ -80,6 +88,10 @@ model EventComment {
   parentId  String?
   content   String
   createdAt DateTime
+  withdrawnAt  DateTime?
+  hiddenAt     DateTime?
+  hiddenById   String?
+  hiddenReason String?
 
   event   Event          @relation(fields: [eventId], references: [id])
   user    User           @relation(fields: [userId], references: [id])
@@ -93,6 +105,7 @@ model Reservation {
   userId    String
   quantity  Int
   status    String
+  cancellationReason String?
   expiresAt DateTime
   createdAt DateTime
   updatedAt DateTime
@@ -109,6 +122,8 @@ model Ticket {
   userId        String?
   status        String
   purchasedAt   DateTime?
+  refundedAt    DateTime?
+  refundReason  String?
   createdAt     DateTime
   updatedAt     DateTime
 

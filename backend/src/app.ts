@@ -6,7 +6,7 @@ import { config } from "./config/env.js";
 import { apiRouter } from "./routes/api.js";
 import { clientError, noStore, rejectNulInJson, rejectNulInUrl, requireOwnOrigin, securityHeaders } from "./lib/httpSecurity.js";
 import { RequestError } from "./lib/requestError.js";
-import { BookingError, databaseBusy } from "./lib/bookingTransaction.js";
+import { databaseBusy } from "./lib/bookingTransaction.js";
 
 type CreateAppOptions = {
   uploadsDir: string;
@@ -45,8 +45,8 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   // Our frontend never compresses request bodies, and body-parser has had security problems when unpacking them.
   app.use(express.json({ reviver: rejectNulInJson, inflate: false }));
 
-  // Static endpoint for legacy local uploads (no new uploads are accepted)
-  app.use("/api/uploads", express.static(uploadsDir));
+  // Images uploaded for older events. Served only through their event, which may be hidden.
+  app.locals.uploadsDir = uploadsDir;
 
   // Main API router
   app.use("/api", noStore, apiRouter);
@@ -65,7 +65,6 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   // Catch errors and send 500 (avoid sending after headers sent → malformed response)
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return _next(err);
-    if (err instanceof BookingError) return res.status(err.status).json({ error: err.message });
     if (databaseBusy(err)) {
       res.setHeader("Retry-After", "1");
       return res.status(503).json({ error: "Database is busy. Please try again." });

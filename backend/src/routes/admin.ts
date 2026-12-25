@@ -2,44 +2,54 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import express, { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { authMiddleware, requireRole } from "../middleware/auth.js";
-import { withEventImageDisplayUrl } from "../lib/storage.js";
+import { problem } from "../lib/validation.js";
+import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
+import { RequestError } from "../lib/requestError.js";
+import { parseReason } from "../lib/reason.js";
+import { adminEvents } from "../services/eventView.js";
 import { Role } from "../types.js";
 import { cancelEvent, changeEventCapacity, refundTicket } from "../services/bookingService.js";
-import { deactivateUser } from "../services/userService.js";
+import { hideComment, restoreComment } from "../services/commentService.js";
+import { hideEvent, restoreEvent } from "../services/moderationService.js";
+import { deactivateUser, reactivateUser } from "../services/userService.js";
 export const adminRouter = Router();
 const admin = authMiddleware;
 const onlyAdmin = requireRole(Role.ADMIN);
 
+/** Optional filters. A repeated one arrives as a list, which is not a valid filter. */
+function filters(req: express.Request) {
+  const parsed = z.object({ eventId: z.string(), entityType: z.string(), entityId: z.string() }).partial().safeParse(req.query);
+  if (!parsed.success) throw new RequestError(400, problem(parsed.error));
+  return parsed.data;
+}
+
 adminRouter.get("/events", admin, onlyAdmin, asyncHandler(async (_req, res) => {
-  const result = await prisma.$transaction(async tx => {
-    const list = await tx.event.findMany({
-      include: {
-        artist: { select: { id: true, name: true, email: true } },
-        location: { select: { id: true, name: true, maxCapacity: true } },
-        timeSlot: { select: { id: true, name: true, startTime: true, endTime: true } },
-      },
-      orderBy: [{ date: "asc" }, { createdAt: "desc" }],
-    });
-    const withTaken = await Promise.all(
-      list.map(async (e) => {
-        const taken = await tx.ticket.count({ where: { eventId: e.id, status: { in: ["RESERVED", "SOLD"] } } });
-        return { ...e, taken, available: e.capacity - taken };
-      })
-    );
-    const withDisplayUrl = withTaken.map((e) => withEventImageDisplayUrl(e));
-    return withDisplayUrl;
-  }, { isolationLevel: "RepeatableRead" });
-  return res.json(result);
+  return res.json(await prisma.$transaction((tx) => adminEvents(tx), { isolationLevel: "RepeatableRead" }));
 }));
 
-adminRouter.post(
-  "/events/:id/cancel", admin, onlyAdmin,
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    await cancelEvent(req.params.id, req.user!.userId);
-    return res.json({ message: "Event deleted; reservations and tickets removed; slot is free for a new event." });
-  })
-);
+adminRouter.post("/events/:id/cancel", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  return res.json({ message: "Event cancelled", ...await cancelEvent(req.params.id, req.user!.userId, parseReason(req.body)) });
+}));
+
+adminRouter.post("/events/:id/hide", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  await hideEvent(req.params.id, req.user!.userId, parseReason(req.body));
+  return res.json({ message: "Event hidden" });
+}));
+
+adminRouter.post("/events/:id/restore", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  await restoreEvent(req.params.id, req.user!.userId, parseReason(req.body));
+  return res.json({ message: "Event restored" });
+}));
+
+adminRouter.post("/comments/:id/hide", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  await hideComment(req.params.id, req.user!.userId, parseReason(req.body));
+  return res.json({ message: "Comment hidden" });
+}));
+
+adminRouter.post("/comments/:id/restore", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  await restoreComment(req.params.id, req.user!.userId, parseReason(req.body));
+  return res.json({ message: "Comment restored" });
+}));
 
 const overrideCapacitySchema = z.object({ capacity: z.number().int().positive() });
 
@@ -49,14 +59,14 @@ adminRouter.patch(
   onlyAdmin,
   asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
     const parsed = overrideCapacitySchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+    if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
     const capacity = await changeEventCapacity(req.params.id, parsed.data.capacity, req.user!.userId);
     return res.json({ message: "Capacity updated", capacity });
   })
 );
 
 adminRouter.get("/reservations", admin, onlyAdmin, asyncHandler(async (req, res) => {
-  const eventId = req.query.eventId as string | undefined;
+  const { eventId } = filters(req);
   const list = await prisma.reservation.findMany({
     where: eventId ? { eventId } : {},
     include: {
@@ -71,9 +81,9 @@ adminRouter.get("/reservations", admin, onlyAdmin, asyncHandler(async (req, res)
 }));
 
 adminRouter.get("/purchases", admin, onlyAdmin, asyncHandler(async (req, res) => {
-  const eventId = req.query.eventId as string | undefined;
+  const { eventId } = filters(req);
   const sold = await prisma.ticket.findMany({
-    where: { status: "SOLD", ...(eventId ? { eventId } : {}) },
+    where: { status: { in: ["SOLD", "REFUNDED"] }, ...(eventId ? { eventId } : {}) },
     include: {
       event: {
         select: { id: true, date: true, title: true, location: true, timeSlot: true },
@@ -86,8 +96,7 @@ adminRouter.get("/purchases", admin, onlyAdmin, asyncHandler(async (req, res) =>
 }));
 
 adminRouter.get("/audit", admin, onlyAdmin, asyncHandler(async (req, res) => {
-  const entityType = req.query.entityType as string | undefined;
-  const entityId = req.query.entityId as string | undefined;
+  const { entityType, entityId } = filters(req);
   const logs = await prisma.auditLog.findMany({
     where: {
       ...(entityType ? { entityType } : {}),
@@ -110,14 +119,13 @@ adminRouter.post(
   })
 );
 
-adminRouter.patch(
-  "/users/:id/deactivate",
-  admin,
-  onlyAdmin,
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    const problem = await deactivateUser(req.params.id, req.user!.userId);
-    if (problem === "NOT_FOUND") return res.status(404).json({ error: "User not found" });
-    if (problem === "IS_ADMIN") return res.status(400).json({ error: "Cannot deactivate admin" });
-    return res.json({ message: "User deactivated; historical data retained for audit" });
-  })
-);
+adminRouter.patch("/users/:id/deactivate", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  const reason = req.body?.reason === undefined ? undefined : parseReason(req.body);
+  const { changed } = await deactivateUser(req.params.id, req.user!.userId, reason);
+  return res.json({ message: changed ? "Account deactivated; its history is kept" : "This account was already deactivated", changed });
+}));
+
+adminRouter.patch("/users/:id/reactivate", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  await reactivateUser(req.params.id, req.user!.userId, parseReason(req.body));
+  return res.json({ message: "Account reactivated. The person has to log in again." });
+}));

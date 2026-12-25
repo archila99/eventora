@@ -22,8 +22,8 @@ erDiagram
 ```
 
 `SignupChallenge` holds sign-ups that are not verified yet, for at most an hour. `PasswordResetToken` holds reset links, and
-`AuthThrottle` counts attempts. `VerificationCode` belongs to an earlier purchase confirmation step that was removed. The booking code
-still clears it, so it stays until that code is next changed.
+`AuthThrottle` counts attempts. `VerificationCode` belongs to an earlier purchase confirmation step that was removed. Nothing creates
+its rows any more, and the booking code clears old ones.
 
 ## Constraints and indexes
 
@@ -34,7 +34,13 @@ still clears it, so it stays until that code is next changed.
 | Reservation and ticket statuses are known values | CHECK `Reservation_status_valid`, `Ticket_status_valid` |
 | A sold ticket has an owner and a purchase time | CHECK `Ticket_sold_owner` |
 | One active reservation per attendee and event | Partial unique index `Reservation_one_active_user_event` |
-| One event per venue, date and time slot | Unique index on `Event` |
+| A venue, and an artist, has one event at a time | Exclusion constraints `Event_venue_free`, `Event_artist_free` |
+| An event ends after it starts | CHECK `Event_times_ordered` |
+| A cancelled event has a time, a person and a reason | CHECK `Event_cancellation_complete` |
+| A hidden event or comment has a time, a person and a reason | CHECK `Event_hiding_complete`, `EventComment_hiding_complete` |
+| Cancelled reservations and refunds have a known reason | CHECK `Reservation_cancellation_reason`, `Ticket_refund_details` |
+| Slot times exist and differ; venues have room | CHECK `TimeSlot_times_valid`, `Location_capacity_positive` |
+| Events, comments, reservations and tickets can't lose what they refer to | Foreign keys with `ON DELETE RESTRICT` |
 | One account per email address | Unique index on `User` |
 | Roles are known values | CHECK `User_role_valid` |
 | Email addresses are stored in lowercase | CHECK `User_email_normalised` |
@@ -45,7 +51,7 @@ Five more indexes support the booking and expiry queries. All of these rules are
 ## Migrations, not `db push`
 
 `prisma db push` copies `schema.prisma` to the database without recording a migration. Prisma's schema language can't express
-the CHECK constraints or the partial index above, so a database made that way silently lacks them. Use:
+the CHECK constraints, exclusion constraints or the partial index above, so a database made that way silently lacks them. Use:
 
 ```bash
 npm run db:migrate
@@ -56,6 +62,19 @@ This applies pending migrations as the schema owner, then gives the application 
 
 The migration `20261224160000_drop_unused_auth_tables` permanently deletes six old authentication tables. They hold only old login
 tokens, expired codes and unfinished sign-ups. To keep a copy, run `pg_dump` before migrating a database that was used before Phase 2.
+
+The four migrations dated `20261225` belong to Phase 3. They only add columns and rules, and keep every row. They install the PostgreSQL
+extension `btree_gist`, which the schema owner may do since PostgreSQL 13. Existing event dates and times are read as UK local time. If a row breaks a
+new rule, for example two overlapping events at one venue, that migration changes nothing and names the rule. Correct the row, then:
+
+```bash
+cd backend
+DATABASE_URL=<owner URL> npx prisma migrate resolve --rolled-back <migration name>
+cd .. && npm run db:migrate
+```
+
+[`upgrade.test.ts`](../backend/tests/upgrade.test.ts) rehearses all of this on a filled Phase 2 database. The previous version of the application
+can't publish events on the new schema, so going back means restoring the backup.
 
 To change the schema:
 
@@ -91,10 +110,14 @@ This keeps the failed database under another name. The third command is needed b
 | Role | Used by | Can do |
 |---|---|---|
 | `eventora_migrator` | `npm run db:migrate` only | Owns the database and its schema |
-| `eventora_app` | The running application | Read and write the data each table needs. Cannot change the schema, and can only read and add to the audit log |
+| `eventora_app` | The running application | Read and write the data each table needs. Cannot change the schema or delete business records, and can only read and add to the audit log |
 | `eventora_inspector` | A developer, in `eventora_dev` only | Read eight tables, without password hashes, tokens or codes |
 
-None of them is a superuser. In production, the application refuses to start if its role could change the schema.
+The application can delete only sessions, sign-ups, reset links, attempt counters and old verification codes. Users, venues, events, comments,
+reservations and tickets can only change state. Deleting a user would also delete their sessions and reset links, but only the schema
+owner can do that.
+
+None of the roles is a superuser. In production, the application refuses to start if its role could change the schema.
 
 ## Separate databases
 

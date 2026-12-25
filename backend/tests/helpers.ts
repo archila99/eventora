@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { eventTimes } from '../src/lib/eventTime.js';
 import { prisma } from '../src/lib/prisma.js';
 import { hashSessionToken } from '../src/services/sessionService.js';
 
@@ -12,6 +13,9 @@ export async function sessionCookie(userId: string) {
   await prisma.session.create({ data: { userId, tokenHash: hashSessionToken(token) } });
   return `eventora_session=${token}`;
 }
+
+/** A date this many days from now, so that no test depends on the current year. */
+export const dateIn = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 export function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -46,25 +50,35 @@ export async function fixture(capacity: number, users = 2) {
   } });
   const location = await prisma.location.create({ data: { name: prefix, maxCapacity: 100 } });
   const slot = await prisma.timeSlot.create({ data: { name: prefix, startTime: '13:00', endTime: '17:00' } });
+  const date = dateIn(60);
   const event = await prisma.event.create({ data: {
-    artistId: artist.id, locationId: location.id, timeSlotId: slot.id, date: '2099-01-01', capacity,
+    artistId: artist.id, locationId: location.id, timeSlotId: slot.id, date, ...eventTimes(date, slot.startTime, slot.endTime), capacity,
   } });
-  return { prefix, artist, attendees, admin, location, slot, event };
+  /** A date on which nothing in this fixture happens yet. */
+  const freeDate = (n: number) => dateIn(60 + n);
+  return { prefix, artist, attendees, admin, location, slot, event, freeDate };
 }
 
-export async function cleanup(f: Awaited<ReturnType<typeof fixture>>) {
+/** Removes fixtures. Those whose people booked or commented on each other's events must go together. */
+export async function cleanup(...list: Array<Awaited<ReturnType<typeof fixture>>>) {
+  if (!list.length) return;
   await verifyDatabase();
-  const userIds = [f.artist, f.admin, ...f.attendees].map(u => u.id);
+  const userIds = list.flatMap(f => [f.artist, f.admin, ...f.attendees]).map(u => u.id);
+  const [locationIds, slotIds] = [list.map(f => f.location.id), list.map(f => f.slot.id)];
+  // Includes events the fixture's users published through the API.
+  const eventIds = [...list.map(f => f.event.id), ...(await prisma.event.findMany({ where: { OR: [{ artistId: { in: userIds } }, { locationId: { in: locationIds } }] }, select: { id: true } })).map(e => e.id)];
+  const eventId = { in: eventIds };
   // Every delete is scoped to UUID-owned fixtures; never truncate/reset/drop.
   await prisma.$transaction(async tx => {
-    await tx.auditLog.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { entityId: f.event.id }] } });
+    await tx.auditLog.deleteMany({ where: { OR: [{ userId: { in: userIds } }, { entityId: { in: [...eventIds, ...userIds] } }] } });
     await tx.verificationCode.deleteMany({ where: { userId: { in: userIds } } });
-    await tx.ticket.deleteMany({ where: { eventId: f.event.id } });
-    await tx.reservation.deleteMany({ where: { eventId: f.event.id } });
-    await tx.eventComment.deleteMany({ where: { eventId: f.event.id } });
-    await tx.event.deleteMany({ where: { id: f.event.id } });
-    await tx.location.delete({ where: { id: f.location.id } });
-    await tx.timeSlot.delete({ where: { id: f.slot.id } });
+    await tx.ticket.deleteMany({ where: { eventId } });
+    await tx.reservation.deleteMany({ where: { eventId } });
+    // Replies refer to their parents, and the database refuses to delete a comment that has any.
+    while ((await tx.eventComment.deleteMany({ where: { eventId, replies: { none: {} } } })).count);
+    await tx.event.deleteMany({ where: { id: eventId } });
+    await tx.location.deleteMany({ where: { id: { in: locationIds } } });
+    await tx.timeSlot.deleteMany({ where: { id: { in: slotIds } } });
     await tx.user.deleteMany({ where: { id: { in: userIds } } });
   });
 }

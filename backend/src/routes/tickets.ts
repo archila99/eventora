@@ -1,32 +1,24 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
 import express, { Router } from "express";
 import { prisma } from "../lib/prisma.js";
-import { authMiddleware, requireEmailVerified } from "../middleware/auth.js";
+import { Role } from "../types.js";
+import { authMiddleware, requireEmailVerified, requireRole, type AuthRequest } from "../middleware/auth.js";
+import { bookedEvent, forCustomer } from "../services/eventView.js";
 import { purchaseReservation } from "../services/bookingService.js";
 
 export const ticketsRouter = Router();
 
 ticketsRouter.use(authMiddleware);
+// Only customers book. Administrators read bookings through /admin.
+ticketsRouter.use(requireRole(Role.USER));
 ticketsRouter.use(requireEmailVerified);
 
-ticketsRouter.get("/my", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
+/** Every ticket the customer ever bought, including refunded ones and those of cancelled events. */
+ticketsRouter.get("/my", asyncHandler(async (req: AuthRequest, res) => {
   const list = await prisma.ticket.findMany({
-    where: { userId: req.user!.userId, status: "SOLD" },
-    include: {
-      event: {
-        select: {
-          id: true,
-          date: true,
-          title: true,
-          status: true,
-          location: true,
-          timeSlot: true,
-        },
-      },
-    },
-    orderBy: { purchasedAt: "desc" },
+    where: { userId: req.user!.userId, status: { in: ["SOLD", "REFUNDED"] } }, include: { event: { select: bookedEvent } }, orderBy: { purchasedAt: "desc" },
   });
-  return res.json(list);
+  return res.json(list.map(forCustomer));
 }));
 
 ticketsRouter.post("/purchase/:reservationId", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {

@@ -39,6 +39,8 @@ test('valid configuration keeps the documented defaults', () => {
   assert.equal(config.frontendOrigin, 'http://localhost:5173');
   assert.equal(config.reservationExpiryMinutes, 10);
   assert.equal(config.trustedProxies, 0); assert.equal(config.signupEmailsPerDay, 70);
+  assert.deepEqual(config.limits, { upcomingEvents: 20, upcomingEventsPerVenue: 10, newEventsPerDay: 10, daysAhead: 365, commentsPer10Minutes: 10 });
+  assert.equal(parseEnv(valid({ MAX_COMMENTS_PER_10_MINUTES: '3' })).limits.commentsPer10Minutes, 3); rejects(valid({ MAX_DAYS_AHEAD: '0' }), /MAX_DAYS_AHEAD must be/);
   assert.ok(Object.isFrozen(config));
   assert.equal(parseEnv(production()).isProduction, true);
 });

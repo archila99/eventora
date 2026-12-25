@@ -1,15 +1,19 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
-import express, { Router } from "express";
+import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { authMiddleware, requireRole } from "../middleware/auth.js";
+import { problem } from "../lib/validation.js";
+import { MAX_NAME } from "../constants.js";
+import { CLOCK_TIME } from "../lib/eventTime.js";
+import { authMiddleware, optionalAuth, requireRole, type AuthRequest } from "../middleware/auth.js";
 import { Role } from "../types.js";
-import { auditLog } from "../lib/audit.js";
+import { createTimeSlot, updateTimeSlot } from "../services/venueService.js";
 
+const time = z.string().regex(CLOCK_TIME, "Use a time from 00:00 to 23:59");
 const createSchema = z.object({
-  name: z.string().min(1),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/),
+  name: z.string().trim().min(1).max(MAX_NAME),
+  startTime: time,
+  endTime: time,
 });
 const updateSchema = createSchema.partial().extend({ isActive: z.boolean().optional() });
 
@@ -28,51 +32,29 @@ timeSlotsRouter.get("/all", authMiddleware, requireRole(Role.ADMIN), asyncHandle
   return res.json(list);
 }));
 
-timeSlotsRouter.get("/:id", asyncHandler(async (req, res) => {
+/** One that is no longer offered is only for administrators. */
+timeSlotsRouter.get("/:id", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
   const slot = await prisma.timeSlot.findUnique({ where: { id: req.params.id } });
-  if (!slot) return res.status(404).json({ error: "Time slot not found" });
+  if (!slot || !slot.isActive && req.user?.role !== Role.ADMIN) return res.status(404).json({ error: "Time slot not found" });
   return res.json(slot);
 }));
 
-timeSlotsRouter.post(
-  "/",
-  authMiddleware,
-  requireRole(Role.ADMIN),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    const parsed = createSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-    const slot = await prisma.timeSlot.create({ data: parsed.data });
-    await auditLog("TIME_SLOT_CREATED", "TimeSlot", slot.id, req.user?.userId);
-    return res.status(201).json(slot);
-  })
-);
+const admin = [authMiddleware, requireRole(Role.ADMIN)];
 
-timeSlotsRouter.patch(
-  "/:id",
-  authMiddleware,
-  requireRole(Role.ADMIN),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    const parsed = updateSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-    const slot = await prisma.timeSlot.update({
-      where: { id: req.params.id },
-      data: parsed.data,
-    });
-    await auditLog("TIME_SLOT_UPDATED", "TimeSlot", slot.id, req.user?.userId);
-    return res.json(slot);
-  })
-);
+timeSlotsRouter.post("/", admin, asyncHandler(async (req: AuthRequest, res) => {
+  const parsed = createSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
+  return res.status(201).json(await createTimeSlot(req.user!.userId, parsed.data));
+}));
 
-timeSlotsRouter.delete(
-  "/:id",
-  authMiddleware,
-  requireRole(Role.ADMIN),
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    await prisma.timeSlot.update({
-      where: { id: req.params.id },
-      data: { isActive: false },
-    });
-    await auditLog("TIME_SLOT_DEACTIVATED", "TimeSlot", req.params.id, req.user?.userId);
-    return res.status(204).send();
-  })
-);
+timeSlotsRouter.patch("/:id", admin, asyncHandler(async (req: AuthRequest, res) => {
+  const parsed = updateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
+  return res.json(await updateTimeSlot(req.user!.userId, req.params.id, parsed.data));
+}));
+
+/** Deactivates it. The record stays, because events refer to it. */
+timeSlotsRouter.delete("/:id", admin, asyncHandler(async (req: AuthRequest, res) => {
+  await updateTimeSlot(req.user!.userId, req.params.id, { isActive: false });
+  return res.status(204).send();
+}));

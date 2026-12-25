@@ -35,24 +35,26 @@ curl must add it.
 
 | Method and path | Access | Purpose |
 |---|---|---|
-| `GET /events` | Public | Approved events with availability. Filters: `date`, `fromDate`, `status` |
-| `GET /events/:id` | Public | One event with availability |
+| `GET /events` | Public | Public events with availability. Filters: `date`, `fromDate`, and `status`: `APPROVED` (default) or `CANCELLED` |
+| `GET /events/:id` | Public | One event. Hidden ones are found only by their artist and admins, with the reason |
 | `GET /events/:id/image` | Public | Image for older events with uploaded files. New events use bundled images |
 | `POST /events` | Artist | Publish an event. No approval step |
-| `GET /events/my/requests` | Artist | The artist's own events |
-| `GET /events/:id/comments` | Public | The latest 200 comments |
+| `PATCH /events/:id` | Artist | Change `title`, `description` or `imageUrl` of your own event before it starts |
+| `POST /events/:id/cancel` | Artist | Cancel your own event for good, before it starts. Needs a `reason` |
+| `GET /events/my/requests` | Artist | The artist's own events in every state, with ticket totals |
+| `GET /events/:id/comments` | Public | The latest 200 comments. `state` is `VISIBLE`, `HIDDEN` or `WITHDRAWN` |
 | `POST /events/:id/comments` | Signed in | Comment, or reply using `parentId` |
-| `DELETE /events/:id/comments/:commentId` | Signed in | Delete your own comment and its replies. Admins can delete any |
+| `DELETE /events/:id/comments/:commentId` | Signed in | Withdraw your own comment. Its replies stay |
 
 ## Reservations and tickets
 
 | Method and path | Access | Purpose |
 |---|---|---|
 | `POST /reservations` | Attendee, verified | Reserve one or two tickets: `eventId`, `quantity` |
-| `GET /reservations/my` | Verified | Your reservations |
-| `GET /reservations/:id` | Verified | One of your reservations |
-| `POST /tickets/purchase/:reservationId` | Verified | Complete a simulated purchase of your own reservation |
-| `GET /tickets/my` | Verified | Your purchased tickets |
+| `GET /reservations/my` | Attendee, verified | Your reservations |
+| `GET /reservations/:id` | Attendee, verified | One of your reservations |
+| `POST /tickets/purchase/:reservationId` | Attendee, verified | Complete a simulated purchase of your own reservation |
+| `GET /tickets/my` | Attendee, verified | Every ticket you bought, including refunded ones |
 
 ## Venues and time slots
 
@@ -61,10 +63,10 @@ curl must add it.
 | Method and path | Access | Purpose |
 |---|---|---|
 | `GET /locations` | Public | Active venues |
-| `GET /locations/:id` | Public | One venue |
+| `GET /locations/:id` | Public | One venue. Inactive ones are found only by admins |
 | `GET /locations/all` | Admin | Active and inactive venues |
 | `POST /locations` | Admin | Create |
-| `PATCH /locations/:id` | Admin | Update |
+| `PATCH /locations/:id` | Admin | Update. Names and slot times that events already use can't change |
 | `DELETE /locations/:id` | Admin | Deactivate. The record is kept |
 
 ## Administration
@@ -72,14 +74,19 @@ curl must add it.
 | Method and path | Access | Purpose |
 |---|---|---|
 | `GET /admin/events` | Admin | All events with availability |
-| `POST /admin/events/:id/cancel` | Admin | Delete an event with its reservations, tickets and comments |
+| `POST /admin/events/:id/cancel` | Admin | Cancel any event for good, before it starts. Needs a `reason` |
+| `POST /admin/events/:id/hide` | Admin | Hide an event from the public. Needs a `reason` |
+| `POST /admin/events/:id/restore` | Admin | Undo that. Needs a `reason` |
+| `POST /admin/comments/:id/hide` | Admin | Hide a comment. Needs a `reason` |
+| `POST /admin/comments/:id/restore` | Admin | Undo that. Needs a `reason` |
 | `PATCH /admin/events/:id/capacity` | Admin | Change capacity, between tickets taken and the venue's maximum |
 | `GET /admin/reservations` | Admin | Reservations. Filter: `eventId` |
-| `GET /admin/purchases` | Admin | Sold tickets. Filter: `eventId` |
+| `GET /admin/purchases` | Admin | Sold and refunded tickets. Filter: `eventId` |
 | `POST /admin/tickets/:id/refund` | Admin | Mark a sold ticket as refunded. No money moves |
 | `GET /admin/audit` | Admin | The latest 200 audit records. Filters: `entityType`, `entityId` |
-| `GET /users` | Admin | Active users |
-| `PATCH /admin/users/:id/deactivate` | Admin | Deactivate a user. Administrators can't be deactivated |
+| `GET /users` | Admin | Accounts. Filter `status`: `active` (default), `deactivated` or `all` |
+| `PATCH /admin/users/:id/deactivate` | Admin | Deactivate an attendee or artist, with an optional `reason`. Repeating it changes nothing |
+| `PATCH /admin/users/:id/reactivate` | Admin | Undo that. Needs a `reason`. The person has to log in again |
 
 ## Health
 
@@ -95,13 +102,13 @@ Errors have an `error` field: a message, or field details for some validation fa
 
 | Status | Meaning |
 |---|---|
-| 400 | Invalid input, or the action isn't allowed in the current state |
+| 400 | Invalid input, such as a date that doesn't exist or a missing reason |
 | 401 | Not signed in, or the session has ended |
-| 403 | Wrong role, unverified account, not your comment, or an `Origin` that isn't allowed |
-| 404 | Not found, or it belongs to someone else |
-| 409 | Not enough tickets, or the email got an account during sign-up |
+| 403 | Wrong role, unverified account, not your event or comment, or an `Origin` that isn't allowed |
+| 404 | Not found, hidden from you, or it belongs to someone else |
+| 409 | Not possible in the current state: too few tickets, event started or cancelled, venue taken, already hidden, and so on |
 | 410 | The sign-up has expired |
 | 413 | Request body too large |
 | 415 | Request body is not JSON |
-| 429 | Too many attempts. Wait for the `Retry-After` time |
+| 429 | Too many attempts, comments or new events. Wait for the `Retry-After` time |
 | 503 | Database busy, or too many passwords to check, or no sign-up emails left today. Wait for the `Retry-After` time |

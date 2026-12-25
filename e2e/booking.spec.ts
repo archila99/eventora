@@ -27,14 +27,17 @@ test("anyone can browse events, but needs an account to reserve or comment", asy
   await expect(page.getByText("5 of 5 tickets available")).toBeVisible();
   await expect(page.getByRole("button", { name: "Reserve tickets" })).toHaveCount(0);
   await expect(page.getByText("Log in to comment")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Log in to reserve" })).toBeVisible();
 
   await logIn(page, await newAccount());
   await page.goto(`/events/${event.id}`);
-  await page.getByPlaceholder("Write your comment…").fill("<b>Looking forward</b> to it");
+  await page.getByLabel("Add a comment").fill("<b>Looking forward</b> to it");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByText("<b>Looking forward</b> to it")).toBeVisible();
-  await page.getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByText("No comments yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Withdraw" }).click();
+  await page.getByRole("button", { name: "Withdraw this comment" }).click();
+  await expect(page.getByText("This comment was withdrawn by its author.")).toBeVisible();
+  await expect(page.getByText("Looking forward")).toHaveCount(0);
 });
 
 test("reserving and buying tickets, up to two each", async ({ page, newEvent, newAccount }) => {
@@ -75,7 +78,7 @@ test("an administrator adds a venue and an artist posts an event there", async (
     await artist.getByRole("button", { name: "New post" }).click();
     await artist.locator("select").first().selectOption({ label: `${name} (max 100)` });
     await artist.locator("select").last().selectOption({ label: `${name} (13:00–17:00)` });
-    await artist.locator("input[type=date]").fill("2099-05-01");
+    await artist.locator("input[type=date]").fill(new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10));
     await artist.getByPlaceholder("Event title (optional)").fill(title);
     await artist.getByRole("button", { name: "Post", exact: true }).click();
   };
@@ -102,15 +105,22 @@ test("an administrator refunds a ticket, changes capacity, cancels an event and 
   await card(page, account.email).getByRole("button", { name: "Refund" }).click();
   await expect(page.getByText("Ticket refunded")).toBeVisible();
   await buyer.goto("/tickets");
-  await expect(buyer.getByText("No purchased tickets yet.")).toBeVisible();
+  await expect(card(buyer, event.title)).toContainText("An administrator refunded this ticket.");
 
   await page.getByRole("button", { name: "Events", exact: true }).click();
   await card(page, event.title).getByRole("button", { name: "Override capacity" }).click();
   await card(page, event.title).getByRole("spinbutton").fill("9");
   await card(page, event.title).getByRole("button", { name: "Set" }).click();
   await expect(page.getByText("Capacity: 0/9")).toBeVisible();
-  await card(page, event.title).getByRole("button", { name: "Cancel / delete event" }).click();
+  await card(page, event.title).getByRole("button", { name: "Override capacity" }).click();
+  await card(page, event.title).getByRole("spinbutton").fill("500");
+  await card(page, event.title).getByRole("button", { name: "Set" }).click();
+  await expect(page.getByRole("alert")).toContainText("cannot exceed location maximum");
+  await card(page, event.title).getByRole("button", { name: "Cancel event" }).click();
+  await page.getByLabel(/^Reason/).fill("The venue was flooded");
+  await page.getByRole("button", { name: "Cancel this event" }).click();
   await expect(page.getByText("Event cancelled")).toBeVisible();
+  await expect(card(page, event.title)).toContainText("The venue was flooded");
   await buyer.goto("/");
   await expect(buyer.getByRole("heading", { name: "Events" })).toBeVisible();
   await expect(buyer.getByText("Loading events…")).toHaveCount(0);
@@ -120,6 +130,75 @@ test("an administrator refunds a ticket, changes capacity, cancels an event and 
   await expect(card(page, account.email)).toBeVisible();
   await expectFits(page);
   await card(page, account.email).getByRole("button", { name: "Deactivate" }).click();
+  await page.getByLabel(/^Reason/).fill("Requested by the owner");
+  await page.getByRole("button", { name: "Deactivate this account" }).click();
   await expect(page.getByText("User deactivated")).toBeVisible();
+  await expect(card(page, account.email)).toHaveCount(0);
   await expectSignedIn(buyer, false);
+
+  await page.getByLabel("Show accounts").selectOption("deactivated");
+  await expect(card(page, account.email)).toContainText("Deactivated");
+  await expectFits(page);
+  await card(page, account.email).getByRole("button", { name: "Reactivate" }).click();
+  await page.getByLabel(/^Reason/).fill("The owner changed their mind");
+  await page.getByRole("button", { name: "Reactivate this account" }).click();
+  await expect(page.getByText("Account reactivated")).toBeVisible();
+  await page.getByLabel("Show accounts").selectOption("active");
+  await card(page, account.email).getByRole("button", { name: "History" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Requested by the owner");
+  await expect(page.getByRole("dialog")).toContainText("The owner changed their mind");
+  await expectSignedIn(buyer, false); // reactivation brings back no session
+  await logIn(buyer, account);
+  await expectSignedIn(buyer, true);
+});
+
+test("an artist edits and cancels an event, and ticket holders keep their history", async ({ page, otherBrowser, newEvent, newAccount }) => {
+  const event = await newEvent();
+  const [buyer, holder] = [await otherBrowser(), await otherBrowser()];
+  await logIn(buyer, await newAccount());
+  await reserve(buyer, event, 2);
+  await expect(buyer.getByText("Reservation created")).toBeVisible();
+  await buy(buyer, event.title);
+  await logIn(holder, await newAccount());
+  await reserve(holder, event, 1);
+  await expect(holder.getByText("Reservation created")).toBeVisible();
+
+  await logIn(page, event.artist);
+  await page.goto("/artist");
+  const mine = page.getByRole("article", { name: event.title });
+  await expect(mine).toContainText("2 sold · 1 reserved · 2 of 5 available");
+  await expectFits(page);
+  await mine.getByRole("button", { name: "Edit" }).click();
+  await expect(page.getByRole("dialog")).toContainText("can't be changed");
+  await page.getByLabel("Description").fill("Now with a string quartet");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Event updated")).toBeVisible();
+  await buyer.goto(`/events/${event.id}`);
+  await expect(buyer.getByText("Now with a string quartet")).toBeVisible();
+
+  await mine.getByRole("button", { name: "Cancel event" }).click();
+  await expect(page.getByRole("dialog")).toContainText("2 sold and 1 reserved");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await mine.getByRole("button", { name: "Cancel event" }).click();
+  await page.getByRole("button", { name: "Cancel this event" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible(); // a reason is required
+  await page.getByLabel(/^Reason/).fill("The singer is ill");
+  await expectFits(page);
+  await page.getByRole("button", { name: "Cancel this event" }).click();
+  await expect(mine).toContainText("Cancelled by you");
+  await expect(mine).toContainText("2 refunded (simulated)");
+  await expect(mine.getByRole("button")).toHaveCount(0);
+
+  await buyer.goto("/tickets");
+  await expect(card(buyer, event.title)).toHaveCount(2);
+  await expect(card(buyer, event.title).first()).toContainText("The event was cancelled: The singer is ill");
+  await expect(card(buyer, event.title).first()).toContainText("no money moved");
+  await expectFits(buyer);
+  await holder.goto("/reservations");
+  await expect(card(holder, event.title)).toContainText("CANCELLED");
+  await expect(card(holder, event.title).getByRole("button")).toHaveCount(0);
+  await buyer.goto(`/events/${event.id}`);
+  await expect(buyer.getByText("This event was cancelled.")).toBeVisible();
+  await expect(buyer.getByRole("button", { name: "Reserve tickets" })).toHaveCount(0);
 });

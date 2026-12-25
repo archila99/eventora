@@ -26,7 +26,8 @@ const server = createServer((req, res) => {
     if (url.pathname === '/__test/event') {
       const f = await fixture(5, 0); const title = `Concert ${f.prefix.slice(5, 13)}`;
       await prisma.event.update({ where: { id: f.event.id }, data: { title } });
-      return { id: f.event.id, title };
+      await prisma.user.update({ where: { id: f.artist.id }, data: { password: hash, name: 'Test artist' } });
+      return { id: f.event.id, title, artist: { email: f.artist.email, password } };
     }
     const role = url.searchParams.get('role') ?? 'USER';
     const user = await prisma.user.create({ data: { email: `browser_${randomUUID()}@example.invalid`, name: `Test ${role.toLowerCase()}`, role, password: hash, emailVerifiedAt: new Date() } });
