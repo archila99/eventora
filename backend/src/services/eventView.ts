@@ -63,14 +63,14 @@ function inTime(when: When) {
 }
 
 /** One page of the events that everyone may see. Tickets are counted only for the events on it. */
-export async function publicEvents(tx: Prisma.TransactionClient, when: When, where: Prisma.EventWhereInput, { limit, cursor }: Paging) {
+export async function publicEvents(tx: Prisma.TransactionClient, when: When, where: Prisma.EventWhereInput, { limit, cursor }: Paging, of?: string) {
   const time = inTime(when);
   const list = await tx.event.findMany({
     where: beyond({ ...where, ...time.where, hiddenAt: null, accountRestrictedAt: null }, "startsAt", time.order, cursor),
     select: { ...publicFields, ...restrictions }, orderBy: [{ startsAt: time.order }, { id: time.order }], take: limit + 1,
   });
   const counts = await countTickets(tx, list.slice(0, limit).map((e) => e.id));
-  return toPage(list, limit, (e) => e.startsAt, (e) => present(e, counts(e.id)));
+  return toPage(list, limit, (e) => e.startsAt, (e) => present(e, counts(e.id)), of);
 }
 
 /** One event, or null if it doesn't exist or this person may not see it. Its artist also learns why it is hidden. */

@@ -60,8 +60,12 @@ test('a cursor carries no permission, and the filters of each request count', as
   const all = await several(4); for (const [i, f] of all.entries()) await move(f, ago(-10 - i));
   const { nextCursor } = await list('limit=1'); await send(all[2].admin, 'POST', `/admin/events/${all[2].event.id}/hide`, { reason });
   assert.deepEqual(ids((await list(`cursor=${nextCursor}`)).items), ids([all[1].event, all[3].event]));
-  assert.deepEqual(ids((await list(`cursor=${nextCursor}&date=${dateIn(13)}`)).items), [all[3].event.id], 'another date after the same position');
-  assert.deepEqual((await list(`cursor=${nextCursor}&status=CANCELLED`)).items, []); assert.deepEqual((await list(`cursor=${nextCursor}&when=past`)).items, []);
+  // Under other filters the position would leave events out, so it is refused. A cursor with filters keeps applying them.
+  for (const other of [`date=${dateIn(13)}`, 'status=CANCELLED', 'when=past', 'search=test', 'locationId=x', `toDate=${dateIn(99)}`]) {
+    const reply = await send(null, 'GET', `/events?cursor=${nextCursor}&${other}`); assert.equal(reply.status, 400, other); assert.match(reply.body.error, /other filters/);
+  }
+  const ranged = await list(`limit=1&fromDate=${dateIn(1)}`); assert.deepEqual(ids((await list(`fromDate=${dateIn(1)}&when=upcoming&search=&cursor=${ranged.nextCursor}`)).items), ids([all[1].event, all[3].event]));
+  assert.equal((await send(null, 'GET', `/events?cursor=${ranged.nextCursor}`)).status, 400);
   // The place of a hidden event, as someone who knows its ID could write it.
   const hidden = await prisma.event.findUniqueOrThrow({ where: { id: all[2].event.id } });
   const forged = Buffer.from(`${new Date(hidden.startsAt.getTime() - 1).toISOString()} ${hidden.id}`).toString('base64url');
