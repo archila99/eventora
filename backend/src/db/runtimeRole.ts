@@ -47,6 +47,15 @@ export async function assertDataOnlyRole(db: Pick<PrismaClient, "$queryRaw">, ro
   }
 }
 
+/** The first table that the connected role can't use as the application needs, or null. For the readiness check. */
+export async function runtimeAccessProblem(db: Pick<PrismaClient, "$queryRaw">): Promise<string | null> {
+  const needed = Object.entries(RUNTIME_PRIVILEGES).flatMap(([name, list]) => list.split(", ").filter(Boolean).map((privilege) => ({ name, privilege })));
+  const [missing] = await db.$queryRaw<Array<{ name: string; privilege: string }>>`
+    SELECT name, privilege FROM unnest(${needed.map((n) => n.name)}::text[], ${needed.map((n) => n.privilege)}::text[]) AS needed (name, privilege)
+    WHERE NOT coalesce(has_table_privilege(to_regclass(format('public.%I', name)), privilege), false) LIMIT 1`;
+  return missing ? `No ${missing.privilege} access to table ${missing.name}` : null;
+}
+
 /** Replaces the role's table privileges with exactly the list above. Run as the schema owner. */
 export async function applyRuntimePrivileges(tx: Prisma.TransactionClient, role: string): Promise<void> {
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(role)) throw new Error("Unsupported runtime role name");

@@ -35,7 +35,7 @@ test('valid configuration keeps the documented defaults', () => {
   const env = valid();
   const config = parseEnv(env);
   assert.equal(config.nodeEnv, 'development');
-  assert.equal(config.port, 3001);
+  assert.equal(config.port, 3001); assert.equal(config.host, '127.0.0.1', 'not reachable from other computers unless asked for');
   assert.equal(config.frontendOrigin, 'http://localhost:5173');
   assert.equal(config.reservationExpiryMinutes, 10);
   assert.equal(config.trustedProxies, 0); assert.equal(config.signupEmailsPerDay, 70);
@@ -91,6 +91,7 @@ test('production rejects development databases and missing or placeholder passwo
 test('invalid environment names, URLs, ports, durations and expiry settings are rejected', () => {
   for (const NODE_ENV of ['prod', 'Production', 'staging']) rejects(valid({ NODE_ENV }), /NODE_ENV must be/);
   for (const DATABASE_URL of ['not a url', 'mysql://localhost/app', 'postgresql://localhost']) rejects(valid({ DATABASE_URL }), /DATABASE_URL must be a PostgreSQL URL/);
+  for (const HOST of ['0.0.0.0', '::', 'localhost']) assert.equal(parseEnv(valid({ HOST })).host, HOST); for (const HOST of ['*', 'http://0.0.0.0', '10.0.0.999', 'my host']) rejects(valid({ HOST }), /HOST must be an IP address or localhost/);
   for (const PORT of ['0', '65536', '3001x', '-1', '80.5', 'NaN']) rejects(valid({ PORT }), /PORT must be a whole number/);
   for (const value of ['0', '-10', '1.5', '1441', 'ten']) rejects(valid({ RESERVATION_EXPIRY_MINUTES: value }), /RESERVATION_EXPIRY_MINUTES must be/);
 });

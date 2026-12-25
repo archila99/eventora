@@ -1,3 +1,5 @@
+import { repeat } from "../lib/background.js";
+import { describe, log } from "../lib/log.js";
 import { prisma } from "../lib/prisma.js";
 import { expireReservation } from "../services/bookingService.js";
 
@@ -13,21 +15,9 @@ export async function expireReservations() {
   let count = 0;
   for (const row of expired) {
     try { if (await expireReservation(row.id, row.eventId)) count++; }
-    catch { console.error("[expireReservations] candidate failed; will retry on the next run", row.id); }
+    catch (error) { log("error", "expiry_failed", { reservationId: row.id, ...describe(error) }); }
   }
   return count;
 }
 
-export function startReservationExpiryJob() {
-  let running = false;
-  const run = async () => {
-    if (running) return;
-    running = true;
-    try { await expireReservations(); }
-    catch { console.error("[expireReservations] scan failed; will retry on the next run"); }
-    finally { running = false; }
-  };
-  const timer = setInterval(() => { void run(); }, INTERVAL_MS);
-  void run();
-  return () => clearInterval(timer);
-}
+export const startReservationExpiryJob = () => repeat("expireReservations", INTERVAL_MS, () => expireReservations());

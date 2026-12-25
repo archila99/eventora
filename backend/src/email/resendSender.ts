@@ -1,3 +1,4 @@
+import { log } from "../lib/log.js";
 import { render, type Template } from "./templates.js";
 import type { EmailFailure, EmailMessage, EmailResult, EmailSender } from "./types.js";
 
@@ -27,9 +28,9 @@ export class ResendSender implements EmailSender {
       result = await this.attempt(body, message.idempotencyKey);
     }
     // Never log the address, the content or the provider's message, which can quote them.
-    const line = `[email] ${message.template} ${result.ok ? `sent ${result.id}` : `failed: ${result.reason} (${result.detail})`} in ${Date.now() - started} ms`;
-    if (result.ok) console.log(line);
-    else console.error(line);
+    const ms = Date.now() - started;
+    if (result.ok) log("info", "email_sent", { template: message.template, id: result.id, ms });
+    else log("error", "email_failed", { template: message.template, reason: result.reason, detail: result.detail, ms });
     return result.ok ? { ok: true, id: result.id } : { ok: false, reason: result.reason };
   }
 
