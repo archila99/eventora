@@ -73,12 +73,12 @@ All tests share one network address, so repeating them more than twice in one ru
 
 ## Latest full run
 
-Commit `bbd20c8`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
+Commit `1b6589e`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
 the commits that follow it only update documentation or merge.
 
-- 65 of 65 tests without a database passed.
-- 139 of 139 database tests passed.
-- 40 of 40 browser tests passed.
+- 68 of 68 tests without a database passed.
+- 158 of 158 database tests passed.
+- 60 of 60 browser tests passed.
 - Type checks and both production builds passed.
 - `npm ci` in a new checkout, without reusing installed packages, passed every check above too.
 - `npm audit` found no known vulnerabilities in the root project, the backend or the frontend. That says nothing about mistakes

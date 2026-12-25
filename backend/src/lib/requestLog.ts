@@ -15,11 +15,11 @@ export function requestLog(req: Request, res: Response, next: NextFunction) {
   const { path, method } = req;
   res.setHeader("X-Request-Id", requestId);
   res.once("close", () => {
-    // Not finished: the client went away before the answer, although its change may have been saved.
+    // Not finished: the client went away before the answer. That is normal while reading, but a change may have been saved.
     const aborted = !res.writableFinished;
     const failed = res.statusCode >= 500;
-    if (!failed && !aborted && (HEALTH.test(path) || !path.startsWith("/api/"))) return;
-    currentRequest.run({ requestId }, () => log(failed ? "error" : aborted ? "warn" : "info", "request", {
+    if (!failed && (HEALTH.test(path) || !path.startsWith("/api/"))) return;
+    currentRequest.run({ requestId }, () => log(failed ? "error" : aborted && method !== "GET" ? "warn" : "info", "request", {
       method, route: routeOf(req, res), status: res.statusCode, ms: Math.round(performance.now() - started), aborted: aborted || undefined,
     }));
   });
