@@ -1,30 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { reservations, tickets } from "../api";
-
-type ReservationItem = Awaited<ReturnType<typeof reservations.my>>[number];
+import { LoadMore } from "../components/LoadMore";
+import { usePages } from "../lib/usePages";
 
 export default function MyReservations() {
-  const [list, setList] = useState<ReservationItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const list = usePages(useCallback((cursor, signal) => reservations.my(cursor, signal), []));
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
   const [purchaseError, setPurchaseError] = useState("");
   const [confirming, setConfirming] = useState(false);
-
-  const refresh = (signal?: AbortSignal) => {
-    reservations
-      .my(signal)
-      .then(setList)
-      .catch((err) => {
-        if ((err as { name?: string })?.name !== "AbortError") setList([]);
-      })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    const ac = new AbortController();
-    refresh(ac.signal);
-    return () => ac.abort();
-  }, []);
 
   const startPurchase = (reservationId: string) => {
     setPurchasingId(reservationId);
@@ -43,7 +26,7 @@ export default function MyReservations() {
     try {
       await tickets.purchase(purchasingId);
       cancelPurchase();
-      refresh();
+      void list.reload();
     } catch (err: unknown) {
       setPurchaseError(err instanceof Error ? err.message : "Purchase failed");
     } finally {
@@ -59,13 +42,15 @@ export default function MyReservations() {
           Complete purchase before the reservation expires.
         </p>
       </div>
-      {loading ? (
+      {!list.items && list.error ? (
+        <p role="alert" className="text-sm text-message-error">Your reservations could not be loaded. <button type="button" className="btn btn-secondary btn-sm" onClick={list.reload}>Retry</button></p>
+      ) : !list.items ? (
         <p className="text-muted-foreground">Loading…</p>
-      ) : list.length === 0 ? (
+      ) : list.items.length === 0 ? (
         <p className="text-muted-foreground">No reservations.</p>
       ) : (
         <div className="grid">
-          {list.map((r) => {
+          {list.items.map((r) => {
             const isActive = r.status === "ACTIVE";
             const expired = isActive && new Date(r.expiresAt) < new Date();
             const isPurchasing = purchasingId === r.id;
@@ -120,6 +105,7 @@ export default function MyReservations() {
               </div>
             );
           })}
+          <LoadMore {...list} label="reservations" />
         </div>
       )}
     </>

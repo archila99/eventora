@@ -3,6 +3,7 @@ import { MAX_COMMENT_DEPTH } from "../constants.js";
 import { auditLog } from "../lib/audit.js";
 import { bookingTransaction, databaseNow } from "../lib/bookingTransaction.js";
 import { lockActor } from "../lib/locks.js";
+import { beyond, toPage, type Paging } from "../lib/paging.js";
 import { authorize, canComment, canHideComment, canReply, canRestoreComment, canWithdrawComment, type Actor, type EventFacts } from "../lib/policy.js";
 import { prisma } from "../lib/prisma.js";
 import { RequestError } from "../lib/requestError.js";
@@ -32,10 +33,15 @@ function present(comment: Prisma.EventCommentGetPayload<{ select: typeof shown }
     : { ...place, state: "HIDDEN" as const, content: null, user: null };
 }
 
-/** The latest comments. The caller has checked that this person may see the event. */
-export async function commentsFor(viewer: Actor | null, eventId: string) {
-  const list = await prisma.eventComment.findMany({ where: { eventId }, select: shown, orderBy: { createdAt: "desc" }, take: 200 });
-  return list.map((comment) => present(comment, viewer));
+/**
+ * One page of comments, latest first. A reply comes before the comment it answers, which may be on a later
+ * page. The caller has checked that this person may see the event.
+ */
+export async function commentsFor(viewer: Actor | null, eventId: string, { limit, cursor }: Paging) {
+  const list = await prisma.eventComment.findMany({
+    where: { AND: [{ eventId }, beyond("createdAt", "desc", cursor)] }, select: shown, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1,
+  });
+  return toPage(list, limit, (c) => c.createdAt, (comment) => present(comment, viewer));
 }
 
 async function lockComment(tx: Prisma.TransactionClient, id: string): Promise<CommentRow> {

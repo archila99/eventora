@@ -12,7 +12,7 @@ import { commentsFor, createComment, withdrawComment } from "../services/comment
 import { cancelEvent } from "../services/bookingService.js";
 import { editEvent, publishEvent } from "../services/eventService.js";
 import { artistEvents, eventFor, mayView, publicEvents } from "../services/eventView.js";
-import { EVENTS_PER_PAGE, MAX_COMMENT_LENGTH, MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../constants.js";
+import { COMMENTS_PER_PAGE, EVENTS_PER_PAGE, MAX_COMMENT_LENGTH, MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE, RECORDS_PER_PAGE } from "../constants.js";
 import { parseReason } from "../lib/reason.js";
 
 const eventText = {
@@ -72,7 +72,9 @@ eventsRouter.get("/:id", optionalAuth, asyncHandler(async (req: AuthRequest, res
 eventsRouter.get("/:id/comments", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
   const eventId = req.params.id;
   if (!(await mayView(viewer(req), eventId))) return res.status(404).json({ error: "Event not found" });
-  return res.json(await commentsFor(viewer(req), eventId));
+  const parsed = z.object(paging(COMMENTS_PER_PAGE, COMMENTS_PER_PAGE)).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
+  return res.json(await commentsFor(viewer(req), eventId, parsed.data));
 }));
 
 eventsRouter.post("/:id/comments", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
@@ -105,5 +107,7 @@ eventsRouter.post("/:id/cancel", artist, asyncHandler(async (req: AuthRequest, r
 }));
 
 eventsRouter.get("/my/requests", artist, asyncHandler(async (req: AuthRequest, res) => {
-  return res.json(await prisma.$transaction((tx) => artistEvents(tx, req.user!.userId), snapshot));
+  const parsed = z.object(paging(RECORDS_PER_PAGE)).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
+  return res.json(await prisma.$transaction((tx) => artistEvents(tx, req.user!.userId, parsed.data), snapshot));
 }));

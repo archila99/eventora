@@ -78,3 +78,56 @@ test('availability on a page counts sold and reserved tickets of exactly the eve
   for (const e of items) assert.deepEqual(shown((await send(null, 'GET', `/events/${e.id}`)).body), shown(e), 'the list and the page of the event agree');
   assert.deepEqual((await everyPage(null, '/events?limit=1')).map(shown), items.map(shown));
 });
+
+const n = 120;
+/** Rows made at the same moment, so that only the ID decides their order, with IDs that belong to this fixture. */
+const rows = <T extends object>(f: F, kind: string, row: (i: number) => T) => Array.from({ length: n }, (_, i) => ({ id: `${f.prefix}_${kind}_${String(i).padStart(3, '0')}`, createdAt: ago(1), ...row(i) }));
+
+test('every growing list is complete across its pages, newest first, and never sends more than asked', async () => {
+  const f = await make(10, 1); const [customer] = f.attendees; const eventId = f.event.id; const userId = customer.id; const at = ago(1);
+  const holds = rows(f, 'r', () => ({ eventId, userId, quantity: 1, status: 'CONVERTED', expiresAt: at })); await prisma.reservation.createMany({ data: holds });
+  const tickets = rows(f, 't', i => ({ eventId, userId, reservationId: holds[i].id, status: i % 2 ? 'SOLD' : 'REFUNDED', purchasedAt: at, ...(i % 2 ? {} : { refundedAt: at, refundReason: 'ADMIN_REFUND' }) })); await prisma.ticket.createMany({ data: tickets });
+  const audit = rows(f, 'a', () => ({ userId, action: 'TEST', entityType: 'Test', entityId: eventId })); await prisma.auditLog.createMany({ data: audit });
+  const comments = rows(f, 'c', () => ({ eventId, userId, content: 'x' })); await prisma.eventComment.createMany({ data: comments });
+  const past = rows(f, 'e', i => { const startsAt = ago(1 + i); return { artistId: f.artist.id, locationId: f.location.id, timeSlotId: f.slot.id, capacity: 1, date: startsAt.toISOString().slice(0, 10), startsAt, endsAt: new Date(startsAt.getTime() + MINUTE) }; }); await prisma.event.createMany({ data: past });
+  const newest = (list: Array<{ id: string }>) => ids(list).reverse();
+  const lists: Array<[who: { id: string } | null, path: string, expected: string[], size?: number, maximum?: number]> = [
+    [f.admin, `/admin/reservations?eventId=${eventId}`, newest(holds)], [f.admin, `/admin/purchases?eventId=${eventId}`, newest(tickets)], [f.admin, `/admin/audit?entityType=Test&entityId=${eventId}`, newest(audit)],
+    [f.admin, '/admin/events?when=past', ids(past)], [f.admin, '/admin/events?when=upcoming', [eventId]], [f.admin, '/admin/events', [...newest(past), eventId]], [f.artist, '/events/my/requests?', [eventId, ...ids(past)]],
+    [customer, '/reservations/my?', newest(holds)], [customer, '/tickets/my?', newest(tickets)], [null, `/events/${eventId}/comments?`, newest(comments), 200, 200],
+  ];
+  for (const [who, path, expected, size = 50, maximum = 100] of lists) {
+    const get = (query: string) => send(who, 'GET', `${path}${path.includes('?') ? '&' : '?'}${query}`);
+    const first = (await get('')).body; assert.equal(first.items.length, Math.min(size, expected.length), path); assert.equal(first.nextCursor === null, expected.length <= size, path);
+    for (const limit of [size, 7]) assert.deepEqual(ids(await everyPage(who, `${path}${path.includes('?') ? '&' : '?'}limit=${limit}`)), expected, `${path} in pages of ${limit}`);
+    assert.equal((await get(`limit=${maximum}`)).status, 200);
+    for (const query of [`limit=${maximum + 1}`, 'limit=0', 'cursor=nonsense', 'cursor=a&cursor=b']) assert.equal((await get(query)).status, 400, `${path} ${query}`);
+  }
+  const accounts = await everyPage(f.admin, '/users?status=all&limit=1'); assert.deepEqual(ids(accounts), ids((await send(f.admin, 'GET', '/users?status=all')).body.items)); assert.equal(accounts.length, 3);
+  assert.ok(!JSON.stringify([accounts, ...(await Promise.all(lists.map(async ([who, path]) => (await send(who, 'GET', path)).body)))]).match(/password|tokenHash|codeHash/));
+  assert.equal((await send(f.admin, 'GET', '/users?limit=101')).status, 400); assert.equal((await send(f.admin, 'GET', '/admin/events?when=never')).status, 400);
+});
+
+test('records that arrive or change while an administrator turns pages are neither repeated nor lost', async () => {
+  const f = await make(10, 1); const eventId = f.event.id; const userId = f.attendees[0].id; const at = ago(1);
+  const holds = rows(f, 'r', () => ({ eventId, userId, quantity: 1, status: 'CONVERTED', expiresAt: at })); await prisma.reservation.createMany({ data: holds });
+  await prisma.ticket.createMany({ data: rows(f, 't', i => ({ eventId, userId, reservationId: holds[i].id, status: 'SOLD', purchasedAt: at })) });
+  const path = `/admin/purchases?eventId=${eventId}`; const first = (await send(f.admin, 'GET', path)).body;
+  const later = await prisma.ticket.create({ data: { eventId, userId, status: 'SOLD', purchasedAt: new Date() } }); // someone buys meanwhile
+  const refund = async (ticket: string) => assert.equal((await send(f.admin, 'POST', `/admin/tickets/${ticket}/refund`)).status, 200);
+  await refund(first.items[49].id); await refund(`${f.prefix}_t_000`);
+  const rest = [...(await send(f.admin, 'GET', `${path}&cursor=${first.nextCursor}`)).body.items]; assert.equal(rest.length, 50);
+  assert.equal(new Set([...ids(first.items), ...ids(rest)]).size, 100); const all = await everyPage(f.admin, path); assert.deepEqual([all.length, all[0].id], [n + 1, later.id]);
+  assert.deepEqual([all.find(t => t.id === `${f.prefix}_t_000`).status, all.filter(t => t.status === 'REFUNDED').length], ['REFUNDED', 2]);
+});
+
+test('older comments stay reachable, with replies, empty places and what only some people may read', async () => {
+  const f = await make(10, 2); const [author, reader] = f.attendees; const eventId = f.event.id;
+  const list = rows(f, 'c', i => ({ eventId, userId: author.id, content: `text ${i}`, createdAt: ago(1, n - i), parentId: i === n - 1 ? `${f.prefix}_c_000` : null })); await prisma.eventComment.createMany({ data: list });
+  await send(author, 'DELETE', `/events/${eventId}/comments/${list[0].id}`); await send(f.admin, 'POST', `/admin/comments/${list[1].id}/hide`, { reason });
+  const path = `/events/${eventId}/comments?limit=50`; const first = (await send(reader, 'GET', path)).body.items;
+  assert.deepEqual([first[0].parentId, ids(first).includes(list[0].id)], [list[0].id, false], 'a reply can come before what it answers');
+  const seen = async (who: { id: string } | null) => { const all = new Map((await everyPage(who, path)).map(c => [c.id, c])); assert.equal(all.size, n); assert.ok([...all.values()].every(c => !c.parentId || all.has(c.parentId))); return [list[0], list[1], list[2]].map(c => [all.get(c.id).state, all.get(c.id).content]); };
+  for (const who of [null, reader]) assert.deepEqual(await seen(who), [['WITHDRAWN', null], ['HIDDEN', null], ['VISIBLE', 'text 2']]);
+  for (const who of [author, f.admin]) assert.deepEqual(await seen(who), [['WITHDRAWN', null], ['HIDDEN', 'text 1'], ['VISIBLE', 'text 2']]);
+});

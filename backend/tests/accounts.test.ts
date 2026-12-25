@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma.js';
 import { createReservation, expireReservation, purchaseReservation } from '../src/services/bookingService.js';
-import { auditCount, make, overlap, send, setClock, signIn, useApi, withFailingAudit } from './harness.js';
+import { auditCount, everyPage, make, overlap, send, setClock, signIn, useApi, withFailingAudit } from './harness.js';
 
 useApi();
 type F = Awaited<ReturnType<typeof make>>;
@@ -27,7 +27,7 @@ test('deactivating a customer releases their holds and keeps everything they bou
   assert.equal(await prisma.ticket.count({ where: { status: 'RESERVED', reservation: { userId: customer.id } } }), 0);
   assert.equal((await prisma.reservation.findUniqueOrThrow({ where: { id: theirs.id } })).status, 'ACTIVE');
   assert.equal((await send(null, 'GET', `/events/${second.event.id}`)).body.available, 3);
-  assert.equal((await send(null, 'GET', `/events/${f.event.id}/comments`)).body[0].content, 'still here');
+  assert.equal((await send(null, 'GET', `/events/${f.event.id}/comments`)).body.items[0].content, 'still here');
   assert.deepEqual(await details('USER_DEACTIVATED', customer.id), { reason, reservationsReleased: 2, eventsHidden: 0 });
   assert.equal((await send(customer, 'GET', '/tickets/my')).status, 401);
 });
@@ -41,9 +41,9 @@ test('deactivating an artist hides upcoming events only, and does not cancel or 
   assert.equal((await send(null, 'GET', `/events/${f.event.id}`)).status, 404); assert.equal((await send(null, 'GET', `/events/${past.id}`)).status, 200);
   assert.equal((await send(visitor, 'POST', '/reservations', { eventId: f.event.id, quantity: 1 })).status, 404);
   assert.equal((await send(visitor, 'POST', `/tickets/purchase/${held.id}`)).status, 409);
-  const [ticket] = (await send(owner, 'GET', '/tickets/my')).body; assert.deepEqual([ticket.status, ticket.event.unavailable], ['SOLD', true]);
+  const [ticket] = (await send(owner, 'GET', '/tickets/my')).body.items; assert.deepEqual([ticket.status, ticket.event.unavailable], ['SOLD', true]);
   assert.equal((await event(f)).status, 'APPROVED');
-  assert.equal((await send(f.admin, 'GET', '/admin/events')).body.find((e: any) => e.id === f.event.id).hiddenReason, null);
+  assert.equal((await everyPage(f.admin, '/admin/events')).find(e => e.id === f.event.id).hiddenReason, null);
   assert.deepEqual(await details('USER_DEACTIVATED', f.artist.id), { reason, reservationsReleased: 0, eventsHidden: 1 });
   assert.equal((await account(f, 'reactivate', f.artist)).status, 200);
   assert.equal((await send(visitor, 'POST', `/tickets/purchase/${held.id}`)).status, 200, 'the hold had not run out');
@@ -83,7 +83,7 @@ test('reactivating an artist does not bring back a cancelled event', async () =>
   await account(f, 'deactivate', f.artist); await account(f, 'reactivate', f.artist);
   const { updatedAt: _, ...after } = await event(f); const { updatedAt: __, ...expected } = before; assert.deepEqual(after, expected);
   assert.equal((await send(customer, 'POST', '/reservations', { eventId: cancelled, quantity: 1 })).status, 409);
-  assert.equal((await send(customer, 'GET', '/tickets/my')).body[0].status, 'REFUNDED');
+  assert.equal((await send(customer, 'GET', '/tickets/my')).body.items[0].status, 'REFUNDED');
 });
 
 test('only administrators manage accounts, never those of administrators, and no secret is shown', async () => {
@@ -94,7 +94,7 @@ test('only administrators manage accounts, never those of administrators, and no
     assert.equal((await account(f, action, { id: 'none' })).status, 404); assert.equal((await account(f, action, customer, f.admin, { reason: 'no' })).status, 400);
   }
   await account(f, 'deactivate', customer);
-  const list = async (status: string) => (await send(f.admin, 'GET', `/users${status && `?status=${status}`}`)).body as any[];
+  const list = (status: string) => everyPage(f.admin, `/users${status && `?status=${status}`}`);
   const has = async (status: string, id: string) => (await list(status)).some(u => u.id === id);
   assert.deepEqual([await has('', customer.id), await has('active', customer.id), await has('deactivated', customer.id), await has('all', customer.id)], [false, false, true, true]);
   assert.deepEqual([await has('active', second.id), await has('deactivated', second.id)], [true, false]);

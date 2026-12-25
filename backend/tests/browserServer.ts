@@ -42,6 +42,12 @@ const server = createServer((req, res) => {
       for (let i = 0; i < Number(url.searchParams.get('count')); i++) titles.push((await newEvent(`Show ${i + 1}:`, new Date(day.getTime() + i * 60_000))).title);
       return { day: day.toISOString().slice(0, 10), titles };
     }
+    if (url.pathname === '/__test/comments') {
+      // 201 comments, one more than a page. The latest is a reply to the oldest.
+      const eventId = url.searchParams.get('event')!; const { artistId } = await prisma.event.findUniqueOrThrow({ where: { id: eventId } });
+      await prisma.eventComment.createMany({ data: Array.from({ length: 201 }, (_, i) => ({ id: `${eventId}-${i}`, eventId, userId: artistId, content: `Remark ${i}.`, createdAt: new Date(Date.now() - (300 - i) * 1000), parentId: i === 200 ? `${eventId}-0` : null })) });
+      return {};
+    }
     const role = url.searchParams.get('role') ?? 'USER';
     const user = await prisma.user.create({ data: { email: `browser_${randomUUID()}@example.invalid`, name: `Test ${role.toLowerCase()}`, role, password: hash, emailVerifiedAt: new Date() } });
     return { email: user.email, password };

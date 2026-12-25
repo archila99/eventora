@@ -45,9 +45,9 @@ test('cancelling keeps every record, refunds sales once and frees the venue', as
 
 test('customers keep seeing what happened to their bookings', async () => {
   const f = await make(); await buy(f, 0); await createReservation(f.event.id, f.attendees[1].id, 1); await cancel(f);
-  const [ticket] = (await send(f.attendees[0], 'GET', '/tickets/my')).body;
+  const [ticket] = (await send(f.attendees[0], 'GET', '/tickets/my')).body.items;
   assert.deepEqual([ticket.status, ticket.refundReason, ticket.event.status, ticket.event.cancellationReason], ['REFUNDED', 'EVENT_CANCELLED', 'CANCELLED', reason]);
-  const [hold] = (await send(f.attendees[1], 'GET', '/reservations/my')).body;
+  const [hold] = (await send(f.attendees[1], 'GET', '/reservations/my')).body.items;
   assert.deepEqual([hold.status, hold.cancellationReason, hold.event.cancellationReason], ['CANCELLED', 'EVENT_CANCELLED', reason]);
   const page = (await send(null, 'GET', `/events/${f.event.id}`)).body;
   assert.deepEqual([page.status, page.bookingOpen], ['CANCELLED', false]);
@@ -125,10 +125,10 @@ test('artists edit the text and image of their own events, and nothing else', as
 
 test('an artist sees every own event with totals, but no customers', async () => {
   const f = await make(10, 3); await make(); await buy(f, 0, 2); await createReservation(f.event.id, f.attendees[1].id, 1);
-  const [mine, ...others] = (await send(f.artist, 'GET', '/events/my/requests')).body;
+  const [mine, ...others] = (await send(f.artist, 'GET', '/events/my/requests')).body.items;
   assert.deepEqual([others.length, mine.tickets, mine.available], [0, { reserved: 1, sold: 2, refunded: 0 }, 7]);
   assert.ok(!f.attendees.some(a => JSON.stringify(mine).includes(a.id) || JSON.stringify(mine).includes(a.email)));
   await cancel(f, f.admin);
-  const [after] = (await send(f.artist, 'GET', '/events/my/requests')).body;
+  const [after] = (await send(f.artist, 'GET', '/events/my/requests')).body.items;
   assert.deepEqual([after.status, after.cancellationReason, after.cancelledByAdmin, after.tickets.refunded], ['CANCELLED', reason, true, 2]);
 });

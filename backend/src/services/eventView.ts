@@ -51,9 +51,10 @@ function present<T extends Row>({ hiddenAt, accountRestrictedAt, ...event }: T, 
 }
 
 /** Upcoming events have not started yet, which is also how long they can be booked. The rest are past, latest first. */
-export type When = "upcoming" | "past";
+export type When = "upcoming" | "past" | "all";
 function inTime(when: When) {
   const now = new Date();
+  if (when === "all") return { order: "asc" as const, where: {} };
   return when === "upcoming" ? { order: "asc" as const, where: { startsAt: { gt: now } } } : { order: "desc" as const, where: { startsAt: { lte: now } } };
 }
 
@@ -83,21 +84,24 @@ export async function mayView(viewer: Actor | null, id: string): Promise<boolean
 }
 
 /** The artist's own events in every state, with totals but nothing about who bought tickets. */
-export async function artistEvents(tx: Prisma.TransactionClient, artistId: string) {
+export async function artistEvents(tx: Prisma.TransactionClient, artistId: string, { limit, cursor }: Paging) {
   const list = await tx.event.findMany({
-    where: { artistId }, select: { ...publicFields, ...restrictions, hiddenReason: true, cancellationReason: true, cancelledById: true }, orderBy: { startsAt: "desc" },
+    where: { AND: [{ artistId }, beyond("startsAt", "desc", cursor)] },
+    select: { ...publicFields, ...restrictions, hiddenReason: true, cancellationReason: true, cancelledById: true }, orderBy: [{ startsAt: "desc" }, { id: "desc" }], take: limit + 1,
   });
-  const counts = await countTickets(tx, list.map((e) => e.id));
-  return list.map(({ cancelledById, ...e }) =>
+  const counts = await countTickets(tx, list.slice(0, limit).map((e) => e.id));
+  return toPage(list, limit, (e) => e.startsAt, ({ cancelledById, ...e }) =>
     ({ ...present(e, counts(e.id)), hiddenAt: e.hiddenAt, tickets: counts(e.id), cancelledByAdmin: cancelledById !== null && cancelledById !== artistId }));
 }
 
-export async function adminEvents(tx: Prisma.TransactionClient) {
+export async function adminEvents(tx: Prisma.TransactionClient, when: When, { limit, cursor }: Paging) {
+  const time = inTime(when);
   const person = { select: { id: true, name: true } };
   const list = await tx.event.findMany({
+    where: { AND: [time.where, beyond("startsAt", time.order, cursor)] },
     select: { ...publicFields, ...restrictions, artist: { select: { id: true, name: true, email: true } }, cancellationReason: true, cancelledBy: person, hiddenReason: true, hiddenBy: person },
-    orderBy: [{ startsAt: "asc" }, { createdAt: "desc" }],
+    orderBy: [{ startsAt: time.order }, { id: time.order }], take: limit + 1,
   });
-  const counts = await countTickets(tx, list.map((e) => e.id));
-  return list.map((e) => ({ ...present(e, counts(e.id)), hiddenAt: e.hiddenAt, accountRestrictedAt: e.accountRestrictedAt, tickets: counts(e.id) }));
+  const counts = await countTickets(tx, list.slice(0, limit).map((e) => e.id));
+  return toPage(list, limit, (e) => e.startsAt, (e) => ({ ...present(e, counts(e.id)), hiddenAt: e.hiddenAt, accountRestrictedAt: e.accountRestrictedAt, tickets: counts(e.id) }));
 }

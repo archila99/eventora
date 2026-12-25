@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
 import { admin, type AuditEntry } from "../api";
+import { usePages } from "../lib/usePages";
+import { LoadMore } from "./LoadMore";
 import { Dialog } from "./ui/dialog";
 
 const text = (value: unknown): string => {
@@ -34,15 +36,12 @@ export function AuditList({ entries }: { entries: AuditEntry[] }) {
 
 /** Everything recorded about one event, comment or account. */
 export function HistoryDialog({ title, entityType, entityId, onClose }: { title: string; entityType: string; entityId: string; onClose: () => void }) {
-  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    admin.audit({ entityType, entityId }).then(setEntries).catch((e: Error) => setError(e.message));
-  }, [entityType, entityId]);
+  const list = usePages(useCallback((cursor, signal) => admin.audit({ entityType, entityId, cursor }, signal), [entityType, entityId]));
   return (
     <Dialog title={title} onClose={onClose}>
       <div className="max-h-[60vh] overflow-y-auto">
-        {error ? <p role="alert" className="text-sm text-message-error">{error}</p> : entries ? <AuditList entries={entries} /> : <p className="text-sm">Loading…</p>}
+        {list.items ? <AuditList entries={list.items} /> : list.error ? <p role="alert" className="text-sm text-message-error">{list.error.message}</p> : <p className="text-sm">Loading…</p>}
+        <LoadMore {...list} label="records" />
       </div>
       <button type="button" className="btn btn-secondary btn-sm mt-4" onClick={onClose}>Close</button>
     </Dialog>

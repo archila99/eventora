@@ -9,5 +9,8 @@ export const MAX_COMMENT_LENGTH = 500;
 /** A comment, a reply to it, a reply to that, and so on. */
 export const MAX_COMMENT_DEPTH = 5;
 export const EVENTS_PER_PAGE = 24;
+/** Lists for administrators, and what customers and artists see of their own. */
+export const RECORDS_PER_PAGE = 50;
+export const COMMENTS_PER_PAGE = 200;
 export const MAX_NAME = 100;
 export const MAX_VENUE_CAPACITY = 1_000_000;

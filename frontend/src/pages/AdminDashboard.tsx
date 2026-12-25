@@ -5,8 +5,9 @@ import {
   timeSlots,
   users,
 } from "../api";
-import type { Account, AdminEvent, AuditEntry } from "../api";
+import type { Account, AdminEvent, AdminPurchase, AuditEntry, Page } from "../api";
 import { AuditList, HistoryDialog } from "../components/AuditList";
+import { Pager } from "../components/Pager";
 import { EventStatus } from "../components/events/EventStatus";
 import { ReasonDialog, type ReasonRequest } from "../components/ui/dialog";
 import { hasStarted } from "../lib/dates";
@@ -19,10 +20,14 @@ export default function AdminDashboard() {
   const [locList, setLocList] = useState<Awaited<ReturnType<typeof locations.all>>>([]);
   const [slotList, setSlotList] = useState<Awaited<ReturnType<typeof timeSlots.all>>>([]);
   const [resList, setResList] = useState<unknown[]>([]);
-  const [purchaseList, setPurchaseList] = useState<unknown[]>([]);
+  const [purchaseList, setPurchaseList] = useState<AdminPurchase[]>([]);
   const [auditList, setAuditList] = useState<AuditEntry[]>([]);
   const [userList, setUserList] = useState<Account[]>([]);
   const [accountStatus, setAccountStatus] = useState<"active" | "deactivated" | "all">("active");
+  const [when, setWhen] = useState<"upcoming" | "past" | "all">("upcoming");
+  /** Where each page after the first begins, so that Previous can go back. The last one is shown. */
+  const [places, setPlaces] = useState<string[]>([]);
+  const [next, setNext] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "error"; text: string } | null>(null);
@@ -32,28 +37,54 @@ export default function AdminDashboard() {
   const [slotForm, setSlotForm] = useState({ name: "", startTime: "13:00", endTime: "17:00" });
   const [capacityOverride, setCapacityOverride] = useState<{ id: string; value: string } | null>(null);
 
-  const load = (signal?: AbortSignal) => {
+  const request = useRef<AbortController>();
+  const load = () => {
+    request.current?.abort();
+    const { signal } = (request.current = new AbortController());
+    const cursor = places[places.length - 1] as string | undefined;
+    const show = <T,>(setList: (items: T[]) => void) => ({ items, nextCursor }: Page<T>) => {
+      if (signal.aborted) return;
+      // A change can empty the last page. The one before it is then the last.
+      if (!items.length && places.length) return setPlaces(places.slice(0, -1));
+      setList(items);
+      setNext(nextCursor);
+    };
     const loaders: Record<Tab, () => Promise<unknown>> = {
-      events: () => admin.events(signal).then(setEventList),
+      events: () => admin.events({ when, cursor }, signal).then(show(setEventList)),
       locations: () => locations.all().then(setLocList),
       slots: () => timeSlots.all().then(setSlotList),
-      reservations: () => admin.reservations().then(setResList),
-      purchases: () => admin.purchases().then(setPurchaseList),
-      audit: () => admin.audit().then(setAuditList),
-      users: () => users.list(accountStatus, signal).then(setUserList),
+      reservations: () => admin.reservations({ cursor }, signal).then(show(setResList)),
+      purchases: () => admin.purchases({ cursor }, signal).then(show(setPurchaseList)),
+      audit: () => admin.audit({ cursor }, signal).then(show(setAuditList)),
+      users: () => users.list({ status: accountStatus, cursor }, signal).then(show(setUserList)),
     };
     setLoading(true);
     setLoadError("");
     loaders[tab]()
-      .catch((err) => { if ((err as { name?: string })?.name !== "AbortError") setLoadError("This list could not be loaded. Please try again."); })
-      .finally(() => { if (!signal?.aborted) setLoading(false); });
+      .catch(() => { if (!signal.aborted) setLoadError("This list could not be loaded. Please try again."); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
   };
 
+  // A change can finish after the person has moved on, so it reloads the page that is shown by then.
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+
   useEffect(() => {
-    const ac = new AbortController();
-    load(ac.signal);
-    return () => ac.abort();
-  }, [tab, accountStatus]);
+    load();
+    return () => request.current?.abort();
+  }, [tab, accountStatus, when, places]);
+
+  /** Shows another list, or the same one with another filter, from its first page. */
+  const startList = (change: () => void) => { change(); setPlaces([]); setNext(null); };
+  // After turning a page, reading and tabbing continue at the top of the list.
+  const top = useRef<HTMLParagraphElement>(null);
+  const turned = useRef(false);
+  const turn = (to: string[]) => { turned.current = true; setPlaces(to); };
+  useEffect(() => {
+    if (loading || !turned.current) return;
+    turned.current = false;
+    top.current?.focus();
+  }, [loading]);
 
   const messageTimer = useRef<ReturnType<typeof setTimeout>>();
   const notify = (type: "ok" | "error", text: string) => {
@@ -67,7 +98,7 @@ export default function AdminDashboard() {
     try {
       await work();
       notify("ok", done);
-      load();
+      latestLoad.current();
       return true;
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Something went wrong");
@@ -78,7 +109,7 @@ export default function AdminDashboard() {
   const [asking, setAsking] = useState<ReasonRequest | null>(null);
   /** As above, after asking for a reason. Its errors appear in the window. */
   const ask = (request: Omit<ReasonRequest, "onConfirm">, work: (reason: string) => Promise<unknown>, done: string) =>
-    setAsking({ ...request, onConfirm: async (reason) => { await work(reason); notify("ok", done); load(); } });
+    setAsking({ ...request, onConfirm: async (reason) => { await work(reason); notify("ok", done); latestLoad.current(); } });
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "events", label: "Events" },
@@ -108,7 +139,8 @@ export default function AdminDashboard() {
           <button
             key={t.id}
             className={"btn " + (tab === t.id ? "btn-primary" : "btn-secondary") + " btn-sm"}
-            onClick={() => setTab(t.id)}
+            aria-pressed={tab === t.id}
+            onClick={() => startList(() => setTab(t.id))}
           >
             {t.label}
           </button>
@@ -118,10 +150,21 @@ export default function AdminDashboard() {
       {loadError && (
         <p role="alert" className="mb-4 text-sm text-message-error">{loadError} <button type="button" className="btn btn-secondary btn-sm" onClick={() => load()}>Retry</button></p>
       )}
+      <p ref={top} role="status" tabIndex={-1} className="mb-3 text-sm text-muted-foreground empty:hidden">{places.length > 0 && !loading && `Page ${places.length + 1}`}</p>
       {tab === "events" && (
         <>
+          <div className="form-group mb-4 max-w-[220px]">
+            <label htmlFor="event-time">Show events</label>
+            <select id="event-time" value={when} onChange={(e) => startList(() => setWhen(e.target.value as typeof when))}>
+              <option value="upcoming">Upcoming</option>
+              <option value="past">Past</option>
+              <option value="all">All</option>
+            </select>
+          </div>
           {loading ? (
             <p className="text-muted-foreground">Loading…</p>
+          ) : eventList.length === 0 ? (
+            <p className="text-muted-foreground">No events.</p>
           ) : (
             <div className="grid">
               {eventList.map((e) => (
@@ -353,11 +396,11 @@ export default function AdminDashboard() {
 
       {tab === "purchases" && (
         loading ? <p className="text-muted-foreground">Loading…</p> : (
-          Array.isArray(purchaseList) && purchaseList.length === 0 ? (
+          purchaseList.length === 0 ? (
             <p className="text-muted-foreground">No purchases yet.</p>
-          ) : Array.isArray(purchaseList) ? (
+          ) : (
             <div className="grid">
-              {(purchaseList as Array<{ id: string; status: string; purchasedAt: string | null; event: { id: string; date: string; title?: string | null }; user: { name: string; email: string } }>).map((t) => (
+              {purchaseList.map((t) => (
                 <div key={t.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
                   <div>
                     <strong>Ticket {t.id.slice(0, 8)}…</strong> — {t.user?.name} ({t.user?.email}) · {t.event?.date} {t.event?.title ? `· ${t.event.title}` : ""}
@@ -371,8 +414,6 @@ export default function AdminDashboard() {
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="card"><pre style={{ margin: 0, fontSize: "0.8rem", overflow: "auto" }}>{JSON.stringify(purchaseList, null, 2)}</pre></div>
           )
         )
       )}
@@ -389,7 +430,7 @@ export default function AdminDashboard() {
         <>
           <div className="form-group mb-4 max-w-[220px]">
             <label htmlFor="account-status">Show accounts</label>
-            <select id="account-status" value={accountStatus} onChange={(e) => setAccountStatus(e.target.value as typeof accountStatus)}>
+            <select id="account-status" value={accountStatus} onChange={(e) => startList(() => setAccountStatus(e.target.value as typeof accountStatus))}>
               <option value="active">Active</option>
               <option value="deactivated">Deactivated</option>
               <option value="all">All</option>
@@ -424,6 +465,7 @@ export default function AdminDashboard() {
           )}
         </>
       )}
+      <Pager page={places.length + 1} hasNext={next !== null} busy={loading} onPrevious={() => turn(places.slice(0, -1))} onNext={() => { if (next) turn([...places, next]); }} />
     </>
   );
 }
