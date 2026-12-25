@@ -7,6 +7,7 @@ import { apiRouter } from "./routes/api.js";
 import { clientError, noStore, rejectNulInJson, rejectNulInUrl, requireOwnOrigin, securityHeaders } from "./lib/httpSecurity.js";
 import { RequestError } from "./lib/requestError.js";
 import { databaseBusy } from "./lib/bookingTransaction.js";
+import "./lib/validation.js"; // sets the wording of every validation message
 
 type CreateAppOptions = {
   uploadsDir: string;
