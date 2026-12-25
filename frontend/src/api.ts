@@ -181,11 +181,15 @@ export type BookedEvent = Pick<EventItem, "id" | "date" | "title" | "status" | "
 export interface EventComment {
   id: string;
   eventId: string;
-  userId: string;
-  parentId?: string | null;
-  content: string;
+  parentId: string | null;
   createdAt: string;
-  user: { id: string; name: string; role?: string };
+  mine: boolean;
+  /** Withdrawn by its author, or hidden by an administrator. */
+  state: "VISIBLE" | "HIDDEN" | "WITHDRAWN";
+  /** Null, like `user`, when this person may not read it. */
+  content: string | null;
+  user: { id: string; name: string; role: string } | null;
+  hiddenReason?: string;
 }
 
 export const events = {
@@ -218,7 +222,7 @@ export const comments = {
       method: "POST",
       body: JSON.stringify({ content, ...(parentId ? { parentId } : {}) }),
     }),
-  delete: (eventId: string, commentId: string) =>
+  withdraw: (eventId: string, commentId: string) =>
     api<{ message: string }>("/events/" + eventId + "/comments/" + commentId, { method: "DELETE" }),
 };
 
@@ -273,6 +277,10 @@ export const admin = {
   hideEvent: (id: string, reason: string) => api<{ message: string }>("/admin/events/" + id + "/hide", { method: "POST", body: JSON.stringify({ reason }) }),
   restoreEvent: (id: string, reason: string) =>
     api<{ message: string }>("/admin/events/" + id + "/restore", { method: "POST", body: JSON.stringify({ reason }) }),
+  hideComment: (id: string, reason: string) =>
+    api<{ message: string }>("/admin/comments/" + id + "/hide", { method: "POST", body: JSON.stringify({ reason }) }),
+  restoreComment: (id: string, reason: string) =>
+    api<{ message: string }>("/admin/comments/" + id + "/restore", { method: "POST", body: JSON.stringify({ reason }) }),
   overrideCapacity: (id: string, capacity: number) =>
     api<{ message: string; capacity: number }>("/admin/events/" + id + "/capacity", {
       method: "PATCH",

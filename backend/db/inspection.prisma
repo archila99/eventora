@@ -88,6 +88,10 @@ model EventComment {
   parentId  String?
   content   String
   createdAt DateTime
+  withdrawnAt  DateTime?
+  hiddenAt     DateTime?
+  hiddenById   String?
+  hiddenReason String?
 
   event   Event          @relation(fields: [eventId], references: [id])
   user    User           @relation(fields: [userId], references: [id])

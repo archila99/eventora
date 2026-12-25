@@ -71,7 +71,8 @@ export async function cleanup(f: Awaited<ReturnType<typeof fixture>>) {
     await tx.verificationCode.deleteMany({ where: { userId: { in: userIds } } });
     await tx.ticket.deleteMany({ where: { eventId } });
     await tx.reservation.deleteMany({ where: { eventId } });
-    await tx.eventComment.deleteMany({ where: { eventId } });
+    // Replies refer to their parents, and the database refuses to delete a comment that has any.
+    while ((await tx.eventComment.deleteMany({ where: { eventId, replies: { none: {} } } })).count);
     await tx.event.deleteMany({ where: { id: eventId } });
     await tx.location.delete({ where: { id: f.location.id } });
     await tx.timeSlot.delete({ where: { id: f.slot.id } });

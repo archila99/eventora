@@ -71,6 +71,18 @@ test('a hidden event exists only for its artist and administrators, and nobody c
   assert.equal(policy.canRestoreEvent(admin, hidden[1])?.status, 409, 'moderation cannot lift the account restriction');
 });
 
+test('authors withdraw, administrators moderate, and neither can undo the other', () => {
+  const comment = { userId: customer.id, withdrawnAt: null, hiddenAt: null };
+  const [withdrawn, hiddenOne, both] = [{ ...comment, withdrawnAt: now }, { ...comment, hiddenAt: now }, { ...comment, withdrawnAt: now, hiddenAt: now }];
+  assert.deepEqual(codes(a => policy.canWithdrawComment(a, comment)), [200, 403, 403]);
+  assert.deepEqual(codes(a => policy.canHideComment(a, comment)), [403, 403, 200]);
+  assert.deepEqual(codes(a => policy.canRestoreComment(a, hiddenOne)), [403, 403, 200]);
+  assert.equal(policy.canWithdrawComment(customer, hiddenOne), null); assert.equal(policy.canWithdrawComment(customer, withdrawn)?.status, 409);
+  for (const c of [withdrawn, both]) { assert.equal(policy.canHideComment(admin, c)?.status, 409); assert.equal(policy.canRestoreComment(admin, c)?.status, 409); }
+  assert.equal(policy.canReply(artist, comment), null); assert.equal(policy.canReply(customer, comment)?.status, 403);
+  for (const c of [withdrawn, hiddenOne, both]) assert.equal(policy.canReply(artist, c)?.status, 409);
+});
+
 test('administrator accounts cannot be managed, and refusals carry their status', () => {
   assert.equal(policy.canManageAccount(admin, { role: 'ADMIN' })?.status, 403);
   assert.doesNotThrow(() => policy.authorize(null));

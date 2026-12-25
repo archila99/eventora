@@ -6,11 +6,11 @@ import { problem } from "../lib/validation.js";
 import { authMiddleware, optionalAuth, requireRole, viewer, type AuthRequest } from "../middleware/auth.js";
 import { UPLOADS } from "../lib/storage.js";
 import { Role } from "../types.js";
-import { createComment, deleteComment } from "../services/commentService.js";
+import { commentsFor, createComment, withdrawComment } from "../services/commentService.js";
 import { cancelEvent } from "../services/bookingService.js";
 import { editEvent, publishEvent } from "../services/eventService.js";
 import { artistEvents, eventFor, mayView, publicEvents } from "../services/eventView.js";
-import { MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../constants.js";
+import { MAX_COMMENT_LENGTH, MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../constants.js";
 import { parseReason } from "../lib/reason.js";
 
 const eventText = {
@@ -29,7 +29,7 @@ const createEventSchema = z.object({
 const editEventSchema = z.object(eventText).strict();
 
 const createCommentSchema = z.object({
-  content: z.string().trim().min(1, "Comment cannot be empty").max(500, "Comment is too long (max 500 characters)"),
+  content: z.string().trim().min(1, "Comment cannot be empty").max(MAX_COMMENT_LENGTH),
   parentId: z.string().optional(),
 });
 
@@ -60,14 +60,7 @@ eventsRouter.get("/:id", optionalAuth, asyncHandler(async (req: AuthRequest, res
 eventsRouter.get("/:id/comments", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
   const eventId = req.params.id;
   if (!(await mayView(viewer(req), eventId))) return res.status(404).json({ error: "Event not found" });
-
-  const list = await prisma.eventComment.findMany({
-    where: { eventId },
-    include: { user: { select: { id: true, name: true, role: true } } },
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
-  return res.json(list);
+  return res.json(await commentsFor(viewer(req), eventId));
 }));
 
 eventsRouter.post("/:id/comments", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
@@ -77,8 +70,8 @@ eventsRouter.post("/:id/comments", authMiddleware, asyncHandler(async (req: Auth
 }));
 
 eventsRouter.delete("/:id/comments/:commentId", authMiddleware, asyncHandler(async (req: AuthRequest, res) => {
-  await deleteComment(req.params.id, req.params.commentId, req.user!.userId);
-  return res.json({ message: "Comment deleted" });
+  await withdrawComment(req.params.id, req.params.commentId, req.user!.userId);
+  return res.json({ message: "Comment withdrawn" });
 }));
 
 const artist = [authMiddleware, requireRole(Role.ARTIST)];
