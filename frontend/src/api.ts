@@ -296,10 +296,23 @@ export const admin = {
     const q = new URLSearchParams(params as Record<string, string>).toString();
     return api<AuditEntry[]>("/admin/audit" + (q ? "?" + q : ""));
   },
-  deactivateUser: (id: string) =>
-    api<{ message: string }>("/admin/users/" + id + "/deactivate", { method: "PATCH" }),
+  deactivateUser: (id: string, reason: string) =>
+    api<{ message: string }>("/admin/users/" + id + "/deactivate", { method: "PATCH", body: JSON.stringify({ reason }) }),
+  reactivateUser: (id: string, reason: string) =>
+    api<{ message: string }>("/admin/users/" + id + "/reactivate", { method: "PATCH", body: JSON.stringify({ reason }) }),
 };
 
+/** An account as administrators see it. */
+export interface Account {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  createdAt: string;
+  emailVerifiedAt: string | null;
+  deactivatedAt: string | null;
+}
+
 export const users = {
-  list: () => api<User[]>("/users"),
+  list: (status: "active" | "deactivated" | "all", signal?: AbortSignal) => api<Account[]>("/users?status=" + status, signal ? { signal } : {}),
 };

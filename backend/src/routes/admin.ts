@@ -10,7 +10,7 @@ import { Role } from "../types.js";
 import { cancelEvent, changeEventCapacity, refundTicket } from "../services/bookingService.js";
 import { hideComment, restoreComment } from "../services/commentService.js";
 import { hideEvent, restoreEvent } from "../services/moderationService.js";
-import { deactivateUser } from "../services/userService.js";
+import { deactivateUser, reactivateUser } from "../services/userService.js";
 export const adminRouter = Router();
 const admin = authMiddleware;
 const onlyAdmin = requireRole(Role.ADMIN);
@@ -112,12 +112,13 @@ adminRouter.post(
   })
 );
 
-adminRouter.patch(
-  "/users/:id/deactivate",
-  admin,
-  onlyAdmin,
-  asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
-    await deactivateUser(req.params.id, req.user!.userId);
-    return res.json({ message: "User deactivated; historical data retained for audit" });
-  })
-);
+adminRouter.patch("/users/:id/deactivate", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  const reason = req.body?.reason === undefined ? undefined : parseReason(req.body);
+  const { changed } = await deactivateUser(req.params.id, req.user!.userId, reason);
+  return res.json({ message: changed ? "Account deactivated; its history is kept" : "This account was already deactivated", changed });
+}));
+
+adminRouter.patch("/users/:id/reactivate", admin, onlyAdmin, asyncHandler(async (req: AuthRequest, res) => {
+  await reactivateUser(req.params.id, req.user!.userId, parseReason(req.body));
+  return res.json({ message: "Account reactivated. The person has to log in again." });
+}));

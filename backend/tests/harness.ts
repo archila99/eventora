@@ -40,16 +40,20 @@ export function useApi() {
   afterEach(async () => {
     intercept = undefined; clock = undefined; cookies.clear();
     await prisma.authThrottle.deleteMany();
-    for (const f of owned.splice(0)) await cleanup(f);
+    // Latest first: customers of an earlier one may have booked a later one's event.
+    for (const f of owned.splice(0).reverse()) await cleanup(f);
   });
   after(async () => { server?.close(); rmSync(uploadsDir, { recursive: true, force: true }); await prisma.$disconnect(); });
 }
 
 export async function make(capacity = 10, users = 2) {
   const f = await fixture(capacity, users); owned.push(f);
-  for (const user of [f.artist, f.admin, ...f.attendees]) cookies.set(user.id, await sessionCookie(user.id));
+  for (const user of [f.artist, f.admin, ...f.attendees]) await signIn(user);
   return f;
 }
+
+/** Gives the user a new session, as a login does. */
+export const signIn = async (user: { id: string }) => { cookies.set(user.id, await sessionCookie(user.id)); };
 
 /** Sends a request as a user, or as a visitor when `user` is null. */
 export async function send(user: { id: string } | null, method: string, path: string, body?: unknown): Promise<Reply> {

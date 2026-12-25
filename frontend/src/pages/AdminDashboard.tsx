@@ -5,12 +5,11 @@ import {
   timeSlots,
   users,
 } from "../api";
-import type { AdminEvent, AuditEntry } from "../api";
+import type { Account, AdminEvent, AuditEntry } from "../api";
 import { AuditList, HistoryDialog } from "../components/AuditList";
 import { EventStatus } from "../components/events/EventStatus";
 import { ReasonDialog, type ReasonRequest } from "../components/ui/dialog";
 import { hasStarted } from "../lib/dates";
-import type { User } from "../api";
 
 type Tab = "events" | "locations" | "slots" | "reservations" | "purchases" | "audit" | "users";
 
@@ -22,7 +21,9 @@ export default function AdminDashboard() {
   const [resList, setResList] = useState<unknown[]>([]);
   const [purchaseList, setPurchaseList] = useState<unknown[]>([]);
   const [auditList, setAuditList] = useState<AuditEntry[]>([]);
-  const [userList, setUserList] = useState<User[]>([]);
+  const [userList, setUserList] = useState<Account[]>([]);
+  const [accountStatus, setAccountStatus] = useState<"active" | "deactivated" | "all">("active");
+  const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "error"; text: string } | null>(null);
   const [showLocForm, setShowLocForm] = useState(false);
@@ -32,34 +33,27 @@ export default function AdminDashboard() {
   const [capacityOverride, setCapacityOverride] = useState<{ id: string; value: string } | null>(null);
 
   const load = (signal?: AbortSignal) => {
+    const loaders: Record<Tab, () => Promise<unknown>> = {
+      events: () => admin.events(signal).then(setEventList),
+      locations: () => locations.all().then(setLocList),
+      slots: () => timeSlots.all().then(setSlotList),
+      reservations: () => admin.reservations().then(setResList),
+      purchases: () => admin.purchases().then(setPurchaseList),
+      audit: () => admin.audit().then(setAuditList),
+      users: () => users.list(accountStatus, signal).then(setUserList),
+    };
     setLoading(true);
-    if (tab === "events")
-      admin
-        .events(signal)
-        .then(setEventList)
-        .catch((err) => {
-          if ((err as { name?: string })?.name !== "AbortError") setEventList([]);
-        })
-        .finally(() => setLoading(false));
-    else if (tab === "locations")
-      locations.all().then(setLocList).catch(() => setLocList([])).finally(() => setLoading(false));
-    else if (tab === "slots")
-      timeSlots.all().then(setSlotList).catch(() => setSlotList([])).finally(() => setLoading(false));
-    else if (tab === "reservations")
-      admin.reservations().then(setResList).catch(() => setResList([])).finally(() => setLoading(false));
-    else if (tab === "purchases")
-      admin.purchases().then(setPurchaseList).catch(() => setPurchaseList([])).finally(() => setLoading(false));
-    else if (tab === "audit")
-      admin.audit().then(setAuditList).catch(() => setAuditList([])).finally(() => setLoading(false));
-    else if (tab === "users")
-      users.list().then(setUserList).catch(() => setUserList([])).finally(() => setLoading(false));
+    setLoadError("");
+    loaders[tab]()
+      .catch((err) => { if ((err as { name?: string })?.name !== "AbortError") setLoadError("This list could not be loaded. Please try again."); })
+      .finally(() => { if (!signal?.aborted) setLoading(false); });
   };
 
   useEffect(() => {
     const ac = new AbortController();
     load(ac.signal);
     return () => ac.abort();
-  }, [tab]);
+  }, [tab, accountStatus]);
 
   const messageTimer = useRef<ReturnType<typeof setTimeout>>();
   const notify = (type: "ok" | "error", text: string) => {
@@ -121,6 +115,9 @@ export default function AdminDashboard() {
         ))}
       </div>
 
+      {loadError && (
+        <p role="alert" className="mb-4 text-sm text-message-error">{loadError} <button type="button" className="btn btn-secondary btn-sm" onClick={() => load()}>Retry</button></p>
+      )}
       {tab === "events" && (
         <>
           {loading ? (
@@ -386,18 +383,43 @@ export default function AdminDashboard() {
       )}
 
       {tab === "users" && (
-        loading ? <p className="text-muted-foreground">Loading…</p> : (
-          <div className="grid">
-            {userList.map((u) => (
-              <div key={u.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
-                <span className="min-w-0 [overflow-wrap:anywhere]">{u.name}[{u.role.toLowerCase()}] — {u.email}</span>
-                {u.role !== "ADMIN" && (
-                  <button className="btn btn-danger btn-sm shrink-0" onClick={() => run(() => admin.deactivateUser(u.id), "User deactivated")}>Deactivate</button>
-                )}
-              </div>
-            ))}
+        <>
+          <div className="form-group mb-4 max-w-[220px]">
+            <label htmlFor="account-status">Show accounts</label>
+            <select id="account-status" value={accountStatus} onChange={(e) => setAccountStatus(e.target.value as typeof accountStatus)}>
+              <option value="active">Active</option>
+              <option value="deactivated">Deactivated</option>
+              <option value="all">All</option>
+            </select>
           </div>
-        )
+          {loading ? <p className="text-muted-foreground">Loading…</p> : userList.length === 0 ? <p className="text-muted-foreground">No accounts.</p> : (
+            <div className="grid">
+              {userList.map((u) => (
+                <div key={u.id} className="card flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                    <p>{u.name} [{u.role.toLowerCase()}] — {u.email}</p>
+                    <p className="text-sm text-muted-foreground">Joined {new Date(u.createdAt).toLocaleDateString()}{!u.emailVerifiedAt && " · Email not verified"}</p>
+                    {u.deactivatedAt && <p className="text-sm"><span className="badge badge-cancel">Deactivated</span> on {new Date(u.deactivatedAt).toLocaleString()}</p>}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button className="btn btn-secondary btn-sm" onClick={() => setHistory({ title: `History of ${u.name}'s account`, entityType: "User", entityId: u.id })}>History</button>
+                    {u.role !== "ADMIN" && (u.deactivatedAt ? (
+                      <button className="btn btn-secondary btn-sm" onClick={() => ask({
+                        title: `Reactivate ${u.name}'s account?`, confirmLabel: "Reactivate this account", reasonLabel: "Reason, kept in the audit log",
+                        explanation: "The person can log in again. " + (u.role === "ARTIST" ? "Events that were hidden with the account become public again, except those hidden by a moderator." : "Released reservations do not come back."),
+                      }, (reason) => admin.reactivateUser(u.id, reason), "Account reactivated")}>Reactivate</button>
+                    ) : (
+                      <button className="btn btn-danger btn-sm" onClick={() => ask({
+                        title: `Deactivate ${u.name}'s account?`, danger: true, confirmLabel: "Deactivate this account", reasonLabel: "Reason, kept in the audit log",
+                        explanation: "The person is logged out everywhere and can't log in. " + (u.role === "ARTIST" ? "Their upcoming events are hidden and booking pauses, but nothing is cancelled and sold tickets stay valid." : "Their unpaid reservations are released. Bought tickets are kept and not refunded."),
+                      }, (reason) => admin.deactivateUser(u.id, reason), "User deactivated")}>Deactivate</button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
       )}
     </>
   );
