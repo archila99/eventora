@@ -34,6 +34,25 @@ test('impossible dates, times and filters are refused with a clear answer', asyn
   assert.equal((await publish(f, { imageUrl: 'https://elsewhere.example/x.svg' })).status, 400);
 });
 
+test('wrong input is refused with the same readable messages everywhere, and limits count characters as browsers do', async () => {
+  const f = await make(); const [customer] = f.attendees; const eventId = f.event.id; const emoji = (n: number) => '😀'.repeat(n);
+  const refused = async (who: { id: string } | null, method: string, path: string, body: object, expected: RegExp) => {
+    const reply = await send(who, method, path, body); assert.equal(reply.status, 400, `${path} ${JSON.stringify(body)}`); assert.match(reply.body.error, expected);
+  };
+  for (const [body, expected] of [[{}, /^eventId: Required/], [{ eventId, quantity: 'x' }, /^quantity: Expected number/], [{ eventId, quantity: 1.5 }, /^quantity: Expected integer/],
+    [{ eventId, quantity: 0 }, /^quantity: Number must be greater than or equal to 1/], [{ eventId, quantity: 3 }, /^quantity: Number must be less than or equal to 2/]] as const) await refused(customer, 'POST', '/reservations', body, expected);
+  await refused(f.artist, 'POST', '/events', post(f, { title: emoji(51) }), /^title: String must contain at most 100/);
+  await refused(f.artist, 'PATCH', `/events/${eventId}`, { description: emoji(1001) }, /Only the title/);
+  await refused(customer, 'POST', `/events/${eventId}/comments`, { content: emoji(251) }, /^content: String must contain at most 500/);
+  await refused(f.admin, 'POST', '/locations', { name: emoji(51), maxCapacity: 5 }, /^name: String must contain at most 100/);
+  await refused(f.admin, 'POST', '/time-slots', { name: emoji(51), startTime: '10:00', endTime: '11:00' }, /^name: String must contain at most 100/);
+  assert.equal((await send(f.artist, 'PATCH', `/events/${eventId}`, { title: emoji(50) })).status, 200);
+  const bad = await send(null, 'POST', '/auth/register', { email: 'x', password: 1, name: emoji(51), role: 'ADMIN' }); assert.equal(bad.status, 400);
+  assert.deepEqual(bad.body.error, { formErrors: [], fieldErrors: { email: ['Invalid email'], password: ['Expected string, received number'],
+    name: ['String must contain at most 100 character(s)'], role: ["Invalid enum value. Expected 'USER' | 'ARTIST', received 'ADMIN'"] } });
+  assert.equal(await prisma.reservation.count({ where: { eventId } }), 0);
+});
+
 test('events must start in the future, by the UK clock, and not too far ahead', async () => {
   const f = await make(); const { startsAt } = eventTimes(f.freeDate(1), '13:00', '17:00');
   setClock(startsAt); assert.equal((await publish(f)).status, 400);

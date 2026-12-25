@@ -4,6 +4,7 @@ import { auditLog } from "../lib/audit.js";
 import { emailAddress } from "../lib/emailAddress.js";
 import { newPasswordProblem } from "../lib/breachCheck.js";
 import { hashPassword } from "../lib/password.js";
+import { characters } from "../lib/validation.js";
 import { Role } from "../types.js";
 
 /** Messages are safe to show an operator: they never contain a password or hash. */
@@ -19,7 +20,7 @@ const ADMIN_PROVISIONING_LOCK = 7_203_114_501;
 export async function createInitialAdmin(input: { email: string; name: string; password: string }) {
   const email = emailAddress.safeParse(input.email.trim());
   if (!email.success) throw new AdminProvisioningError("Email address is not valid");
-  const name = z.string().trim().min(1).max(100).safeParse(input.name);
+  const name = z.string().trim().check(characters(1, 100)).safeParse(input.name);
   if (!name.success) throw new AdminProvisioningError("Name must be 1 to 100 characters");
   const problem = await newPasswordProblem(input.password, email.data);
   if (problem) throw new AdminProvisioningError(problem);

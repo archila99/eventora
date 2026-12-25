@@ -120,7 +120,7 @@ hidden, and released reservations don't come back. Administrator accounts can't 
 | Events posted in 24 hours, including cancelled ones | 10 | `MAX_NEW_EVENTS_PER_DAY` |
 | How far ahead an event may be | 365 days | `MAX_DAYS_AHEAD` |
 | Comments and replies in 10 minutes | 10 | `MAX_COMMENTS_PER_10_MINUTES` |
-| Title, description, comment, reason | 100, 2,000, 500, 500 characters | Fixed |
+| Title, description, comment, reason | 100, 2,000, 500, 500 characters; most emoji count as two | Fixed |
 
 They are counted in PostgreSQL under a lock or in a single statement, so parallel requests can't pass them. They slow down abuse by one
 account. They don't stop someone who registers many accounts; that needs a bot check at sign-up.

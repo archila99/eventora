@@ -14,14 +14,15 @@ what is only planned.
 | Login attempt limits | Implemented and tested |
 | Authorisation, moderation and account administration | Implemented and tested locally. See [Authorisation](docs/AUTHORIZATION.md) |
 | Password reset and change | Implemented and tested, including real delivery through Resend |
-| Dependency updates | Compatible security updates applied. Vite, React Router and Zod still need major versions; check `npm audit` before launch |
+| Dependency updates | `npm audit` reported no known vulnerabilities on 25 December 2026. New ones appear all the time, so check again before launch |
 | Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
 | Retention and erasure of personal data | **Not decided.** [Required before launch](#before-launch-retention-and-erasure) |
 | Server, Nginx, TLS and DNS | Planned, not verified |
 | Backups, restore tests and monitoring | **Not implemented** |
 
 The `Dockerfile` builds each package alone, but both builds need the repository's `scripts/` and `shared/` folders.
-It also does not set `VITE_API_URL`, which the frontend requires.
+It also does not set `VITE_API_URL`, which the frontend requires, and uses Node.js 20, which no longer gets security fixes. The
+dependencies need Node.js 22.12 or later.
 
 ## Target design
 

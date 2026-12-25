@@ -42,14 +42,15 @@ Versions are the ones installed from the lockfiles.
 
 | Area | Used |
 |---|---|
-| Frontend | React 18.3, React Router 6.30, Vite 5.4, TypeScript 5.6, Tailwind CSS 3.4, Radix UI |
-| Backend | Express 4.22, TypeScript 5.9, Zod 3.25 |
+| Frontend | React 18.3, React Router 7.18, Vite 7.3, TypeScript 5.6, Tailwind CSS 3.4, Radix UI |
+| Backend | Express 4.22, TypeScript 5.9, Zod 4.6 |
 | Database | PostgreSQL, Prisma 5.22 |
 | Authentication and security | Server-side sessions in HttpOnly cookies, scrypt password hashes, [Resend](https://resend.com) for email |
 | Testing | Node.js test runner, Playwright, k6 for load testing |
 | Deployment | Docker and Nginx are planned, not working yet |
 
 Tested with Node.js 22.21 and PostgreSQL 14.24. PostgreSQL 16 is the planned production version and has not been tested.
+The built site is meant for Chrome and Edge 107, Firefox 104, Safari 16 and later. Only Chrome is tested.
 
 ## Architecture
 
@@ -89,7 +90,7 @@ reasoning and the limits.
 
 ## Local setup
 
-You need Git, Node.js 20 or later, npm, and a running PostgreSQL server with its `psql` client.
+You need Git, Node.js 22.12 or later, npm, and a running PostgreSQL server with its `psql` client.
 
 1. **Get the code and install dependencies**
 
@@ -225,10 +226,10 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 
 ## Testing
 
-The repository has 210 automated tests: 57 need no database, 125 run against real PostgreSQL, and 28 run in Chrome. They cover booking races,
+The repository has 217 automated tests: 59 need no database, 126 run against real PostgreSQL, and 32 run in Chrome. They cover booking races,
 rollback, permissions on every endpoint, moderation, cancellation, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, administrator creation, constraints and role permissions.
 
-All 210 passed on commit `89dd4fb` on 25 December 2026. There is no continuous integration, coverage figure or published
+All 217 passed on commit `b9a3a70` on 25 December 2026. There is no continuous integration, coverage figure or published
 performance result yet. See [Testing](docs/TESTING.md).
 
 ## Project structure

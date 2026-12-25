@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { RequestError } from "./requestError.js";
+import { characters } from "./validation.js";
 
-const schema = z.object({ reason: z.string().trim().min(5).max(500) });
+const schema = z.object({ reason: z.string().trim().check(characters(5, 500)) });
 
 /** The explanation required for changes that affect other people. It is kept, and shown to those people. */
 export function parseReason(body: unknown): string {
