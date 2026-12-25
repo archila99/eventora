@@ -130,8 +130,26 @@ test("an administrator refunds a ticket, changes capacity, cancels an event and 
   await expect(card(page, account.email)).toBeVisible();
   await expectFits(page);
   await card(page, account.email).getByRole("button", { name: "Deactivate" }).click();
+  await page.getByLabel(/^Reason/).fill("Requested by the owner");
+  await page.getByRole("button", { name: "Deactivate this account" }).click();
   await expect(page.getByText("User deactivated")).toBeVisible();
+  await expect(card(page, account.email)).toHaveCount(0);
   await expectSignedIn(buyer, false);
+
+  await page.getByLabel("Show accounts").selectOption("deactivated");
+  await expect(card(page, account.email)).toContainText("Deactivated");
+  await expectFits(page);
+  await card(page, account.email).getByRole("button", { name: "Reactivate" }).click();
+  await page.getByLabel(/^Reason/).fill("The owner changed their mind");
+  await page.getByRole("button", { name: "Reactivate this account" }).click();
+  await expect(page.getByText("Account reactivated")).toBeVisible();
+  await page.getByLabel("Show accounts").selectOption("active");
+  await card(page, account.email).getByRole("button", { name: "History" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Requested by the owner");
+  await expect(page.getByRole("dialog")).toContainText("The owner changed their mind");
+  await expectSignedIn(buyer, false); // reactivation brings back no session
+  await logIn(buyer, account);
+  await expectSignedIn(buyer, true);
 });
 
 test("an artist edits and cancels an event, and ticket holders keep their history", async ({ page, otherBrowser, newEvent, newAccount }) => {

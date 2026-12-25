@@ -128,7 +128,11 @@ export function canRestoreComment(actor: Actor, comment: CommentFacts): Refusal 
 const isWithdrawn = (comment: CommentFacts): Refusal => (comment.withdrawnAt ? conflict("Its author has withdrawn this comment") : null);
 
 /** Administrator accounts can't be managed through the application, not even by themselves. */
-export function canManageAccount(actor: Actor, target: { role: string }): Refusal {
+export function canDeactivateAccount(actor: Actor, target: { role: string }): Refusal {
   return needs(actor, Role.ADMIN) ??
     (target.role === Role.ADMIN ? { status: 403, message: "Administrator accounts can't be changed here" } : null);
+}
+
+export function canReactivateAccount(actor: Actor, target: { role: string; deletedAt: Date | null }): Refusal {
+  return canDeactivateAccount(actor, target) ?? (target.deletedAt ? null : conflict("This account is already active"));
 }

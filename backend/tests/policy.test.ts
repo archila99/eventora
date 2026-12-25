@@ -21,14 +21,14 @@ test('each kind of change is open to the right roles only', () => {
   assert.deepEqual(codes(a => policy.canReserveEvent(a, event, now)), [200, 403, 403]);
   assert.deepEqual(codes(a => policy.canPurchaseReservation(a, { userId: a.id }, event, now)), [200, 403, 403]);
   assert.deepEqual(codes(a => policy.canComment(a, event)), [200, 200, 200]);
-  assert.deepEqual(codes(a => policy.canManageAccount(a, { role: 'USER' })), [403, 403, 200]);
+  assert.deepEqual(codes(a => policy.canDeactivateAccount(a, { role: 'USER' })), [403, 403, 200]);
 });
 
 test('a deactivated account may do nothing, whatever its role', () => {
   const off = (role: Actor['role']) => actor(role, { active: false });
   for (const refusal of [policy.canPublishEvent(off('ARTIST')), policy.canManageVenues(off('ADMIN')), policy.canRefundTicket(off('ADMIN')), policy.canCancelEvent(off('ADMIN'), event, now),
     policy.canChangeCapacity(off('ADMIN'), event), policy.canReserveEvent(off('USER'), event, now), policy.canPurchaseReservation(off('USER'), { userId: 'USER' }, event, now),
-    policy.canComment(off('USER'), event), policy.canManageAccount(off('ADMIN'), { role: 'USER' })]) assert.equal(refusal?.status, 401);
+    policy.canComment(off('USER'), event), policy.canDeactivateAccount(off('ADMIN'), { role: 'USER' })]) assert.equal(refusal?.status, 401);
 });
 
 test('bookings need a verified customer, their own reservation and an open event', () => {
@@ -84,7 +84,7 @@ test('authors withdraw, administrators moderate, and neither can undo the other'
 });
 
 test('administrator accounts cannot be managed, and refusals carry their status', () => {
-  assert.equal(policy.canManageAccount(admin, { role: 'ADMIN' })?.status, 403);
+  assert.equal(policy.canDeactivateAccount(admin, { role: 'ADMIN' })?.status, 403);
   assert.doesNotThrow(() => policy.authorize(null));
   assert.throws(() => policy.authorize({ status: 409, message: 'no' }), { status: 409, message: 'no' });
 });

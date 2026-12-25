@@ -135,11 +135,9 @@ export async function cancelEvent(eventId: string, actorId: string, reason: stri
     const event = await lockEvent(tx, eventId);
     const now = await databaseNow(tx);
     authorize(canCancelEvent(actor, event, now));
-    const held = await tx.$queryRaw<Array<{ id: string; userId: string; expiresAt: Date }>>`
+    const held = await tx.$queryRaw<Hold[]>`
       SELECT id, "userId", "expiresAt" FROM "Reservation" WHERE "eventId" = ${eventId} AND status = 'ACTIVE' ORDER BY id FOR UPDATE`;
-    // A hold that ran out before the cancellation expired; the job just hadn't come round yet.
-    for (const row of held.filter(r => r.expiresAt <= now)) await expireLocked(tx, row);
-    const released = await releaseLocked(tx, held.filter(r => r.expiresAt > now).map(r => r.id), "EVENT_CANCELLED");
+    const released = await releaseLocked(tx, held, now, "EVENT_CANCELLED");
     const refunded = await tx.ticket.updateMany({ where: { eventId, status: "SOLD" }, data: { status: "REFUNDED", refundedAt: now, refundReason: "EVENT_CANCELLED" } });
     await tx.event.update({ where: { id: eventId }, data: { status: "CANCELLED", cancelledAt: now, cancelledById: actorId, cancellationReason: reason } });
     const result = { reservationsReleased: released.reservations, ticketsReleased: released.tickets, ticketsRefunded: refunded.count };
@@ -148,8 +146,23 @@ export async function cancelEvent(eventId: string, actorId: string, reason: stri
   });
 }
 
+type Hold = { id: string; userId: string; expiresAt: Date };
+
+/**
+ * Ends everything a deactivated customer was holding, so that others can buy it. Bought tickets stay.
+ * The caller has locked the account, so it can't get new holds, and the events of these holds.
+ */
+export async function releaseHoldsOf(tx: Prisma.TransactionClient, userId: string, now: Date) {
+  const held = await tx.$queryRaw<Hold[]>`
+    SELECT id, "userId", "expiresAt" FROM "Reservation" WHERE "userId" = ${userId} AND status = 'ACTIVE' ORDER BY id FOR UPDATE`;
+  return releaseLocked(tx, held, now, "ACCOUNT_DEACTIVATED");
+}
+
 /** Ends holds that are already locked, together with their event. Their tickets can be sold again. */
-async function releaseLocked(tx: Prisma.TransactionClient, ids: string[], cancellationReason: "EVENT_CANCELLED" | "ACCOUNT_DEACTIVATED") {
+async function releaseLocked(tx: Prisma.TransactionClient, held: Hold[], now: Date, cancellationReason: "EVENT_CANCELLED" | "ACCOUNT_DEACTIVATED") {
+  // A hold whose time ran out has expired; the job just hadn't come round yet.
+  for (const row of held.filter((r) => r.expiresAt <= now)) await expireLocked(tx, row);
+  const ids = held.filter((r) => r.expiresAt > now).map((r) => r.id);
   const tickets = await tx.ticket.updateMany({ where: { reservationId: { in: ids }, status: "RESERVED" }, data: { status: "CANCELLED" } });
   const reservations = await tx.reservation.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELLED", cancellationReason } });
   await tx.verificationCode.deleteMany({ where: { reservationId: { in: ids } } });
