@@ -160,6 +160,7 @@ test("a new customer signs up, finds an event, buys a ticket, looks back at it, 
   await expectSignedIn(page, false);
   await logIn(page, { email, password: "Quartz-lemur-42" });
 
+  await page.goto("/");
   await page.getByRole("textbox", { name: "Search events, artists or venues" }).fill(event.title);
   await page.getByRole("link", { name: event.title }).click();
   await page.getByRole("button", { name: "Reserve tickets" }).click();
