@@ -12,6 +12,6 @@ export const searchWords = z.string().trim().check(characters(0, MAX_SEARCH))
 /** Prisma sends the text as a parameter, but leaves the wildcards of LIKE to us: "100%" has to mean just that. */
 const contains = (word: string): Prisma.StringFilter => ({ contains: word.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" });
 
-/** Every word has to occur in one of the fields, not necessarily all in the same. */
-export const matching = <Where>(words: string[] | undefined, fields: (text: Prisma.StringFilter) => Where[]): { AND?: Array<{ OR: Where[] }> } =>
-  words ? { AND: words.map((word) => ({ OR: fields(contains(word)) })) } : {};
+/** Every word has to occur in one of the fields, not necessarily all in the same. Compare IDs with `word`, which matches only a whole one. */
+export const matching = <Where>(words: string[] | undefined, fields: (text: Prisma.StringFilter, word: string) => Where[]): { AND?: Array<{ OR: Where[] }> } =>
+  words ? { AND: words.map((word) => ({ OR: fields(contains(word), word) })) } : {};

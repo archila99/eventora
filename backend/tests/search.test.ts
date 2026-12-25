@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma.js';
+import { createReservation, purchaseReservation } from '../src/services/bookingService.js';
 import { everyPage, make, send, useApi } from './harness.js';
 import { dateIn } from './helpers.js';
 
@@ -55,4 +56,25 @@ test('invalid searches are refused with the name of the field', async () => {
     const reply = await send(null, 'GET', `/events?${query}`); assert.equal(reply.status, 400, query); assert.ok(reply.body.error.startsWith(`${field}:`), reply.body.error);
   }
   assert.equal((await send(null, 'GET', `/events?search=${'x'.repeat(100)}`)).status, 200); assert.notEqual((await send(null, 'GET', '/events?search=a%00b')).status, 200);
+});
+
+test('administrators search accounts, events, reservations and purchases, page by page', async () => {
+  const f = await make(10, 5); const g = await make(10, 1); const mark = f.prefix.slice(5, 13); await prisma.event.update({ where: { id: f.event.id }, data: { title: 'Harp & Voice' } }); await prisma.event.update({ where: { id: g.event.id }, data: { title: 'Other' } });
+  const bought = []; for (const a of f.attendees) { const r = await createReservation(f.event.id, a.id, 1); bought.push({ r, ticket: (await purchaseReservation(r.id, a.id))[0] }); } const held = await createReservation(g.event.id, g.attendees[0].id, 2);
+  const of = async (path: string, text: string, more = '') => (await everyPage(f.admin, `${path}?limit=2${more}&search=${encodeURIComponent(text)}`)).map(x => x.id);
+  // Accounts: name, email and whole ID. All five have the same mark, so they fill several pages.
+  assert.deepEqual((await of('/users', mark.toUpperCase())).sort(), [f.artist, f.admin, ...f.attendees].map(u => u.id).sort()); assert.deepEqual(await of('/users', `${mark}_3@example`), []); assert.deepEqual(await of('/users', `_3@example ${mark}`), [f.attendees[3].id]);
+  assert.deepEqual(await of('/users', f.attendees[2].id), [f.attendees[2].id]); assert.deepEqual(await of('/users', f.attendees[2].id.slice(0, -1)), [], 'only whole IDs');
+  await send(f.admin, 'PATCH', `/admin/users/${f.attendees[4].id}/deactivate`, { reason }); assert.equal((await of('/users', mark)).length, 6); assert.deepEqual(await of('/users', mark, '&status=deactivated'), [f.attendees[4].id]);
+  for (const text of ['harp', f.artist.name, f.location.name, f.event.id]) assert.deepEqual(await of('/admin/events', text), [f.event.id], text); assert.deepEqual(await of('/admin/events', 'harp', '&when=past'), []);
+  const newest = [...bought].reverse();
+  for (const text of ['voice', mark]) { assert.deepEqual(await of('/admin/reservations', text), newest.map(b => b.r.id)); assert.deepEqual(await of('/admin/purchases', text), newest.map(b => b.ticket.id)); }
+  assert.deepEqual(await of('/admin/reservations', held.id), [held.id]); assert.deepEqual(await of('/admin/reservations', 'harp', `&eventId=${g.event.id}`), []);
+  for (const text of [bought[1].ticket.id, bought[1].r.id, bought[1].r.id.toUpperCase()]) assert.deepEqual(await of('/admin/purchases', text), [bought[1].ticket.id]);
+  for (const path of ['/users', '/admin/events', '/admin/reservations', '/admin/purchases']) {
+    assert.deepEqual(await of(path, 'nothing-like-this'), []); const url = `${path}?limit=1&search=${mark}`;
+    const reply = await send(f.admin, 'GET', path === '/admin/events' ? `${path}?limit=1&search=test` : url); assert.ok(reply.body.nextCursor, path); assert.doesNotMatch(JSON.stringify(reply.body), /password|tokenHash|unused/);
+    assert.equal((await send(f.admin, 'GET', `${path}?limit=1&search=other&cursor=${reply.body.nextCursor}`)).status, 400); assert.equal((await send(f.admin, 'GET', `${path}?search=${'x'.repeat(101)}`)).status, 400);
+    for (const [who, status] of [[null, 401], [f.artist, 403], [f.attendees[0], 403]] as const) { const refused = await send(who, 'GET', url); assert.equal(refused.status, status); assert.equal(refused.body.items, undefined); }
+  }
 });

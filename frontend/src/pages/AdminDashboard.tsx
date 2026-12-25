@@ -5,26 +5,39 @@ import {
   timeSlots,
   users,
 } from "../api";
-import type { Account, AdminEvent, AdminPurchase, AuditEntry, Page } from "../api";
+import type { Account, AdminEvent, AdminPurchase, AdminReservation, AuditEntry, Page } from "../api";
 import { AuditList, HistoryDialog } from "../components/AuditList";
 import { Pager } from "../components/Pager";
+import { SearchBox } from "../components/SearchBox";
 import { EventStatus } from "../components/events/EventStatus";
 import { ReasonDialog, type ReasonRequest } from "../components/ui/dialog";
 import { hasStarted } from "../lib/dates";
 
 type Tab = "events" | "locations" | "slots" | "reservations" | "purchases" | "audit" | "users";
 
+/** The lists that can be searched, and by what. */
+const SEARCHES: Partial<Record<Tab, { label: string; placeholder: string }>> = {
+  events: { label: "Search events", placeholder: "Title, artist, venue or event ID" },
+  reservations: { label: "Search reservations", placeholder: "Customer, email, event or reservation ID" },
+  purchases: { label: "Search purchases", placeholder: "Customer, email, event, ticket or reservation ID" },
+  users: { label: "Search accounts", placeholder: "Name, email or account ID" },
+};
+const Id = ({ children }: { children: string }) => <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">ID {children}</span>;
+
 export default function AdminDashboard() {
   const [tab, setTab] = useState<Tab>("events");
   const [eventList, setEventList] = useState<AdminEvent[]>([]);
   const [locList, setLocList] = useState<Awaited<ReturnType<typeof locations.all>>>([]);
   const [slotList, setSlotList] = useState<Awaited<ReturnType<typeof timeSlots.all>>>([]);
-  const [resList, setResList] = useState<unknown[]>([]);
+  const [resList, setResList] = useState<AdminReservation[]>([]);
   const [purchaseList, setPurchaseList] = useState<AdminPurchase[]>([]);
   const [auditList, setAuditList] = useState<AuditEntry[]>([]);
   const [userList, setUserList] = useState<Account[]>([]);
   const [accountStatus, setAccountStatus] = useState<"active" | "deactivated" | "all">("active");
   const [when, setWhen] = useState<"upcoming" | "past" | "all">("upcoming");
+  const [searches, setSearches] = useState<Partial<Record<Tab, string>>>({});
+  const search = searches[tab] ?? "";
+  const nothing = (records: string) => <p className="text-muted-foreground">{search ? `No ${records} match “${search}”.` : `No ${records}.`}</p>;
   /** Where each page after the first begins, so that Previous can go back. The last one is shown. */
   const [places, setPlaces] = useState<string[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -50,13 +63,13 @@ export default function AdminDashboard() {
       setNext(nextCursor);
     };
     const loaders: Record<Tab, () => Promise<unknown>> = {
-      events: () => admin.events({ when, cursor }, signal).then(show(setEventList)),
+      events: () => admin.events({ when, search, cursor }, signal).then(show(setEventList)),
       locations: () => locations.all().then(setLocList),
       slots: () => timeSlots.all().then(setSlotList),
-      reservations: () => admin.reservations({ cursor }, signal).then(show(setResList)),
-      purchases: () => admin.purchases({ cursor }, signal).then(show(setPurchaseList)),
+      reservations: () => admin.reservations({ search, cursor }, signal).then(show(setResList)),
+      purchases: () => admin.purchases({ search, cursor }, signal).then(show(setPurchaseList)),
       audit: () => admin.audit({ cursor }, signal).then(show(setAuditList)),
-      users: () => users.list({ status: accountStatus, cursor }, signal).then(show(setUserList)),
+      users: () => users.list({ status: accountStatus, search, cursor }, signal).then(show(setUserList)),
     };
     setLoading(true);
     setLoadError("");
@@ -72,7 +85,7 @@ export default function AdminDashboard() {
   useEffect(() => {
     load();
     return () => request.current?.abort();
-  }, [tab, accountStatus, when, places]);
+  }, [tab, accountStatus, when, search, places]);
 
   /** Shows another list, or the same one with another filter, from its first page. */
   const startList = (change: () => void) => { change(); setPlaces([]); setNext(null); };
@@ -147,6 +160,11 @@ export default function AdminDashboard() {
         ))}
       </div>
 
+      {SEARCHES[tab] && (
+        <div className="mb-4 max-w-xl">
+          <SearchBox key={tab} id="admin-search" {...SEARCHES[tab]} value={search} onSearch={(text) => startList(() => setSearches((all) => ({ ...all, [tab]: text })))} />
+        </div>
+      )}
       {loadError && (
         <p role="alert" className="mb-4 text-sm text-message-error">{loadError} <button type="button" className="btn btn-secondary btn-sm" onClick={() => load()}>Retry</button></p>
       )}
@@ -164,7 +182,7 @@ export default function AdminDashboard() {
           {loading ? (
             <p className="text-muted-foreground">Loading…</p>
           ) : eventList.length === 0 ? (
-            <p className="text-muted-foreground">No events.</p>
+            nothing("events")
           ) : (
             <div className="grid">
               {eventList.map((e) => (
@@ -177,6 +195,7 @@ export default function AdminDashboard() {
                     <p style={{ margin: "0.35rem 0 0 0", fontSize: "0.875rem" }}>
                       Capacity: {e.taken ?? 0}/{e.capacity}
                     </p>
+                    <Id>{e.id}</Id>
                     <EventStatus event={e} />
                     {e.status === "CANCELLED" && (
                       <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
@@ -388,22 +407,35 @@ export default function AdminDashboard() {
 
       {tab === "reservations" && (
         loading ? <p className="text-muted-foreground">Loading…</p> : (
-          <div className="card">
-            <pre style={{ margin: 0, fontSize: "0.8rem", overflow: "auto" }}>{JSON.stringify(resList, null, 2)}</pre>
-          </div>
+          resList.length === 0 ? nothing("reservations") : (
+            <div className="grid">
+              {resList.map((r) => (
+                <div key={r.id} className="card flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                    <p><strong>{r.event.title || "Concert"}</strong> · {r.event.location.name} · {r.event.date}</p>
+                    <p className="text-sm">{r.user.name} ({r.user.email}) · {r.quantity} {r.quantity === 1 ? "ticket" : "tickets"}</p>
+                    <p className="text-sm text-muted-foreground">Reserved {new Date(r.createdAt).toLocaleString()} · {r.status === "ACTIVE" ? "Expires" : "Was held until"} {new Date(r.expiresAt).toLocaleString()}</p>
+                    <Id>{r.id}</Id>
+                  </div>
+                  <span className={"badge " + (r.status === "ACTIVE" ? "badge-active" : "badge-expired")}>{r.status}</span>
+                </div>
+              ))}
+            </div>
+          )
         )
       )}
 
       {tab === "purchases" && (
         loading ? <p className="text-muted-foreground">Loading…</p> : (
           purchaseList.length === 0 ? (
-            <p className="text-muted-foreground">No purchases yet.</p>
+            nothing("purchases")
           ) : (
             <div className="grid">
               {purchaseList.map((t) => (
                 <div key={t.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
-                  <div>
-                    <strong>Ticket {t.id.slice(0, 8)}…</strong> — {t.user?.name} ({t.user?.email}) · {t.event?.date} {t.event?.title ? `· ${t.event.title}` : ""}
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <strong>{t.event.title || "Concert"}</strong> · {t.event.date} — {t.user?.name} ({t.user?.email})
+                    <Id>{t.id}</Id>
                   </div>
                   {t.status === "SOLD" && (
                     <button className="btn btn-danger btn-sm" onClick={() => run(() => admin.refundTicket(t.id), "Ticket refunded")}>
@@ -436,13 +468,14 @@ export default function AdminDashboard() {
               <option value="all">All</option>
             </select>
           </div>
-          {loading ? <p className="text-muted-foreground">Loading…</p> : userList.length === 0 ? <p className="text-muted-foreground">No accounts.</p> : (
+          {loading ? <p className="text-muted-foreground">Loading…</p> : userList.length === 0 ? nothing("accounts") : (
             <div className="grid">
               {userList.map((u) => (
                 <div key={u.id} className="card flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                     <p>{u.name} [{u.role.toLowerCase()}] — {u.email}</p>
                     <p className="text-sm text-muted-foreground">Joined {new Date(u.createdAt).toLocaleDateString()}{!u.emailVerifiedAt && " · Email not verified"}</p>
+                    <Id>{u.id}</Id>
                     {u.deactivatedAt && <p className="text-sm"><span className="badge badge-cancel">Deactivated</span> on {new Date(u.deactivatedAt).toLocaleString()}</p>}
                   </div>
                   <div className="flex flex-wrap gap-2">

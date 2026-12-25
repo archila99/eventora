@@ -285,6 +285,16 @@ export const tickets = {
     api<{ message: string; tickets: unknown[] }>("/tickets/purchase/" + reservationId, { method: "POST" }),
 };
 
+export interface AdminReservation {
+  id: string;
+  quantity: number;
+  status: string;
+  createdAt: string;
+  expiresAt: string;
+  event: { id: string; date: string; title: string | null; location: { name: string } };
+  user: { name: string; email: string };
+}
+
 /** A sold or refunded ticket as administrators see it. */
 export interface AdminPurchase {
   id: string;
@@ -295,7 +305,7 @@ export interface AdminPurchase {
 }
 
 export const admin = {
-  events: (params: { when: "upcoming" | "past" | "all"; cursor?: string }, signal?: AbortSignal) => api<Page<AdminEvent>>("/admin/events" + query(params), signal ? { signal } : {}),
+  events: (params: { when: "upcoming" | "past" | "all"; search?: string; cursor?: string }, signal?: AbortSignal) => api<Page<AdminEvent>>("/admin/events" + query(params), signal ? { signal } : {}),
   cancelEvent: (id: string, reason: string) =>
     api<{ message: string }>("/admin/events/" + id + "/cancel", { method: "POST", body: JSON.stringify({ reason }) }),
   hideEvent: (id: string, reason: string) => api<{ message: string }>("/admin/events/" + id + "/hide", { method: "POST", body: JSON.stringify({ reason }) }),
@@ -310,9 +320,9 @@ export const admin = {
       method: "PATCH",
       body: JSON.stringify({ capacity }),
     }),
-  reservations: (params: { eventId?: string; cursor?: string }, signal?: AbortSignal) =>
-    api<Page<{ id: string }>>("/admin/reservations" + query(params), signal ? { signal } : {}),
-  purchases: (params: { eventId?: string; cursor?: string }, signal?: AbortSignal) =>
+  reservations: (params: { eventId?: string; search?: string; cursor?: string }, signal?: AbortSignal) =>
+    api<Page<AdminReservation>>("/admin/reservations" + query(params), signal ? { signal } : {}),
+  purchases: (params: { eventId?: string; search?: string; cursor?: string }, signal?: AbortSignal) =>
     api<Page<AdminPurchase>>("/admin/purchases" + query(params), signal ? { signal } : {}),
   refundTicket: (ticketId: string) =>
     api<{ message: string }>("/admin/tickets/" + ticketId + "/refund", { method: "POST" }),
@@ -336,5 +346,5 @@ export interface Account {
 }
 
 export const users = {
-  list: (params: { status: "active" | "deactivated" | "all"; cursor?: string }, signal?: AbortSignal) => api<Page<Account>>("/users" + query(params), signal ? { signal } : {}),
+  list: (params: { status: "active" | "deactivated" | "all"; search?: string; cursor?: string }, signal?: AbortSignal) => api<Page<Account>>("/users" + query(params), signal ? { signal } : {}),
 };
