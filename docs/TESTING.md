@@ -26,14 +26,15 @@ npm run test:integration
 ```
 
 The runner applies the migrations first. It refuses any database without that name pattern and comment, and the database your
-`backend/.env` points to. If a run is interrupted, use a new database.
+`backend/.env` points to. If a run is interrupted, use a new database. No other setting in that file reaches the
+tests, so they never hold a real email key.
 
 Run one suite by name:
 
 | Command | Tests | Covers |
 |---|---|---|
 | `npm run test:concurrency` | 13 | Last-ticket races, purchase against expiry, capacity changes, rollback, deadlock retry |
-| `npm run test:integration -- auth` | 18 | Password guessing, session limits, logout, deactivation, overlapping logins, requests from other sites |
+| `npm run test:integration -- auth` | 19 | Password guessing, limits behind a proxy, session limits, logout, deactivation, overlapping logins, requests from other sites |
 | `npm run test:integration -- signup` | 15 | Codes, takeover attempts, parallel guesses, limits, failed emails, cleanup |
 | `npm run test:integration -- password` | 11 | Reset links, changing a password, leaked passwords, hash upgrades |
 | `npm run test:integration -- admin` | 8 | First administrator, concurrent runs, rollback, no administrator through registration |
@@ -49,22 +50,22 @@ With `TEST_DATABASE_URL` set as above and Google Chrome installed:
 npm run test:browser
 ```
 
-This builds the frontend, serves it with the API on port 3997, and runs seven [Playwright](https://playwright.dev) tests, each at desktop
-size and at a phone width of 320 pixels. They cover sign-up, password reset and change, several tabs, logout, and the session list. Any script
-error, or anything blocked by the content security policy, fails the test. Emails stay in memory.
+This builds the frontend, serves it with the API on port 3997, and runs eleven [Playwright](https://playwright.dev) tests, each at desktop
+size and at a phone width of 320 pixels. They cover browsing, reserving and buying, the artist and administrator pages, sign-up,
+password reset and change, several tabs, logout, and the session list. Any script error, or anything blocked by the content security policy, fails the test. Emails stay in memory.
 
 All tests share one network address, so repeating them more than twice in one run reaches the limit on sign-ups.
 
 ## Latest full run
 
-Commit `bd0eb62`, 24 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24:
+Commit `68e5037`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
+the commits that follow it only update documentation or merge.
 
 - 47 of 47 tests without a database passed.
-- 73 of 73 database tests passed.
+- 74 of 74 database tests passed.
+- 22 of 22 browser tests passed.
 - Type checks and both production builds passed.
-- 14 of 14 browser tests passed.
-
-Booking, purchase and administration pages have no browser tests yet.
+- `npm ci` in a new checkout, without reusing installed packages, also passed on `2f02d50`, which has the same lock files.
 
 **Emails** were captured by a simulated provider. Delivery through Resend has not been tested.
 

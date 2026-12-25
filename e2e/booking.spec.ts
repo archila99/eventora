@@ -1,0 +1,125 @@
+import type { Page } from "@playwright/test";
+import { expect, expectFits, expectSignedIn, logIn, test } from "./fixtures";
+
+const card = (page: Page, title: string) => page.locator(".card").filter({ hasText: title });
+
+async function reserve(page: Page, event: { id: string }, quantity: number) {
+  await page.goto(`/events/${event.id}`);
+  await page.locator("select").selectOption(String(quantity));
+  await expectFits(page);
+  await page.getByRole("button", { name: "Reserve tickets" }).click();
+}
+
+async function buy(page: Page, title: string) {
+  await page.goto("/reservations");
+  await expectFits(page);
+  await card(page, title).getByRole("button", { name: "Purchase now" }).click();
+  await page.getByRole("button", { name: "Confirm purchase" }).click();
+  await expect(card(page, title).getByText("CONVERTED")).toBeVisible();
+}
+
+test("anyone can browse events, but needs an account to reserve or comment", async ({ page, newEvent, newAccount }) => {
+  const event = await newEvent();
+  await page.goto("/");
+  await expect(page.getByText(event.title)).toBeVisible();
+  await expectFits(page);
+  await page.goto(`/events/${event.id}`);
+  await expect(page.getByText("5 of 5 tickets available")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reserve tickets" })).toHaveCount(0);
+  await expect(page.getByText("Log in to comment")).toBeVisible();
+
+  await logIn(page, await newAccount());
+  await page.goto(`/events/${event.id}`);
+  await page.getByPlaceholder("Write your comment…").fill("<b>Looking forward</b> to it");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.getByText("<b>Looking forward</b> to it")).toBeVisible();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("No comments yet.")).toBeVisible();
+});
+
+test("reserving and buying tickets, up to two each", async ({ page, newEvent, newAccount }) => {
+  const event = await newEvent();
+  await logIn(page, await newAccount());
+  await reserve(page, event, 2);
+  await expect(page.getByText("Reservation created")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("3 of 5 tickets available")).toBeVisible();
+  await buy(page, event.title);
+  await page.goto("/tickets");
+  await expect(card(page, event.title)).toHaveCount(2);
+  await expectFits(page);
+  await reserve(page, event, 1);
+  await expect(page.getByText("Reservation created")).toHaveCount(0);
+  await expect(page.locator(".text-message-error")).toBeVisible();
+});
+
+test("an administrator adds a venue and an artist posts an event there", async ({ page, otherBrowser, newAccount }) => {
+  const name = `Hall ${crypto.randomUUID().slice(0, 8)}`;
+  await logIn(page, await newAccount("ADMIN"));
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Locations" }).click();
+  await page.getByRole("button", { name: "Add location" }).click();
+  await page.locator("form input").first().fill(name);
+  await page.getByRole("button", { name: "Create location" }).click();
+  await expect(page.getByText(`${name} — max 100`)).toBeVisible();
+  await page.getByRole("button", { name: "Time slots" }).click();
+  await page.getByRole("button", { name: "Add time slot" }).click();
+  await page.locator("form input").first().fill(name);
+  await page.getByRole("button", { name: "Create time slot" }).click();
+  await expect(page.getByText(`${name} — 13:00–17:00`)).toBeVisible();
+
+  const artist = await otherBrowser();
+  await logIn(artist, await newAccount("ARTIST"));
+  await artist.goto("/artist");
+  const post = async (title: string) => {
+    await artist.getByRole("button", { name: "New post" }).click();
+    await artist.locator("select").first().selectOption({ label: `${name} (max 100)` });
+    await artist.locator("select").last().selectOption({ label: `${name} (13:00–17:00)` });
+    await artist.locator("input[type=date]").fill("2099-05-01");
+    await artist.getByPlaceholder("Event title (optional)").fill(title);
+    await artist.getByRole("button", { name: "Post", exact: true }).click();
+  };
+  await post(`Show at ${name}`);
+  await expect(artist.getByText(`Show at ${name}`)).toBeVisible();
+  await post("Same place and time");
+  await expect(artist.locator("form .text-destructive")).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText(`Show at ${name}`)).toBeVisible();
+});
+
+test("an administrator refunds a ticket, changes capacity, cancels an event and deactivates a user", async ({ page, otherBrowser, newEvent, newAccount }) => {
+  const event = await newEvent();
+  const account = await newAccount();
+  const buyer = await otherBrowser();
+  await logIn(buyer, account);
+  await reserve(buyer, event, 1);
+  await expect(buyer.getByText("Reservation created")).toBeVisible();
+  await buy(buyer, event.title);
+
+  await logIn(page, await newAccount("ADMIN"));
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Purchases" }).click();
+  await card(page, account.email).getByRole("button", { name: "Refund" }).click();
+  await expect(page.getByText("Ticket refunded")).toBeVisible();
+  await buyer.goto("/tickets");
+  await expect(buyer.getByText("No purchased tickets yet.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Events", exact: true }).click();
+  await card(page, event.title).getByRole("button", { name: "Override capacity" }).click();
+  await card(page, event.title).getByRole("spinbutton").fill("9");
+  await card(page, event.title).getByRole("button", { name: "Set" }).click();
+  await expect(page.getByText("Capacity: 0/9")).toBeVisible();
+  await card(page, event.title).getByRole("button", { name: "Cancel / delete event" }).click();
+  await expect(page.getByText("Event cancelled")).toBeVisible();
+  await buyer.goto("/");
+  await expect(buyer.getByRole("heading", { name: "Events" })).toBeVisible();
+  await expect(buyer.getByText("Loading events…")).toHaveCount(0);
+  await expect(buyer.getByText(event.title)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Users" }).click();
+  await expect(card(page, account.email)).toBeVisible();
+  await expectFits(page);
+  await card(page, account.email).getByRole("button", { name: "Deactivate" }).click();
+  await expect(page.getByText("User deactivated")).toBeVisible();
+  await expectSignedIn(buyer, false);
+});

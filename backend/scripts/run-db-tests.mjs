@@ -41,9 +41,10 @@ try {
 const env = { ...process.env, DATABASE_URL: raw, EVENTORA_TEST_DATABASE_VERIFIED: database, NODE_ENV: 'test',
   // A fresh key per run: tests never share one with development or production.
   OTP_HMAC_SECRET: randomBytes(48).toString('hex') };
+// Emptied, not deleted: importing Prisma loads backend/.env and fills in every setting that is missing.
 for (const name of ['PORT', 'FRONTEND_URL', 'RESERVATION_EXPIRY_MINUTES', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL',
   // Tests keep emails in memory and must not even hold a key that could send one.
-  'EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES']) delete env[name];
+  'EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES', 'SEED_DEMO_PASSWORD']) env[name] = '';
 function run(args, options = {}) {
   const result = spawnSync(process.execPath, args, { env, stdio: 'inherit', timeout: 120000, ...options });
   if (result.status !== 0) process.exit(result.status || 1);

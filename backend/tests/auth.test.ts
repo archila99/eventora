@@ -99,6 +99,18 @@ test('guesses spread over many clients or many accounts are limited too', async 
   const spread = await tries(5, i => logIn(`auth_${i}@example.invalid`, 'x', '203.0.113.9', 'Test')); assert.ok(spread.every(r => r.status === 'rejected'));
 });
 
+test('behind a proxy, limits follow the real visitor and ignore addresses they make up', async () => {
+  const user = await newUser(); const app = createApp({ uploadsDir: '/private/tmp/eventora-test-no-uploads' }); app.set('trust proxy', 1); // TRUSTED_PROXIES=1
+  const nginx = app.listen(0, '127.0.0.1'); await new Promise<void>(resolve => nginx.once('listening', resolve)); const address = nginx.address(); assert.ok(address && typeof address !== 'string');
+  // Nginx adds the address it sees to the end of whatever the visitor sent.
+  const attempt = async (visitor: string, madeUp: string, pass = 'wrong') => (await fetch(`http://127.0.0.1:${address.port}/api/auth/login`, { method: 'POST',
+    headers: { origin: ORIGIN, 'Content-Type': 'application/json', 'X-Forwarded-For': `${madeUp}, ${visitor}` }, body: JSON.stringify({ email: user.email, password: pass }) })).status;
+  try {
+    const statuses = []; for (let i = 0; i < 7; i++) statuses.push(await attempt('203.0.113.7', `198.51.100.${i}`)); assert.deepEqual(statuses, [401, 401, 401, 401, 401, 429, 429]);
+    assert.equal(await attempt('203.0.113.8', '203.0.113.7', password), 200, 'another visitor is not blocked');
+  } finally { nginx.close(); }
+});
+
 test('replies do not reveal whether an account exists', async () => {
   const user = await newUser(); const gone = await newUser(); await prisma.user.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
   await attempt('auth_warm-up@example.invalid', 'x');

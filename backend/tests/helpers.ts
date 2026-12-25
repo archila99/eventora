@@ -23,6 +23,7 @@ export async function verifyDatabase() {
   const expected = process.env.EVENTORA_TEST_DATABASE_VERIFIED;
   assert.match(expected || '', /^eventora_test_[a-z0-9_]+$/);
   assert.equal(process.env.DATABASE_URL, process.env.TEST_DATABASE_URL);
+  for (const name of ['RESEND_API_KEY', 'MIGRATION_DATABASE_URL']) assert.ok(!process.env[name], `${name} from backend/.env must not reach the tests`);
   const [row] = await prisma.$queryRaw<Array<{ name: string; purpose: string; schema: string }>>`
     SELECT current_database() AS name, current_schema() AS schema, shobj_description(oid, 'pg_database') AS purpose
     FROM pg_database WHERE datname = current_database()`;

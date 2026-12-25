@@ -344,10 +344,10 @@ export default function AdminDashboard() {
         loading ? <p className="text-muted-foreground">Loading…</p> : (
           <div className="grid">
             {userList.map((u) => (
-              <div key={u.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span>{u.name}[{u.role.toLowerCase()}] — {u.email}</span>
+              <div key={u.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{u.name}[{u.role.toLowerCase()}] — {u.email}</span>
                 {u.role !== "ADMIN" && (
-                  <button className="btn btn-danger btn-sm" onClick={async () => { await admin.deactivateUser(u.id); load(); notify("ok", "User deactivated"); }}>Deactivate</button>
+                  <button className="btn btn-danger btn-sm shrink-0" onClick={async () => { await admin.deactivateUser(u.id); load(); notify("ok", "User deactivated"); }}>Deactivate</button>
                 )}
               </div>
             ))}

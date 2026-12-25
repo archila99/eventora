@@ -20,7 +20,7 @@ test('no secret, database dump or build cache is trackable', () => {
 
 test('secret files are ignored while templates and migrations are not', () => {
   const ignored = (f: string) => git('check-ignore', '--no-index', '-q', f).status === 0;
-  for (const f of ['.env', 'backend/.env', 'backend/.env.production', '.env.deploy', 'frontend/.env.local', 'backend/.env.backup-phase1', 'server.pem', '.npmrc', 'backend/.mail/x.txt', 'eventora.dump']) assert.ok(ignored(f), f);
+  for (const f of ['.env', 'backend/.env', 'backend/.env.production', '.env.deploy', 'frontend/.env.local', 'backend/.env.backup-phase1', 'server.pem', '.npmrc', 'backend/.mail/x.txt', 'backend/app.pid', 'backend/app.url', 'eventora.dump']) assert.ok(ignored(f), f);
   for (const f of ['backend/.env.example', 'frontend/.env.example', 'backend/db/provision.sql', 'backend/prisma/migrations/20990101000000_backup/migration.sql']) assert.ok(!ignored(f), f);
 });
 
