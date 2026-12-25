@@ -63,6 +63,18 @@ export interface UserSession {
   current: boolean;
 }
 
+/** Part of a list. `nextCursor` asks for the next part, and is null when there is none. */
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/** "?a=1&b=2" from the values that are set. */
+const query = (params: Record<string, string | null | undefined>) => {
+  const q = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => !!entry[1])).toString();
+  return q && "?" + q;
+};
+
 /** A sign-up waiting for its emailed code. */
 export interface PendingSignup {
   email: string;
@@ -192,18 +204,6 @@ export interface EventComment {
   hiddenReason?: string;
 }
 
-/** Part of a list. `nextCursor` asks for the next part, and is null when there is none. */
-export interface Page<T> {
-  items: T[];
-  nextCursor: string | null;
-}
-
-/** "?a=1&b=2" from the values that are set. */
-const query = (params: Record<string, string | null | undefined>) => {
-  const q = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => !!entry[1])).toString();
-  return q && "?" + q;
-};
-
 export const events = {
   list: (params: { when?: "upcoming" | "past"; date?: string; fromDate?: string; cursor?: string }, signal?: AbortSignal) =>
     api<Page<EventItem>>("/events" + query(params), signal ? { signal } : {}),
@@ -221,12 +221,12 @@ export const events = {
   edit: (id: string, body: { title?: string; description?: string; imageUrl?: string }) =>
     api<EventItem>("/events/" + id, { method: "PATCH", body: JSON.stringify(body) }),
   cancel: (id: string, reason: string) => api<{ message: string }>("/events/" + id + "/cancel", { method: "POST", body: JSON.stringify({ reason }) }),
-  myEvents: (signal?: AbortSignal) => api<OwnEvent[]>("/events/my/requests", signal ? { signal } : {}),
+  myEvents: (cursor?: string, signal?: AbortSignal) => api<Page<OwnEvent>>("/events/my/requests" + query({ cursor }), signal ? { signal } : {}),
 };
 
 export const comments = {
-  list: (eventId: string, signal?: AbortSignal) =>
-    api<EventComment[]>("/events/" + eventId + "/comments", signal ? { signal } : {}),
+  list: (eventId: string, cursor?: string, signal?: AbortSignal) =>
+    api<Page<EventComment>>("/events/" + eventId + "/comments" + query({ cursor }), signal ? { signal } : {}),
   create: (eventId: string, content: string, parentId?: string) =>
     api<EventComment>("/events/" + eventId + "/comments", {
       method: "POST",
@@ -237,9 +237,9 @@ export const comments = {
 };
 
 export const reservations = {
-  my: (signal?: AbortSignal) =>
+  my: (cursor?: string, signal?: AbortSignal) =>
     api<
-      Array<{
+      Page<{
         id: string;
         quantity: number;
         status: string;
@@ -247,7 +247,7 @@ export const reservations = {
         cancellationReason: "EVENT_CANCELLED" | "ACCOUNT_DEACTIVATED" | null;
         event: BookedEvent;
       }>
-    >("/reservations/my", signal ? { signal } : {}),
+    >("/reservations/my" + query({ cursor }), signal ? { signal } : {}),
   create: (body: { eventId: string; quantity: number }) =>
     api<{ id: string; eventId: string; quantity: number; expiresAt: string }>("/reservations", {
       method: "POST",
@@ -265,9 +265,9 @@ export const reservations = {
 };
 
 export const tickets = {
-  my: (signal?: AbortSignal) =>
+  my: (cursor?: string, signal?: AbortSignal) =>
     api<
-      Array<{
+      Page<{
         id: string;
         status: string;
         purchasedAt: string | null;
@@ -275,13 +275,22 @@ export const tickets = {
         refundReason: "EVENT_CANCELLED" | "ADMIN_REFUND" | null;
         event: BookedEvent;
       }>
-    >("/tickets/my", signal ? { signal } : {}),
+    >("/tickets/my" + query({ cursor }), signal ? { signal } : {}),
   purchase: (reservationId: string) =>
     api<{ message: string; tickets: unknown[] }>("/tickets/purchase/" + reservationId, { method: "POST" }),
 };
 
+/** A sold or refunded ticket as administrators see it. */
+export interface AdminPurchase {
+  id: string;
+  status: string;
+  purchasedAt: string | null;
+  event: { id: string; date: string; title: string | null };
+  user: { name: string; email: string } | null;
+}
+
 export const admin = {
-  events: (signal?: AbortSignal) => api<AdminEvent[]>("/admin/events", signal ? { signal } : {}),
+  events: (params: { when: "upcoming" | "past" | "all"; cursor?: string }, signal?: AbortSignal) => api<Page<AdminEvent>>("/admin/events" + query(params), signal ? { signal } : {}),
   cancelEvent: (id: string, reason: string) =>
     api<{ message: string }>("/admin/events/" + id + "/cancel", { method: "POST", body: JSON.stringify({ reason }) }),
   hideEvent: (id: string, reason: string) => api<{ message: string }>("/admin/events/" + id + "/hide", { method: "POST", body: JSON.stringify({ reason }) }),
@@ -296,16 +305,14 @@ export const admin = {
       method: "PATCH",
       body: JSON.stringify({ capacity }),
     }),
-  reservations: (eventId?: string) =>
-    api<unknown[]>("/admin/reservations" + (eventId ? "?eventId=" + eventId : "")),
-  purchases: (eventId?: string) =>
-    api<unknown[]>("/admin/purchases" + (eventId ? "?eventId=" + eventId : "")),
+  reservations: (params: { eventId?: string; cursor?: string }, signal?: AbortSignal) =>
+    api<Page<{ id: string }>>("/admin/reservations" + query(params), signal ? { signal } : {}),
+  purchases: (params: { eventId?: string; cursor?: string }, signal?: AbortSignal) =>
+    api<Page<AdminPurchase>>("/admin/purchases" + query(params), signal ? { signal } : {}),
   refundTicket: (ticketId: string) =>
     api<{ message: string }>("/admin/tickets/" + ticketId + "/refund", { method: "POST" }),
-  audit: (params?: { entityType?: string; entityId?: string }) => {
-    const q = new URLSearchParams(params as Record<string, string>).toString();
-    return api<AuditEntry[]>("/admin/audit" + (q ? "?" + q : ""));
-  },
+  audit: (params: { entityType?: string; entityId?: string; cursor?: string }, signal?: AbortSignal) =>
+    api<Page<AuditEntry>>("/admin/audit" + query(params), signal ? { signal } : {}),
   deactivateUser: (id: string, reason: string) =>
     api<{ message: string }>("/admin/users/" + id + "/deactivate", { method: "PATCH", body: JSON.stringify({ reason }) }),
   reactivateUser: (id: string, reason: string) =>
@@ -324,5 +331,5 @@ export interface Account {
 }
 
 export const users = {
-  list: (status: "active" | "deactivated" | "all", signal?: AbortSignal) => api<Account[]>("/users?status=" + status, signal ? { signal } : {}),
+  list: (params: { status: "active" | "deactivated" | "all"; cursor?: string }, signal?: AbortSignal) => api<Page<Account>>("/users" + query(params), signal ? { signal } : {}),
 };

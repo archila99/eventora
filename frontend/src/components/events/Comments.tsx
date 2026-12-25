@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { admin, comments, type EventComment } from "../../api";
 import { useAuth } from "../../AuthContext";
 import { MAX_COMMENT, MAX_COMMENT_DEPTH } from "../../lib/limits";
+import { usePages } from "../../lib/usePages";
 import { HistoryDialog } from "../AuditList";
+import { LoadMore } from "../LoadMore";
 import { ReasonDialog, type ReasonRequest } from "../ui/dialog";
 
 /** Writes a comment or a reply. It keeps the text if posting fails. */
@@ -47,8 +49,6 @@ function CommentForm({ label, submitLabel, onPost, onCancel }: { label: string; 
 /** `open` is whether new comments are accepted. Existing ones can be withdrawn and moderated at any time. */
 export function Comments({ eventId, open }: { eventId: string; open: boolean }) {
   const { user } = useAuth();
-  const [list, setList] = useState<EventComment[] | null>(null);
-  const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [asking, setAsking] = useState<ReasonRequest | null>(null);
@@ -56,20 +56,8 @@ export function Comments({ eventId, open }: { eventId: string; open: boolean }) 
 
   // Signing in or out changes what the server shows, so it also reloads the list.
   const userId = user?.id;
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    try {
-      setList(await comments.list(eventId, signal));
-      setError("");
-    } catch (e) {
-      if ((e as { name?: string })?.name !== "AbortError") setError("Comments could not be loaded. Please try again.");
-    }
-  }, [eventId, userId]);
-
-  useEffect(() => {
-    const ac = new AbortController();
-    void refresh(ac.signal);
-    return () => ac.abort();
-  }, [refresh]);
+  const pages = usePages(useCallback((cursor, signal) => comments.list(eventId, cursor, signal), [eventId, userId]));
+  const { items: list, reload: refresh } = pages;
 
   const post = async (text: string, parentId?: string) => {
     await comments.create(eventId, text, parentId);
@@ -83,7 +71,7 @@ export function Comments({ eventId, open }: { eventId: string; open: boolean }) 
   const ids = new Set(list?.map((c) => c.id));
   const repliesTo = new Map<string | null, EventComment[]>();
   for (const comment of list ?? []) {
-    // Only the latest comments are loaded. A reply to an older one stands on its own.
+    // Older comments are on later pages. Until then, a reply to one stands on its own; it moves into place afterwards.
     const parent = comment.parentId && ids.has(comment.parentId) ? comment.parentId : null;
     repliesTo.set(parent, [...(repliesTo.get(parent) ?? []), comment]);
   }
@@ -99,6 +87,7 @@ export function Comments({ eventId, open }: { eventId: string; open: boolean }) 
             <span className="text-xs text-muted-foreground">{new Date(c.createdAt).toLocaleString()}</span>
             {c.state === "HIDDEN" && c.content !== null && <span className="badge badge-pending">Hidden</span>}
           </div>
+          {c.parentId && !ids.has(c.parentId) && <p className="mt-1 text-xs text-muted-foreground">In reply to an older comment</p>}
           {c.content !== null ? (
             <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{c.content}</p>
           ) : (
@@ -153,10 +142,11 @@ export function Comments({ eventId, open }: { eventId: string; open: boolean }) 
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => refresh()}>Refresh</button>
       </div>
       <p role="status" className="mb-3 text-sm text-message-success empty:hidden">{message}</p>
-      {error ? <p role="alert" className="text-sm text-message-error">{error}</p>
+      {!list && pages.error ? <p role="alert" className="text-sm text-message-error">Comments could not be loaded. Please try again.</p>
         : !list ? <p className="text-muted-foreground">Loading comments…</p>
         : list.length === 0 ? <p className="text-muted-foreground">No comments yet.</p>
         : <ul className="space-y-3">{(repliesTo.get(null) ?? []).map((c) => show(c, 1))}</ul>}
+      <LoadMore {...pages} label="comments" />
       {!open ? <p className="mt-4 text-sm text-muted-foreground">Comments are closed for this event.</p>
         : user ? <CommentForm label="Add a comment" submitLabel="Post comment" onPost={(text) => post(text)} />
         : <p className="mt-4 text-muted-foreground"><Link to="/login">Log in</Link> to comment.</p>}

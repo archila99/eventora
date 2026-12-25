@@ -45,6 +45,7 @@ A list that can grow without limit comes in pages:
 | `cursor` | The `nextCursor` of the previous page. Without it, the first page |
 
 - **The end:** `nextCursor` is `null` on the last page. There is no total, because counting everything would cost more than the page itself.
+- **Not paged:** venues and time slots. Only administrators add them, and forms need the whole list.
 - **Order:** by time, then by ID, so records with equal times never swap places. The order can't be chosen.
 - **Same filters:** send the filters again with every page. A cursor is only a position. It holds no filters and gives no
   access: each page checks permissions and visibility again.
@@ -73,8 +74,8 @@ Hidden events, and those of deactivated artists, are never listed.
 | `POST /events` | Artist | Publish an event. No approval step |
 | `PATCH /events/:id` | Artist | Change `title`, `description` or `imageUrl` of your own event before it starts |
 | `POST /events/:id/cancel` | Artist | Cancel your own event for good, before it starts. Needs a `reason` |
-| `GET /events/my/requests` | Artist | The artist's own events in every state, with ticket totals |
-| `GET /events/:id/comments` | Public | The latest 200 comments. `state` is `VISIBLE`, `HIDDEN` or `WITHDRAWN` |
+| `GET /events/my/requests` | Artist | [Paged](#lists), 50. The artist's own events in every state, with ticket totals |
+| `GET /events/:id/comments` | Public | [Paged](#lists), 200 at most, latest first. A reply can come on an earlier page than its parent. `state` is `VISIBLE`, `HIDDEN` or `WITHDRAWN` |
 | `POST /events/:id/comments` | Signed in | Comment, or reply using `parentId` |
 | `DELETE /events/:id/comments/:commentId` | Signed in | Withdraw your own comment. Its replies stay |
 
@@ -83,10 +84,10 @@ Hidden events, and those of deactivated artists, are never listed.
 | Method and path | Access | Purpose |
 |---|---|---|
 | `POST /reservations` | Attendee, verified | Reserve one or two tickets: `eventId`, `quantity` |
-| `GET /reservations/my` | Attendee, verified | Your reservations |
+| `GET /reservations/my` | Attendee, verified | [Paged](#lists), 50. Your reservations, latest first |
 | `GET /reservations/:id` | Attendee, verified | One of your reservations |
 | `POST /tickets/purchase/:reservationId` | Attendee, verified | Complete a simulated purchase of your own reservation |
-| `GET /tickets/my` | Attendee, verified | Every ticket you bought, including refunded ones |
+| `GET /tickets/my` | Attendee, verified | [Paged](#lists), 50. Every ticket you bought, including refunded ones, latest first |
 
 ## Venues and time slots
 
@@ -105,18 +106,18 @@ Hidden events, and those of deactivated artists, are never listed.
 
 | Method and path | Access | Purpose |
 |---|---|---|
-| `GET /admin/events` | Admin | All events with availability |
+| `GET /admin/events` | Admin | [Paged](#lists), 50. Events in every state with availability. Filter `when`: `upcoming`, `past` or `all` (default) |
 | `POST /admin/events/:id/cancel` | Admin | Cancel any event for good, before it starts. Needs a `reason` |
 | `POST /admin/events/:id/hide` | Admin | Hide an event from the public. Needs a `reason` |
 | `POST /admin/events/:id/restore` | Admin | Undo that. Needs a `reason` |
 | `POST /admin/comments/:id/hide` | Admin | Hide a comment. Needs a `reason` |
 | `POST /admin/comments/:id/restore` | Admin | Undo that. Needs a `reason` |
 | `PATCH /admin/events/:id/capacity` | Admin | Change capacity, between tickets taken and the venue's maximum |
-| `GET /admin/reservations` | Admin | Reservations. Filter: `eventId` |
-| `GET /admin/purchases` | Admin | Sold and refunded tickets. Filter: `eventId` |
+| `GET /admin/reservations` | Admin | [Paged](#lists), 50. Reservations, latest first. Filter: `eventId` |
+| `GET /admin/purchases` | Admin | [Paged](#lists), 50. Sold and refunded tickets, latest reservation first. Filter: `eventId` |
 | `POST /admin/tickets/:id/refund` | Admin | Mark a sold ticket as refunded. No money moves |
-| `GET /admin/audit` | Admin | The latest 200 audit records. Filters: `entityType`, `entityId` |
-| `GET /users` | Admin | Accounts. Filter `status`: `active` (default), `deactivated` or `all` |
+| `GET /admin/audit` | Admin | [Paged](#lists), 50. Audit records, latest first. Filters: `entityType`, `entityId` |
+| `GET /users` | Admin | [Paged](#lists), 50. Accounts, newest first. Filter `status`: `active` (default), `deactivated` or `all` |
 | `PATCH /admin/users/:id/deactivate` | Admin | Deactivate an attendee or artist, with an optional `reason`. Repeating it changes nothing |
 | `PATCH /admin/users/:id/reactivate` | Admin | Undo that. Needs a `reason`. The person has to log in again |
 

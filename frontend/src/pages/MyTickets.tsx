@@ -1,23 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
 import { tickets } from "../api";
-
-type TicketItem = Awaited<ReturnType<typeof tickets.my>>[number];
+import { LoadMore } from "../components/LoadMore";
+import { usePages } from "../lib/usePages";
 
 export default function MyTickets() {
-  const [list, setList] = useState<TicketItem[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const ac = new AbortController();
-    tickets
-      .my(ac.signal)
-      .then(setList)
-      .catch((err) => {
-        if ((err as { name?: string })?.name !== "AbortError") setList([]);
-      })
-      .finally(() => setLoading(false));
-    return () => ac.abort();
-  }, []);
+  const list = usePages(useCallback((cursor, signal) => tickets.my(cursor, signal), []));
 
   return (
     <>
@@ -25,13 +12,15 @@ export default function MyTickets() {
         <h1>My tickets</h1>
         <p>Every ticket you bought, including refunded ones</p>
       </div>
-      {loading ? (
+      {!list.items && list.error ? (
+        <p role="alert" className="text-sm text-message-error">Your tickets could not be loaded. <button type="button" className="btn btn-secondary btn-sm" onClick={list.reload}>Retry</button></p>
+      ) : !list.items ? (
         <p className="text-muted-foreground">Loading…</p>
-      ) : list.length === 0 ? (
+      ) : list.items.length === 0 ? (
         <p className="text-muted-foreground">No purchased tickets yet.</p>
       ) : (
         <div className="grid">
-          {list.map((t) => (
+          {list.items.map((t) => (
             <div key={t.id} className="card">
               <h3 className="mb-2 font-semibold">{t.event.title || "Concert"}</h3>
               <p className="text-sm text-muted-foreground">
@@ -56,6 +45,7 @@ export default function MyTickets() {
               )}
             </div>
           ))}
+          <LoadMore {...list} label="tickets" />
         </div>
       )}
     </>
