@@ -10,6 +10,8 @@ import { problem } from "../lib/validation.js";
 import { bookedEvent, forCustomer } from "../services/eventView.js";
 import { purchaseReservation } from "../services/bookingService.js";
 
+const ownPage = z.object(paging(RECORDS_PER_PAGE));
+
 export const ticketsRouter = Router();
 
 ticketsRouter.use(authMiddleware);
@@ -19,11 +21,11 @@ ticketsRouter.use(requireEmailVerified);
 
 /** Every ticket the customer ever bought, including refunded ones and those of cancelled events, latest first. */
 ticketsRouter.get("/my", asyncHandler(async (req: AuthRequest, res) => {
-  const parsed = z.object(paging(RECORDS_PER_PAGE)).safeParse(req.query);
+  const parsed = ownPage.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
   const { limit, cursor } = parsed.data;
   const list = await prisma.ticket.findMany({
-    where: { AND: [{ userId: req.user!.userId, status: { in: ["SOLD", "REFUNDED"] } }, beyond("createdAt", "desc", cursor)] },
+    where: beyond({ userId: req.user!.userId, status: { in: ["SOLD", "REFUNDED"] } }, "createdAt", "desc", cursor),
     include: { event: { select: bookedEvent } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1,
   });
   return res.json(toPage(list, limit, (row) => row.createdAt, forCustomer));

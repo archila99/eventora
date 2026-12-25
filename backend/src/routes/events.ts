@@ -28,6 +28,8 @@ const listSchema = z.object({
   status: z.enum(["APPROVED", "CANCELLED"]).default("APPROVED"),
   date: dateFilter, fromDate: dateFilter, ...paging(EVENTS_PER_PAGE),
 }).refine(({ when, status }) => when === "upcoming" || status === "APPROVED", { path: ["status"], message: "Past events that were cancelled are not listed" });
+const ownPage = z.object(paging(RECORDS_PER_PAGE));
+const commentPage = z.object(paging(COMMENTS_PER_PAGE, COMMENTS_PER_PAGE));
 const createEventSchema = z.object({
   locationId: z.string(),
   date: calendarDate,
@@ -72,7 +74,7 @@ eventsRouter.get("/:id", optionalAuth, asyncHandler(async (req: AuthRequest, res
 eventsRouter.get("/:id/comments", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
   const eventId = req.params.id;
   if (!(await mayView(viewer(req), eventId))) return res.status(404).json({ error: "Event not found" });
-  const parsed = z.object(paging(COMMENTS_PER_PAGE, COMMENTS_PER_PAGE)).safeParse(req.query);
+  const parsed = commentPage.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
   return res.json(await commentsFor(viewer(req), eventId, parsed.data));
 }));
@@ -107,7 +109,7 @@ eventsRouter.post("/:id/cancel", artist, asyncHandler(async (req: AuthRequest, r
 }));
 
 eventsRouter.get("/my/requests", artist, asyncHandler(async (req: AuthRequest, res) => {
-  const parsed = z.object(paging(RECORDS_PER_PAGE)).safeParse(req.query);
+  const parsed = ownPage.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
   return res.json(await prisma.$transaction((tx) => artistEvents(tx, req.user!.userId, parsed.data), snapshot));
 }));
