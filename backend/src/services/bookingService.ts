@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { lockActor } from "../lib/locks.js";
-import { authorize, canCancelEvent, canChangeCapacity, canPurchaseReservation, canRefundTicket, canReserveEvent } from "../lib/policy.js";
+import { authorize, canCancelEvent, canChangeCapacity, canPurchaseReservation, canRefundTicket, canReserveEvent, ownsReservation } from "../lib/policy.js";
 import { prisma } from "../lib/prisma.js";
 import { auditLog } from "../lib/audit.js";
 import { BookingError, bookingTransaction, databaseNow, lockEvent } from "../lib/bookingTransaction.js";
@@ -33,8 +33,9 @@ export async function createReservation(eventId: string, userId: string, quantit
     const event = await lockEvent(tx, eventId);
     const now = await databaseNow(tx);
     authorize(canReserveEvent(actor, event, now));
-    const existing = await tx.reservation.findFirst({ where: { eventId, userId, status: "ACTIVE" } });
-    if (existing) throw new BookingError(409, "You already have an active reservation for this event");
+    const existing = await tx.reservation.findFirst({ where: { eventId, userId, status: "ACTIVE" }, include: { event: { select: bookedEvent } } });
+    // It may come from a request whose reply got lost, so the refusal says what is held and until when. Nothing about it changes.
+    if (existing) throw new BookingError(409, "You already have an active reservation for this event", undefined, { code: "RESERVATION_EXISTS", reservation: forCustomer(existing) });
     const userTotal = await tx.ticket.count({ where: { eventId, status: { in: occupied }, OR: [{ userId }, { reservation: { userId } }] } });
     if (userTotal + quantity > MAX_TICKETS_PER_USER_PER_EVENT) {
       throw new BookingError(409, `Maximum ${MAX_TICKETS_PER_USER_PER_EVENT} tickets per user per event. You have ${userTotal} reserved or sold.`);
@@ -50,6 +51,10 @@ export async function createReservation(eventId: string, userId: string, quantit
   });
 }
 
+/**
+ * Buys the tickets of a reservation. Repeating it after it succeeded returns the same tickets, as they are now, and saves nothing:
+ * the reply to the first request may have been lost.
+ */
 export async function purchaseReservation(reservationId: string, userId: string) {
   const candidate = await prisma.reservation.findFirst({ where: { id: reservationId, userId }, select: { eventId: true } });
   if (!candidate) throw new BookingError(404, "Reservation not found or expired");
@@ -58,9 +63,17 @@ export async function purchaseReservation(reservationId: string, userId: string)
     const event = await lockEvent(tx, candidate.eventId);
     const row = await lockReservation(tx, reservationId);
     const now = await databaseNow(tx);
+    const ticketsOf = async () => (await tx.ticket.findMany({ where: { reservationId }, include: { event: { select: bookedEvent } }, orderBy: { id: "asc" } })).map(forCustomer);
+    authorize(ownsReservation(actor, row));
+    // Before the rules for buying: what was bought stays bought after the event has started.
+    if (row.status === "CONVERTED") {
+      const tickets = await ticketsOf();
+      if (tickets.some((t) => t.status === "SOLD")) return { expired: false as const, tickets };
+      throw new BookingError(409, "These tickets were refunded, so they are no longer valid");
+    }
+    if (row.status === "CANCELLED") throw new BookingError(409, "This reservation was cancelled");
     authorize(canPurchaseReservation(actor, row, event, now));
     if (row.status === "EXPIRED") return { expired: true as const };
-    if (row.status !== "ACTIVE") throw new BookingError(409, "This reservation was already used");
     if (row.expiresAt <= now) {
       await expireLocked(tx, row);
       // Return an outcome so expiry and its audit commit. Reject HTTP purchase AFTER commit.
@@ -70,9 +83,9 @@ export async function purchaseReservation(reservationId: string, userId: string)
     if (changed.count !== row.quantity) throw new BookingError(409, "Reservation tickets are inconsistent");
     await tx.reservation.update({ where: { id: reservationId }, data: { status: "CONVERTED" } });
     await tx.verificationCode.deleteMany({ where: { reservationId } });
-    const tickets = await tx.ticket.findMany({ where: { reservationId }, include: { event: { select: bookedEvent } } });
+    const tickets = await ticketsOf();
     await auditLog("PURCHASE", "Reservation", reservationId, userId, { ticketIds: tickets.map(t => t.id) }, tx);
-    return { expired: false as const, tickets: tickets.map(forCustomer) };
+    return { expired: false as const, tickets };
   });
   if (result.expired) throw new BookingError(409, "Reservation has expired");
   return result.tickets;

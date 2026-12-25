@@ -155,7 +155,9 @@ test('D: purchase-first and expiry-first ordering, duplicates, deadline after lo
       await Promise.all([firstOutcome, secondOutcome]); hook = undefined;
       const row = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } });
       assert.equal(row.status, order === 'purchase' ? 'CONVERTED' : 'EXPIRED');
-      assert.equal((await request(f.attendees[0], `/tickets/purchase/${r.id}`, {})).status, 409);
+      // Bought tickets are returned again instead of being sold twice; expired ones can't be bought.
+      const repeated = await request(f.attendees[0], `/tickets/purchase/${r.id}`, {});
+      assert.equal(repeated.status, order === 'purchase' ? 200 : 409); if (order === 'purchase') assert.deepEqual(repeated.body.tickets.map((t: any) => [t.reservationId, t.status]), [[r.id, 'SOLD']]);
       await invariant(f);
     }
   }
@@ -359,4 +361,29 @@ test('API preserves authentication, role, quantity and reservation ownership che
   await prisma.user.update({ where: { id: f.attendees[1].id }, data: { emailVerifiedAt: null } });
   const unverified = await reserve(f, 1);
   assert.equal(unverified.status, 403); assert.equal(unverified.body.code, 'VERIFICATION_REQUIRED');
+});
+
+test('repeating a purchase returns the same tickets, whatever happened in between, and never buys or records anything twice', async () => {
+  const f = await make(5); const [buyer, other] = f.attendees; const r = await createReservation(f.event.id, buyer.id, 2);
+  const buy = (who = buyer) => request(who, `/tickets/purchase/${r.id}`, {}); const ids = (reply: Awaited<ReturnType<typeof buy>>) => reply.body.tickets.map((t: any) => t.id).sort();
+  const all = await Promise.all(Array.from({ length: 8 }, () => buy())); assert.ok(all.every(a => a.status === 200), JSON.stringify(all.map(a => a.body)));
+  for (const reply of all) assert.deepEqual([ids(reply), reply.body.tickets[0].purchasedAt], [ids(all[0]), all[0].body.tickets[0].purchasedAt]); assert.equal(ids(all[0]).length, 2);
+  assert.equal(await prisma.auditLog.count({ where: { action: 'PURCHASE', entityId: r.id } }), 1); assert.equal(await prisma.ticket.count({ where: { eventId: f.event.id } }), 2);
+  const stranger = await buy(other); assert.equal(stranger.status, 404); assert.deepEqual(stranger.body, { error: 'Reservation not found or expired' });
+  // The first reply got lost and the event has begun since: the purchase still counts.
+  await prisma.event.update({ where: { id: f.event.id }, data: { startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 3_600_000) } }); assert.deepEqual(ids(await buy()), ids(all[0]));
+  // Refunded tickets never look valid.
+  await request(f.admin, `/admin/tickets/${ids(all[0])[0]}/refund`, {}); assert.deepEqual((await buy()).body.tickets.map((t: any) => t.status).sort(), ['REFUNDED', 'SOLD']);
+  await request(f.admin, `/admin/tickets/${ids(all[0])[1]}/refund`, {}); const gone = await buy(); assert.equal(gone.status, 409); assert.match(gone.body.error, /refunded/); assert.equal(gone.body.tickets, undefined);
+});
+
+test('a second reservation request describes the first one, unchanged, and only to its owner', async () => {
+  const f = await make(5); const first = await reserve(f, 0, 2); assert.equal(first.status, 201);
+  const again = await reserve(f, 0, 1); assert.equal(again.status, 409); assert.equal(again.body.code, 'RESERVATION_EXISTS');
+  assert.deepEqual([again.body.reservation.id, again.body.reservation.quantity, again.body.reservation.expiresAt, again.body.reservation.status], [first.body.id, 2, first.body.expiresAt, 'ACTIVE']);
+  assert.equal(again.body.reservation.event.id, f.event.id); assert.ok(!('hiddenAt' in again.body.reservation.event));
+  assert.equal((await prisma.reservation.findUniqueOrThrow({ where: { id: first.body.id } })).expiresAt.toISOString(), first.body.expiresAt);
+  const other = await reserve(f, 1, 1); assert.equal(other.status, 201); assert.notEqual(other.body.id, first.body.id);
+  await request(f.admin, `/admin/users/${f.attendees[1].id}/deactivate`, { reason: 'Recovery test' }, 'PATCH'); await assert.rejects(purchaseReservation(other.body.id, f.attendees[1].id), { status: 401 });
+  await prisma.user.update({ where: { id: f.attendees[1].id }, data: { deletedAt: null } }); await assert.rejects(purchaseReservation(other.body.id, f.attendees[1].id), { status: 409, message: 'This reservation was cancelled' });
 });
