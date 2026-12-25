@@ -22,7 +22,7 @@ export default function AdminEvents() {
   const [resizing, setResizing] = useState<AdminEvent | null>(null);
 
   const actions = (e: AdminEvent) => (
-    <div className="flex flex-wrap gap-2 md:w-52">
+    <div className="flex flex-wrap gap-2 md:w-56">
       {e.hiddenAt ? (
         <Button size="sm" variant="secondary" onClick={() => ask({
           title: `Restore “${titleOf(e)}”?`, confirmLabel: "Restore this event", reasonLabel: "Reason, kept in the audit log",

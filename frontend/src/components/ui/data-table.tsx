@@ -31,4 +31,4 @@ export function DataTable<T extends { id: string }>({ label, columns, rows, busy
 }
 
 /** The full ID, which support questions and the search need. */
-export const RecordId = ({ children }: { children: string }) => <span className="mt-0.5 block font-mono text-[0.6875rem] text-muted-foreground">ID {children}</span>;
+export const RecordId = ({ children }: { children: string }) => <span className="mt-0.5 block font-mono md:whitespace-nowrap text-[0.6875rem] text-muted-foreground">ID {children}</span>;
