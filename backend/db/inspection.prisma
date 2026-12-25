@@ -68,6 +68,10 @@ model Event {
   endsAt             DateTime
   cancelledById      String?
   cancellationReason String?
+  hiddenAt            DateTime?
+  hiddenById          String?
+  hiddenReason        String?
+  accountRestrictedAt DateTime?
 
   artist       User           @relation(fields: [artistId], references: [id])
   location     Location       @relation(fields: [locationId], references: [id])

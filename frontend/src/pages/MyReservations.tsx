@@ -90,7 +90,10 @@ export default function MyReservations() {
                       </p>
                     )}
                   </div>
-                  {isActive && !expired && !isPurchasing && (
+                  {isActive && !expired && r.event.unavailable && (
+                    <p className="text-sm text-muted-foreground">This event is not available at the moment, so it can't be bought.</p>
+                  )}
+                  {isActive && !expired && !r.event.unavailable && !isPurchasing && (
                     <button
                       className="btn btn-primary btn-sm"
                       onClick={() => startPurchase(r.id)}

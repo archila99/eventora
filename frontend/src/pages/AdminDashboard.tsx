@@ -5,7 +5,8 @@ import {
   timeSlots,
   users,
 } from "../api";
-import type { AdminEvent } from "../api";
+import type { AdminEvent, AuditEntry } from "../api";
+import { AuditList, HistoryDialog } from "../components/AuditList";
 import { EventStatus } from "../components/events/EventStatus";
 import { ReasonDialog, type ReasonRequest } from "../components/ui/dialog";
 import { hasStarted } from "../lib/dates";
@@ -20,7 +21,7 @@ export default function AdminDashboard() {
   const [slotList, setSlotList] = useState<Awaited<ReturnType<typeof timeSlots.all>>>([]);
   const [resList, setResList] = useState<unknown[]>([]);
   const [purchaseList, setPurchaseList] = useState<unknown[]>([]);
-  const [auditList, setAuditList] = useState<unknown[]>([]);
+  const [auditList, setAuditList] = useState<AuditEntry[]>([]);
   const [userList, setUserList] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "error"; text: string } | null>(null);
@@ -79,6 +80,7 @@ export default function AdminDashboard() {
       return false;
     }
   };
+  const [history, setHistory] = useState<{ title: string; entityType: string; entityId: string } | null>(null);
   const [asking, setAsking] = useState<ReasonRequest | null>(null);
   /** As above, after asking for a reason. Its errors appear in the window. */
   const ask = (request: Omit<ReasonRequest, "onConfirm">, work: (reason: string) => Promise<unknown>, done: string) =>
@@ -105,6 +107,7 @@ export default function AdminDashboard() {
           {message.text}
         </p>
       )}
+      {history && <HistoryDialog {...history} onClose={() => setHistory(null)} />}
       {asking && <ReasonDialog {...asking} onClose={() => setAsking(null)} />}
       <div className="mb-6 flex flex-wrap gap-2">
         {tabs.map((t) => (
@@ -140,8 +143,28 @@ export default function AdminDashboard() {
                         Cancelled by {e.cancelledBy?.name} on {new Date(e.cancelledAt!).toLocaleString()}: {e.cancellationReason} {e.tickets.refunded} tickets refunded (simulated).
                       </p>
                     )}
+                    {e.hiddenAt && (
+                      <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                        Hidden by {e.hiddenBy?.name} on {new Date(e.hiddenAt).toLocaleString()}: {e.hiddenReason}
+                      </p>
+                    )}
+                    {e.accountRestrictedAt && (
+                      <p className="mt-1.5 text-sm text-muted-foreground">Hidden while the artist's account is deactivated. Restoring the event does not change this.</p>
+                    )}
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+                    {e.hiddenAt ? (
+                      <button className="btn btn-secondary btn-sm" onClick={() => ask({
+                        title: `Restore “${e.title || "Concert"}”?`, confirmLabel: "Restore this event", reasonLabel: "Reason, kept in the audit log",
+                        explanation: e.status === "CANCELLED" ? "The public will see its page again. It stays cancelled." : "The public will see it again. Booking continues if it has not started yet.",
+                      }, (reason) => admin.restoreEvent(e.id, reason), "Event restored")}>Restore</button>
+                    ) : (
+                      <button className="btn btn-secondary btn-sm" onClick={() => ask({
+                        title: `Hide “${e.title || "Concert"}”?`, danger: true, confirmLabel: "Hide this event", reasonLabel: "Reason, shown to the artist",
+                        explanation: "Only you and the artist will see it, and booking pauses. Sold tickets stay valid. You can restore it at any time.",
+                      }, (reason) => admin.hideEvent(e.id, reason), "Event hidden")}>Hide</button>
+                    )}
+                    <button className="btn btn-secondary btn-sm" onClick={() => setHistory({ title: `History of “${e.title || "Concert"}”`, entityType: "Event", entityId: e.id })}>History</button>
                     {e.status === "APPROVED" && !hasStarted(e) && (
                       <button className="btn btn-danger btn-sm" onClick={() => ask({
                         title: `Cancel “${e.title || "Concert"}”?`, danger: true, confirmLabel: "Cancel this event", reasonLabel: "Reason, shown to the artist and ticket holders",
@@ -357,7 +380,7 @@ export default function AdminDashboard() {
       {tab === "audit" && (
         loading ? <p className="text-muted-foreground">Loading…</p> : (
           <div className="card">
-            <pre style={{ margin: 0, fontSize: "0.8rem", overflow: "auto" }}>{JSON.stringify(auditList, null, 2)}</pre>
+            <AuditList entries={auditList} />
           </div>
         )
       )}

@@ -1,20 +1,15 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { Router } from "express";
-import path from "path";
-import { fileURLToPath } from "url";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { problem } from "../lib/validation.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const uploadsDir = path.join(__dirname, "..", "..", "uploads");
-import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
-import { streamGcsImageToResponse } from "../lib/storage.js";
+import { authMiddleware, optionalAuth, requireRole, viewer, type AuthRequest } from "../middleware/auth.js";
+import { UPLOADS } from "../lib/storage.js";
 import { Role } from "../types.js";
 import { createComment, deleteComment } from "../services/commentService.js";
 import { cancelEvent } from "../services/bookingService.js";
 import { editEvent, publishEvent } from "../services/eventService.js";
-import { artistEvents, publicEvent, publicEvents } from "../services/eventView.js";
+import { artistEvents, eventFor, mayView, publicEvents } from "../services/eventView.js";
 import { MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../constants.js";
 import { parseReason } from "../lib/reason.js";
 
@@ -49,37 +44,22 @@ eventsRouter.get("/", asyncHandler(async (req, res) => {
   return res.json(await prisma.$transaction((tx) => publicEvents(tx, where), snapshot));
 }));
 
-eventsRouter.get("/:id/image", asyncHandler(async (req, res, next) => {
-  try {
-    const event = await prisma.event.findUnique({
-      where: { id: req.params.id },
-      select: { imageUrl: true },
-    });
-    if (!event?.imageUrl) return res.status(404).end();
-    const streamed = await streamGcsImageToResponse(event.imageUrl, res);
-    if (streamed) return;
-    if (event.imageUrl.startsWith("/api/uploads/")) {
-      const filename = event.imageUrl.replace(/^\/api\/uploads\//, "");
-      if (!filename || filename.includes("..")) return res.status(404).end();
-      return res.sendFile(filename, { root: uploadsDir }, (err) => {
-        if (err && !res.headersSent) res.status(404).end();
-      });
-    }
-    return res.status(404).end();
-  } catch (e) {
-    next(e);
-  }
+/** Uploaded images of older events. They follow the same rule as the event itself. */
+eventsRouter.get("/:id/image", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
+  const event = await mayView(viewer(req), req.params.id) && await prisma.event.findUnique({ where: { id: req.params.id }, select: { imageUrl: true } });
+  if (!event || !event.imageUrl?.startsWith(UPLOADS)) return res.status(404).end();
+  // sendFile refuses names that lead outside the folder.
+  return res.sendFile(event.imageUrl.slice(UPLOADS.length), { root: req.app.locals.uploadsDir }, (err) => { if (err && !res.headersSent) res.status(404).end(); });
 }));
 
-eventsRouter.get("/:id", asyncHandler(async (req, res) => {
-  const event = await prisma.$transaction((tx) => publicEvent(tx, req.params.id), snapshot);
+eventsRouter.get("/:id", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
+  const event = await prisma.$transaction((tx) => eventFor(tx, viewer(req), req.params.id), snapshot);
   return event ? res.json(event) : res.status(404).json({ error: "Event not found" });
 }));
 
-eventsRouter.get("/:id/comments", asyncHandler(async (req, res) => {
+eventsRouter.get("/:id/comments", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
   const eventId = req.params.id;
-  const event = await prisma.event.findUnique({ where: { id: eventId }, select: { id: true } });
-  if (!event) return res.status(404).json({ error: "Event not found" });
+  if (!(await mayView(viewer(req), eventId))) return res.status(404).json({ error: "Event not found" });
 
   const list = await prisma.eventComment.findMany({
     where: { eventId },

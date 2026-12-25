@@ -45,8 +45,8 @@ export function createApp({ uploadsDir, frontendDir }: CreateAppOptions) {
   // Our frontend never compresses request bodies, and body-parser has had security problems when unpacking them.
   app.use(express.json({ reviver: rejectNulInJson, inflate: false }));
 
-  // Static endpoint for legacy local uploads (no new uploads are accepted)
-  app.use("/api/uploads", express.static(uploadsDir));
+  // Images uploaded for older events. Served only through their event, which may be hidden.
+  app.locals.uploadsDir = uploadsDir;
 
   // Main API router
   app.use("/api", noStore, apiRouter);

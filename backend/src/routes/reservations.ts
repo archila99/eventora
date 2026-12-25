@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { Role } from "../types.js";
 import { authMiddleware, requireEmailVerified, requireRole, type AuthRequest } from "../middleware/auth.js";
-import { bookedEvent } from "../services/eventView.js";
+import { bookedEvent, forCustomer } from "../services/eventView.js";
 import { createReservation } from "../services/bookingService.js";
 import { MAX_TICKETS_PER_USER_PER_EVENT, MIN_TICKETS_PER_RESERVATION } from "../constants.js";
 
@@ -21,9 +21,10 @@ reservationsRouter.use(requireRole(Role.USER));
 reservationsRouter.use(requireEmailVerified);
 
 reservationsRouter.get("/my", asyncHandler(async (req: AuthRequest, res) => {
-  return res.json(await prisma.reservation.findMany({
+  const list = await prisma.reservation.findMany({
     where: { userId: req.user!.userId }, include: { event: { select: bookedEvent } }, orderBy: { createdAt: "desc" },
-  }));
+  });
+  return res.json(list.map(forCustomer));
 }));
 
 reservationsRouter.post("/", asyncHandler(async (req: express.Request & { user?: { userId: string } }, res) => {
@@ -51,5 +52,5 @@ reservationsRouter.get("/:id", asyncHandler(async (req: express.Request & { user
     include: { event: { select: bookedEvent }, tickets: true },
   });
   if (!r) return res.status(404).json({ error: "Reservation not found" });
-  return res.json(r);
+  return res.json(forCustomer(r));
 }));

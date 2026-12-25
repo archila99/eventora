@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
+import type { Actor } from "../lib/policy.js";
 import { sessionToken } from "../lib/sessionCookie.js";
 import { findSession, type SessionUser } from "../services/sessionService.js";
 
@@ -17,6 +18,17 @@ export const authMiddleware = asyncHandler(async (req: AuthRequest, res, next) =
   req.user = user;
   next();
 });
+
+/** For public pages that show more to some people: knows who is asking, if anyone. */
+export const optionalAuth = asyncHandler(async (req: AuthRequest, _res, next) => {
+  const token = sessionToken(req);
+  req.user = (token && (await findSession(token))) || undefined;
+  next();
+});
+
+/** The signed-in person as the policy functions see them. */
+export const viewer = ({ user }: AuthRequest): Actor | null =>
+  user ? { id: user.userId, role: user.role, active: true, verified: !!user.emailVerifiedAt } : null;
 
 /** Use after authMiddleware. Returns 403 with VERIFICATION_REQUIRED if user has not verified email. */
 export function requireEmailVerified(req: AuthRequest, res: Response, next: NextFunction) {
