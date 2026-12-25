@@ -4,6 +4,7 @@ import { EVENT_IMAGES } from "../constants/eventImages.js";
 import { auditLog, difference } from "../lib/audit.js";
 import { bookingTransaction, databaseNow, lockEvent } from "../lib/bookingTransaction.js";
 import { eventTimes } from "../lib/eventTime.js";
+import { prisma } from "../lib/prisma.js";
 import { lockActor, lockActorExclusively } from "../lib/locks.js";
 import { authorize, canEditEvent, canPublishEvent } from "../lib/policy.js";
 import { RequestError } from "../lib/requestError.js";
@@ -18,9 +19,12 @@ export type NewEvent = {
 
 function checkedImage(url: string | undefined): string {
   const image = url?.trim() ?? "";
-  if (!(EVENT_IMAGES as readonly string[]).includes(image)) throw new RequestError(400, "Invalid image selection");
+  if (!(EVENT_IMAGES as readonly string[]).includes(image)) throw refused("imageUrl", 400, "Invalid image selection");
   return image;
 }
+
+/** A refusal that a form can show next to the field it is about. */
+const refused = (field: keyof NewEvent, status: number, message: string) => new RequestError(status, message, undefined, { field });
 
 /** Prisma has no error code for exclusion constraints, only PostgreSQL's message. */
 const broke = (error: unknown, constraint: string) => error instanceof Error && error.message.includes(constraint);
@@ -36,15 +40,15 @@ export async function publishEvent(artistId: string, input: NewEvent) {
     // These locks also keep the venue and slot as they are until the event is saved.
     const [location] = await tx.$queryRaw<Array<{ maxCapacity: number; isActive: boolean }>>`
       SELECT "maxCapacity", "isActive" FROM "Location" WHERE id = ${locationId} FOR NO KEY UPDATE`;
-    if (!location?.isActive) throw new RequestError(400, "Location not found or inactive");
-    if (capacity > location.maxCapacity) throw new RequestError(400, "Event capacity exceeds location maximum");
+    if (!location?.isActive) throw refused("locationId", 400, "Location not found or inactive");
+    if (capacity > location.maxCapacity) throw refused("capacity", 400, "Event capacity exceeds location maximum");
     const [slot] = await tx.$queryRaw<Array<{ startTime: string; endTime: string; isActive: boolean }>>`
       SELECT "startTime", "endTime", "isActive" FROM "TimeSlot" WHERE id = ${timeSlotId} FOR SHARE`;
-    if (!slot?.isActive) throw new RequestError(400, "Time slot not found or inactive");
+    if (!slot?.isActive) throw refused("timeSlotId", 400, "Time slot not found or inactive");
     const { startsAt, endsAt } = eventTimes(date, slot.startTime, slot.endTime);
     const now = await databaseNow(tx);
-    if (startsAt <= now) throw new RequestError(400, "Event must be in the future. Select a date and time slot from the current time onward.");
-    if (startsAt.getTime() > now.getTime() + limits.daysAhead * DAY) throw new RequestError(400, `Events can be at most ${limits.daysAhead} days ahead`);
+    if (startsAt <= now) throw refused("timeSlotId", 400, "Event must be in the future. Select a date and time slot from the current time onward.");
+    if (startsAt.getTime() > now.getTime() + limits.daysAhead * DAY) throw refused("date", 400, `Events can be at most ${limits.daysAhead} days ahead`);
     await enforceLimits(tx, artistId, locationId, now);
     const event = await tx.event.create({
       data: { artistId, locationId, timeSlotId, date, startsAt, endsAt, capacity, title: input.title || null, description: input.description || null, imageUrl, status: "APPROVED" },
@@ -54,9 +58,46 @@ export async function publishEvent(artistId: string, input: NewEvent) {
     return eventFor(tx, actor, event.id);
   }).catch((error) => {
     // The database rules decide, so that nothing can slip in between a check and the save.
-    if (broke(error, "Event_artist_free")) throw new RequestError(409, "You already have an event at that time.");
-    if (broke(error, "Event_venue_free")) throw new RequestError(409, "This location is already taken at that time. Choose another date or time slot.");
+    if (broke(error, "Event_artist_free")) throw refused("timeSlotId", 409, "You already have an event at that time.");
+    if (broke(error, "Event_venue_free")) throw refused("timeSlotId", 409, "This location is already taken at that time. Choose another date or time slot.");
     throw error;
+  });
+}
+
+/**
+ * The time slots for a new event at this venue on this date, and why some can't be used. Only advice for the form: publishing
+ * checks everything again. It tells that the venue is taken, but not by what, because that event may be hidden.
+ */
+export async function slotsFor(artistId: string, locationId: string, date: string) {
+  const location = await prisma.location.findUnique({ where: { id: locationId }, select: { isActive: true } });
+  if (!location?.isActive) throw refused("locationId", 400, "Location not found or inactive");
+  const now = await databaseNow(prisma);
+  const slots = (await prisma.timeSlot.findMany({ where: { isActive: true }, select: { id: true, name: true, startTime: true, endTime: true }, orderBy: [{ startTime: "asc" }, { id: "asc" }] })).map((slot) => {
+    try {
+      return { slot, times: eventTimes(date, slot.startTime, slot.endTime) };
+    } catch (error) {
+      if (error instanceof RequestError) return { slot, times: null };
+      throw error;
+    }
+  });
+  const all = slots.flatMap(({ times }) => (times ? [times] : []));
+  const taken = all.length ? await prisma.event.findMany({
+    where: {
+      status: "APPROVED", OR: [{ locationId }, { artistId }],
+      startsAt: { lt: new Date(Math.max(...all.map((t) => t.endsAt.getTime()))) }, endsAt: { gt: new Date(Math.min(...all.map((t) => t.startsAt.getTime()))) },
+    },
+    select: { artistId: true, startsAt: true, endsAt: true },
+  }) : [];
+  return slots.map(({ slot, times }) => {
+    const reason = (() => {
+      if (!times) return "The clocks change that night";
+      if (times.startsAt <= now) return "This time has passed";
+      if (times.startsAt.getTime() > now.getTime() + limits.daysAhead * DAY) return `More than ${limits.daysAhead} days ahead`;
+      const overlapping = taken.filter((e) => e.startsAt < times.endsAt && e.endsAt > times.startsAt);
+      if (overlapping.some((e) => e.artistId === artistId)) return "You have an event at this time";
+      return overlapping.length ? "The venue is taken" : null;
+    })();
+    return { ...slot, available: reason === null, reason };
   });
 }
 

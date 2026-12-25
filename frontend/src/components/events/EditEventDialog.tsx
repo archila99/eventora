@@ -1,27 +1,30 @@
 import { useId, useState } from "react";
 import { events, type OwnEvent } from "../../api";
-import { MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE } from "../../lib/limits";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
-import { Input } from "../ui/input";
-import { Textarea } from "../ui/textarea";
-import { ImagePicker } from "./ImagePicker";
+import { EventTextFields, titleProblem } from "./EventTextFields";
+import { ImageField } from "./ImageField";
 
 export function EditEventDialog({ event, onSaved, onClose }: { event: OwnEvent; onSaved: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(event.title ?? "");
   const [description, setDescription] = useState(event.description ?? "");
   const [imageUrl, setImageUrl] = useState(event.imageUrl ?? "");
   const [error, setError] = useState("");
+  const [titleError, setTitleError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const id = useId();
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    const missing = titleProblem(title);
+    setTitleError(missing);
+    if (missing) return document.getElementById(`${id}-title`)?.focus();
     setBusy(true);
     setError("");
     try {
       // An older event can have no image, or one that is no longer offered. Only send a new choice.
-      await events.edit(event.id, { title, description, ...(imageUrl && imageUrl !== event.imageUrl ? { imageUrl } : {}) });
+      await events.edit(event.id, { title: title.trim(), description: description.trim(), ...(imageUrl && imageUrl !== event.imageUrl ? { imageUrl } : {}) });
       onSaved();
       onClose();
     } catch (err) {
@@ -32,19 +35,12 @@ export function EditEventDialog({ event, onSaved, onClose }: { event: OwnEvent; 
 
   return (
     <Dialog title="Edit event" onClose={onClose}>
-      <form onSubmit={save} className="space-y-4">
+      <form noValidate onSubmit={save} className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          The date, venue and time can't be changed, because people may already have tickets. To change them, cancel this event and post a new one.
+          The venue, date, time and capacity can't be changed, because people may already have tickets. For another venue, date or time, cancel this event and create a new one.
         </p>
-        <div className="form-group">
-          <label htmlFor={`${id}-title`}>Title</label>
-          <Input id={`${id}-title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={MAX_EVENT_TITLE} />
-        </div>
-        <div className="form-group">
-          <label htmlFor={`${id}-description`}>Description</label>
-          <Textarea id={`${id}-description`} value={description} onChange={(e) => setDescription(e.target.value)} rows={4} maxLength={MAX_EVENT_DESCRIPTION} />
-        </div>
-        <ImagePicker value={imageUrl} onChange={setImageUrl} />
+        <EventTextFields id={id} title={title} description={description} titleError={titleError} onTitle={(t) => { setTitle(t); setTitleError(undefined); }} onDescription={setDescription} />
+        <ImageField id={`${id}-image`} value={imageUrl} onChange={setImageUrl} />
         {error && <p role="alert" className="text-sm text-message-error">{error}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>

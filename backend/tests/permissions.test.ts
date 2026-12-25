@@ -55,7 +55,7 @@ const ROWS: Row[] = [
   ['GET /locations', everyone(200)], ['GET /locations/all', onlyAdmin()], ['GET /locations/:id', everyone(200), w => `/locations/${w.f.location.id}`],
   ['POST /locations', onlyAdmin(201), undefined, w => ({ name: w.f.prefix, maxCapacity: 5 })],
   ['PATCH /locations/:id', onlyAdmin(), w => `/locations/${w.f.location.id}`, () => ({ maxCapacity: 90 })], ['DELETE /locations/:id', onlyAdmin(204), w => `/locations/${w.f.location.id}`],
-  ['GET /time-slots', everyone(200)], ['GET /time-slots/all', onlyAdmin()], ['GET /time-slots/:id', everyone(200), w => `/time-slots/${w.f.slot.id}`],
+  ['GET /time-slots', everyone(200)], ['GET /time-slots/all', onlyAdmin()], ['GET /time-slots/available', [401, 403, 403, 200, 200, 403, 401], w => `/time-slots/available?locationId=${w.f.location.id}&date=${w.f.freeDate(5)}`], ['GET /time-slots/:id', everyone(200), w => `/time-slots/${w.f.slot.id}`],
   ['POST /time-slots', onlyAdmin(201), undefined, w => ({ name: w.f.prefix, startTime: '10:00', endTime: '11:00' })],
   ['PATCH /time-slots/:id', onlyAdmin(), w => `/time-slots/${w.f.slot.id}`, () => ({ isActive: false })], ['DELETE /time-slots/:id', onlyAdmin(204), w => `/time-slots/${w.f.slot.id}`],
 

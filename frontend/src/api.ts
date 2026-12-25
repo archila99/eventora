@@ -118,7 +118,19 @@ export const locations = {
   deactivate: (id: string) => api("/locations/" + id, { method: "DELETE" }),
 };
 
+/** A time slot for a new event, and why it can't be used, if so. */
+export interface OfferedSlot {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  available: boolean;
+  reason: string | null;
+}
+
 export const timeSlots = {
+  available: (locationId: string, date: string, signal?: AbortSignal) =>
+    api<OfferedSlot[]>("/time-slots/available" + query({ locationId, date }), signal ? { signal } : {}),
   list: (signal?: AbortSignal) =>
     api<Array<{ id: string; name: string; startTime: string; endTime: string }>>("/time-slots", signal ? { signal } : {}),
   all: () =>
