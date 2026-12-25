@@ -74,7 +74,7 @@ export default function MyReservations() {
                       {r.quantity} ticket(s){isActive && <> · Expires {new Date(r.expiresAt).toLocaleString()}</>}
                     </p>
                     <span className={"badge " + (isActive && !expired ? "badge-active" : "badge-expired")}>
-                      {r.status}
+                      {expired ? "EXPIRED" : r.status}
                     </span>
                     {r.event.status === "CANCELLED" && (
                       <p className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">

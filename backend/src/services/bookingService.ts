@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { lockActor } from "../lib/locks.js";
 import { authorize, canCancelEvent, canChangeCapacity, canPurchaseReservation, canRefundTicket, canReserveEvent, ownsReservation } from "../lib/policy.js";
-import { prisma } from "../lib/prisma.js";
+import { prisma, utc } from "../lib/prisma.js";
 import { auditLog } from "../lib/audit.js";
 import { BookingError, bookingTransaction, databaseNow, lockEvent } from "../lib/bookingTransaction.js";
 import { bookedEvent, forCustomer } from "./eventView.js";
@@ -24,6 +24,18 @@ async function expireLocked(tx: Prisma.TransactionClient, row: { id: string; use
   await auditLog("RESERVATION_EXPIRED", "Reservation", row.id, row.userId, undefined, tx);
 }
 
+/**
+ * Expires holds of a locked event whose time ran out, those of `firstUserId` first. Returns how many. Each holds at least one
+ * ticket, so a few are enough to know whether one more reservation fits; the job does the rest.
+ */
+async function expireDue(tx: Prisma.TransactionClient, eventId: string, now: Date, limit: number, firstUserId = "") {
+  const due = await tx.$queryRaw<Array<{ id: string; userId: string }>>`
+    SELECT id, "userId" FROM "Reservation" WHERE "eventId" = ${eventId} AND status = 'ACTIVE' AND "expiresAt" <= ${utc(now)}
+    ORDER BY ("userId" = ${firstUserId}) DESC, "expiresAt", id LIMIT ${limit} FOR UPDATE`;
+  for (const row of due) await expireLocked(tx, row);
+  return due.length;
+}
+
 export async function createReservation(eventId: string, userId: string, quantity: number) {
   if (!Number.isInteger(quantity) || quantity < MIN_TICKETS_PER_RESERVATION || quantity > MAX_TICKETS_PER_USER_PER_EVENT) {
     throw new BookingError(400, "Quantity must be one or two tickets");
@@ -33,6 +45,7 @@ export async function createReservation(eventId: string, userId: string, quantit
     const event = await lockEvent(tx, eventId);
     const now = await databaseNow(tx);
     authorize(canReserveEvent(actor, event, now));
+    await expireDue(tx, eventId, now, 10, userId);
     const existing = await tx.reservation.findFirst({ where: { eventId, userId, status: "ACTIVE" }, include: { event: { select: bookedEvent } } });
     // It may come from a request whose reply got lost, so the refusal says what is held and until when. Nothing about it changes.
     if (existing) throw new BookingError(409, "You already have an active reservation for this event", undefined, { code: "RESERVATION_EXISTS", reservation: forCustomer(existing) });
@@ -99,6 +112,14 @@ export async function expireReservation(id: string, eventId: string): Promise<bo
     if (row.expiresAt > await databaseNow(tx)) return false;
     await expireLocked(tx, row);
     return true;
+  });
+}
+
+/** One step of the job. Returns how many holds expired, or null when somebody else is using the event at the moment. */
+export async function expireDueOf(eventId: string, limit: number): Promise<number | null> {
+  return bookingTransaction(async tx => {
+    const [free] = await tx.$queryRaw<unknown[]>`SELECT id FROM "Event" WHERE id = ${eventId} FOR UPDATE SKIP LOCKED`;
+    return free ? expireDue(tx, eventId, await databaseNow(tx), limit) : null;
   });
 }
 

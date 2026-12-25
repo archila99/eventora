@@ -212,10 +212,12 @@ test('F: expiry workers versus new reservation, both lock orders', async t => {
       await control.entered;
       const second = order === 'expiry' ? reserve(f, 1) : expireReservation(old.id, f.event.id);
       await control.contended;
-      control.release(); await Promise.all([first, second]); hook = undefined;
+      control.release(); const outcomes = await Promise.all([first, second]); hook = undefined;
+      // Whoever comes first expires the old hold, so the new customer gets the ticket in both orders.
+      assert.equal((outcomes[order === 'expiry' ? 1 : 0] as { status: number }).status, 201);
       const repeated = await Promise.all([expireReservations(), expireReservations()]);
       assert.deepEqual(repeated, [0, 0]);
-      if (order === 'reservation') assert.equal((await reserve(f, 1)).status, 201);
+      if (order === 'reservation') { const again = await reserve(f, 1); assert.equal(again.status, 409); assert.equal(again.body.code, 'RESERVATION_EXISTS'); }
       assert.equal(await prisma.ticket.count({ where: { eventId: f.event.id, status: 'RESERVED' } }), 1);
       await invariant(f);
     }
@@ -386,4 +388,49 @@ test('a second reservation request describes the first one, unchanged, and only 
   const other = await reserve(f, 1, 1); assert.equal(other.status, 201); assert.notEqual(other.body.id, first.body.id);
   await request(f.admin, `/admin/users/${f.attendees[1].id}/deactivate`, { reason: 'Recovery test' }, 'PATCH'); await assert.rejects(purchaseReservation(other.body.id, f.attendees[1].id), { status: 401 });
   await prisma.user.update({ where: { id: f.attendees[1].id }, data: { deletedAt: null } }); await assert.rejects(purchaseReservation(other.body.id, f.attendees[1].id), { status: 409, message: 'This reservation was cancelled' });
+});
+
+const overdue = (where: Prisma.ReservationWhereInput) => prisma.reservation.updateMany({ where, data: { expiresAt: new Date(Date.now() - 1000) } });
+const available = async (f: Awaited<ReturnType<typeof make>>) => (await (await fetch(`${base}/events/${f.event.id}`)).json() as { available: number }).available;
+
+test('holds that ran out block nobody, although the job has not run', async () => {
+  const f = await make(4, 3); const [own, other] = [await createReservation(f.event.id, f.attendees[0].id, 2), await createReservation(f.event.id, f.attendees[1].id, 2)];
+  assert.equal(await available(f), 0); assert.equal((await reserve(f, 2, 2)).status, 409); await overdue({ eventId: f.event.id });
+  assert.equal(await available(f), 4, 'shown as free'); assert.equal((await reserve(f, 0, 2)).status, 201, 'the same customer again'); assert.equal((await reserve(f, 2, 2)).status, 201);
+  assert.deepEqual((await prisma.reservation.findMany({ where: { id: { in: [own.id, other.id] } } })).map(r => r.status), ['EXPIRED', 'EXPIRED']);
+  assert.equal(await available(f), 0); assert.equal((await reserve(f, 1, 1)).status, 409); assert.equal(await expireReservations(), 0);
+});
+
+test('the job catches up with everything after an interruption, and an event in use delays no other', { timeout: 30000 }, async () => {
+  const [busy, many] = [await make(5, 2), await make(60, 60)];
+  for (const f of [busy, many]) { for (const a of f.attendees) await createReservation(f.event.id, a.id, 1); await overdue({ eventId: f.event.id }); }
+  // Told to stop, as by a restart: it ends between two steps, and what it did is complete.
+  const stop = new AbortController(); hook = async (params, next) => { if (params.model === 'AuditLog') stop.abort(); return next(params); };
+  const before = await expireReservations(stop.signal); hook = undefined; assert.ok(before > 0 && before < 60, String(before)); await invariant(many); await invariant(busy);
+  const held = deferred(); const release = deferred();
+  const holder = prisma.$transaction(async tx => { await tx.$queryRaw`SELECT id FROM "Event" WHERE id = ${busy.event.id} FOR UPDATE`; held.resolve(); await release.promise; }, { timeout: 20000 });
+  await held.promise; const left = await prisma.reservation.count({ where: { eventId: busy.event.id, status: 'ACTIVE' } }); const started = Date.now();
+  const during = await Promise.all([expireReservations(), expireReservations()]); assert.ok(Date.now() - started < 1900, 'did not wait for the lock');
+  await invariant(many); release.resolve(); await holder;
+  const after = await expireReservations(); assert.ok(after >= left); assert.equal(before + during[0] + during[1] + after, 62, 'each exactly once');
+  assert.equal(await prisma.reservation.count({ where: { eventId: { in: [busy.event.id, many.event.id] }, status: 'EXPIRED' } }), 62);
+});
+
+test('one reservation that cannot be expired holds up no other', async () => {
+  const f = await make(5, 3); const all: Array<{ id: string }> = []; for (const a of f.attendees) all.push(await createReservation(f.event.id, a.id, 1)); await overdue({ eventId: f.event.id });
+  hook = async (params, next) => { if (params.model === 'AuditLog' && params.args.data?.entityId === all[0].id) throw new Error('CONTROLLED_JOB_FAILURE'); return next(params); };
+  assert.equal(await expireReservations(), 2); hook = undefined; assert.equal((await prisma.reservation.findUniqueOrThrow({ where: { id: all[0].id } })).status, 'ACTIVE'); assert.equal(await expireReservations(), 1);
+});
+
+test('a hold that runs out while its event is cancelled or its owner deactivated ends exactly once', { timeout: 20000 }, async () => {
+  for (const end of ['cancel', 'deactivate'] as const) for (const order of ['expiry', 'end'] as const) {
+    const f = await make(5); const r = await createReservation(f.event.id, f.attendees[0].id, 1); await overdue({ id: r.id });
+    const finish = () => end === 'cancel' ? request(f.admin, `/admin/events/${f.event.id}/cancel`, { reason: 'Expiry race' }) : request(f.admin, `/admin/users/${f.attendees[0].id}/deactivate`, { reason: 'Expiry race' }, 'PATCH');
+    // The first change stops just before its audit record, holding all its locks.
+    const entered = deferred(); const release = deferred(); let used = false;
+    hook = async (params, next) => { if (!used && params.model === 'AuditLog') { used = true; entered.resolve(); await release.promise; } return next(params); };
+    const [first, second] = order === 'expiry' ? [() => expireReservation(r.id, f.event.id), finish] : [finish, () => expireReservation(r.id, f.event.id)];
+    const a = first(); await entered.promise; const b = second(); await new Promise(resolve => setTimeout(resolve, 100)); release.resolve(); await Promise.all([a, b]); hook = undefined;
+    assert.equal((await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).status, 'EXPIRED', `${end} ${order}`); await invariant(f);
+  }
 });
