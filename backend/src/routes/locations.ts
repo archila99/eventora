@@ -3,11 +3,12 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { problem } from "../lib/validation.js";
-import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
+import { MAX_NAME, MAX_VENUE_CAPACITY } from "../constants.js";
+import { authMiddleware, optionalAuth, requireRole, type AuthRequest } from "../middleware/auth.js";
 import { Role } from "../types.js";
 import { createLocation, updateLocation } from "../services/venueService.js";
 
-const createSchema = z.object({ name: z.string().min(1), maxCapacity: z.number().int().positive() });
+const createSchema = z.object({ name: z.string().trim().min(1).max(MAX_NAME), maxCapacity: z.number().int().positive().max(MAX_VENUE_CAPACITY) });
 const updateSchema = createSchema.partial().extend({ isActive: z.boolean().optional() });
 
 export const locationsRouter = Router();
@@ -25,9 +26,10 @@ locationsRouter.get("/all", authMiddleware, requireRole(Role.ADMIN), asyncHandle
   return res.json(list);
 }));
 
-locationsRouter.get("/:id", asyncHandler(async (req, res) => {
+/** One that is no longer offered is only for administrators. */
+locationsRouter.get("/:id", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
   const loc = await prisma.location.findUnique({ where: { id: req.params.id } });
-  if (!loc) return res.status(404).json({ error: "Location not found" });
+  if (!loc || !loc.isActive && req.user?.role !== Role.ADMIN) return res.status(404).json({ error: "Location not found" });
   return res.json(loc);
 }));
 

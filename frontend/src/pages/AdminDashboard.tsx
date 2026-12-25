@@ -231,6 +231,7 @@ export default function AdminDashboard() {
                 <label>Name</label>
                 <input
                   value={locForm.name}
+                  maxLength={100}
                   onChange={(e) => setLocForm((f) => ({ ...f, name: e.target.value }))}
                   required
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -295,6 +296,7 @@ export default function AdminDashboard() {
                 <label>Name</label>
                 <input
                   value={slotForm.name}
+                  maxLength={100}
                   onChange={(e) => setSlotForm((f) => ({ ...f, name: e.target.value }))}
                   required
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

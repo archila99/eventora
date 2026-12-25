@@ -10,12 +10,14 @@ export const RUNTIME_PRIVILEGES: Record<string, string> = {
   PasswordResetToken: "SELECT, INSERT, UPDATE, DELETE",
   AuthThrottle: "SELECT, INSERT, UPDATE, DELETE",
   Session: "SELECT, INSERT, UPDATE, DELETE",
+  // Business records only change state. Nothing in the application deletes them.
   Location: "SELECT, INSERT, UPDATE",
   TimeSlot: "SELECT, INSERT, UPDATE",
-  Event: "SELECT, INSERT, UPDATE, DELETE",
-  EventComment: "SELECT, INSERT, UPDATE, DELETE",
-  Reservation: "SELECT, INSERT, UPDATE, DELETE",
-  Ticket: "SELECT, INSERT, UPDATE, DELETE",
+  Event: "SELECT, INSERT, UPDATE",
+  EventComment: "SELECT, INSERT, UPDATE",
+  Reservation: "SELECT, INSERT, UPDATE",
+  Ticket: "SELECT, INSERT, UPDATE",
+  // No longer created. Bookings made by an older version may still have one, which goes with the hold.
   VerificationCode: "SELECT, INSERT, UPDATE, DELETE",
   // Append-only: the application can never rewrite its own history.
   AuditLog: "SELECT, INSERT",
