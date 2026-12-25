@@ -73,7 +73,7 @@ test('logs contain no address, code, key or provider text', async () => {
   replies = [{ status: 200, body: { id: `${message.to}\nforged line` } }]; assert.equal((await send()).ok, true);
   assert.ok(logged.length > 10);
   for (const line of logged) assert.ok(![message.to, '482915', apiKey, 'forged', 'about', '\n'].some(value => line.includes(value)), line);
-  assert.ok(logged.some(line => /^\[email\] verificationCode failed: quota \(429 daily_quota_exceeded\) in \d+ ms$/.test(line)));
+  assert.ok(logged.some(line => /^\[email_failed\] template=verificationCode reason=quota detail=429 daily_quota_exceeded ms=\d+$/.test(line)));
 });
 
 test('every template renders its values in both formats and escapes them', () => {

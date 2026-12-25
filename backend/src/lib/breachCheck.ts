@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { log } from "./log.js";
 import { config } from "../config/env.js";
 import { passwordProblem } from "./password.js";
 
@@ -22,7 +23,7 @@ export async function isBreached(password: string): Promise<boolean> {
       return suffix === hash.slice(5) && Number(count) > 0;
     });
   } catch {
-    console.error("[password] leak check unavailable; the other rules still applied");
+    log("warn", "leaked_password_check_unavailable");
     return false;
   }
 }

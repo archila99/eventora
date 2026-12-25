@@ -1,6 +1,9 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { Router } from "express";
+import { runtimeAccessProblem } from "../db/runtimeRole.js";
+import { describe, log } from "../lib/log.js";
 import { prisma } from "../lib/prisma.js";
+import { isStopping } from "../lib/shutdown.js";
 import { authRouter } from "./auth.js";
 import { usersRouter } from "./users.js";
 import { locationsRouter } from "./locations.js";
@@ -21,15 +24,24 @@ apiRouter.use("/reservations", reservationsRouter);
 apiRouter.use("/tickets", ticketsRouter);
 apiRouter.use("/admin", adminRouter);
 
+/** Liveness. A failing database must not make anyone restart a healthy process. */
 apiRouter.get("/health", (_req, res) => res.json({ ok: true }));
 
+const PATIENCE_MS = 3000;
+/** Readiness: the database answers in time and lets this application use every table it needs. */
 apiRouter.get("/health/db", asyncHandler(async (_req, res) => {
+  let timer: NodeJS.Timeout | undefined;
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    if (isStopping()) throw new Error("Shutting down");
+    const slow = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("No answer in time")), PATIENCE_MS); });
+    const problem = await Promise.race([runtimeAccessProblem(prisma), slow]);
+    if (problem) throw new Error(problem);
     return res.json({ ok: true, db: "connected" });
-  } catch (e) {
-    console.error("[health/db]", e instanceof Error ? e.message : e);
+  } catch (error) {
+    log("error", "not_ready", { ...describe(error), stack: undefined });
     return res.status(503).json({ ok: false, db: "error" });
+  } finally {
+    clearTimeout(timer);
   }
 }));
 

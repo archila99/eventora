@@ -1,3 +1,4 @@
+import { isIP } from "net";
 import { z } from "zod";
 
 /**
@@ -64,6 +65,8 @@ const schema = z
       .default("development")
       .refine((v): v is "development" | "test" | "production" => ["development", "test", "production"].includes(v),
         "must be development, test or production"),
+    // Only this computer can connect by default. A container has to listen on 0.0.0.0, behind its own network rules.
+    HOST: z.string().default("127.0.0.1").refine((v) => v === "localhost" || isIP(v) > 0, "must be an IP address or localhost"),
     PORT: integer(1, 65535, 3001),
     DATABASE_URL: z.string({ error: "is required" }).refine((v) => {
       const url = parseUrl(v);
@@ -88,6 +91,8 @@ const schema = z
 export type AppConfig = Readonly<{
   nodeEnv: "development" | "test" | "production";
   isProduction: boolean;
+  /** The network address to listen on. */
+  host: string;
   port: number;
   databaseUrl: string;
   /** The single browser origin allowed to call the API with credentials. */
@@ -161,6 +166,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppConfig 
   return Object.freeze({
     nodeEnv: env.NODE_ENV,
     isProduction: env.NODE_ENV === "production",
+    host: env.HOST,
     port: env.PORT,
     databaseUrl: env.DATABASE_URL,
     frontendOrigin: origin ?? "http://localhost:5173",

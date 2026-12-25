@@ -1,3 +1,4 @@
+import { repeat } from "../lib/background.js";
 import { prisma } from "../lib/prisma.js";
 import { deleteExpiredSessions } from "../services/sessionService.js";
 import { CHALLENGE_LIFETIME_MS } from "../services/signupService.js";
@@ -12,9 +13,4 @@ export async function cleanupAuth(now = new Date()): Promise<void> {
   await deleteExpiredSessions(now);
 }
 
-export function startAuthCleanupJob() {
-  const run = () => cleanupAuth().catch(() => console.error("[cleanupAuth] failed; will retry on the next run"));
-  const timer = setInterval(() => { void run(); }, INTERVAL_MS);
-  void run();
-  return () => clearInterval(timer);
-}
+export const startAuthCleanupJob = () => repeat("cleanupAuth", INTERVAL_MS, () => cleanupAuth());
