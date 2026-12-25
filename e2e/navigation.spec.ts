@@ -17,7 +17,7 @@ test("every address opened directly leads each kind of person to the right page"
     for (const row of DESTINATIONS) {
       await tab.goto(row[0]);
       await expect(tab, `${row[0]} for person ${column}`).toHaveURL(row[column]);
-      await expect(tab.getByRole("heading").first()).toBeVisible();
+      await expect(tab.getByRole("heading", { level: 1 })).toBeVisible();
     }
   };
   await Promise.all([check(page, 1), ...(["USER", "ARTIST", "ADMIN"] as const).map(async (role, i) => {

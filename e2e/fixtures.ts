@@ -57,6 +57,8 @@ export async function logIn(page: Page, { email, password }: Account) {
   await page.locator("input[type=password]").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).not.toHaveURL(/login/);
+  // The first page has loaded too. Leaving sooner would cancel its files, which some browsers report as errors.
+  await expect(page.getByRole("heading", { level: 1 }).and(page.getByText(/^(?!Log in$)/))).toBeVisible();
 }
 
 const openMenu = (page: Page) =>
