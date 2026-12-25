@@ -116,6 +116,21 @@ test('every kind of person gets exactly the access in the table, and a refused r
   }
 });
 
+test('no endpoint returns withdrawn text to anyone, and hidden text reaches only its author and administrators', async () => {
+  const w = await world(); const [gone, hidden] = ['WITHDRAWN-TEXT', 'HIDDEN-TEXT'];
+  await prisma.eventComment.update({ where: { id: w.comment.id }, data: { content: gone } }); await prisma.eventComment.update({ where: { id: w.hiddenComment.id }, data: { content: hidden } });
+  const both = await prisma.eventComment.create({ data: { eventId: w.id, userId: w.customer.id, content: gone, hiddenAt: new Date(), hiddenById: w.f.admin.id, hiddenReason: reason } });
+  for (const { id } of [w.comment, both]) assert.ok(!JSON.stringify((await send(w.customer, 'DELETE', `/events/${w.id}/comments/${id}`)).body).includes(gone));
+  let read = 0;
+  for (const [i, who] of w.actors.entries()) for (const [route, , path] of ROWS.filter(r => r[0].startsWith('GET'))) {
+    const text = JSON.stringify((await send(who, 'GET', path?.(w) ?? route.slice(4))).body); read++;
+    assert.ok(!text.includes(gone), `${route} as ${NAMES[i]}`);
+    if (![1, 5].includes(i)) assert.ok(!text.includes(hidden), `${route} as ${NAMES[i]}`);
+  }
+  assert.ok(read > 150); assert.ok((await prisma.eventComment.findMany({ where: { eventId: w.id } })).some(c => c.content === gone), 'the text itself is still stored');
+  assert.ok(!JSON.stringify(await prisma.auditLog.findMany()).includes('-TEXT'));
+});
+
 test('extra fields in a request never set what only the server decides', async () => {
   const { f, rival, other, customer, id } = await world(); const then = '2001-01-01T00:00:00.000Z';
   const forged = { id: 'chosen', status: 'SOLD', userId: customer.id, artistId: rival.artist.id, hiddenAt: then, cancelledAt: then, createdAt: then, accountRestrictedAt: then, startsAt: then, expiresAt: '2099-01-01T00:00:00.000Z', role: 'ADMIN' };

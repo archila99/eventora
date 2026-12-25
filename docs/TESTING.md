@@ -35,12 +35,12 @@ Run one suite by name:
 |---|---|---|
 | `npm run test:concurrency` | 13 | Last-ticket races, purchase against expiry, capacity changes, rollback, deadlock retry |
 | `npm run test:integration -- auth` | 19 | Password guessing, limits behind a proxy, session limits, logout, deactivation, overlapping logins, requests from other sites |
-| `npm run test:integration -- permissions` | 4 | Every endpoint for seven kinds of people, refused requests that must change nothing, forged fields. Fails if an endpoint is missing |
-| `npm run test:integration -- authorization` | 7 | Changes that overlap a deactivation, venue closure, rollback when the audit record fails, repeated requests |
+| `npm run test:integration -- permissions` | 5 | Every endpoint for seven kinds of people, refused requests that must change nothing, withdrawn text, forged fields. Fails if an endpoint is missing |
+| `npm run test:integration -- authorization` | 8 | Changes that overlap a deactivation, venue closure, where simultaneous posts wait, rollback when the audit record fails, repeated requests |
 | `npm run test:integration -- lifecycle` | 8 | Cancelling, simulated refunds, editing, the exact start time, cancelling against booking in both orders |
 | `npm run test:integration -- moderation` | 9 | Hiding and restoring events and comments, withdrawal, leaks of hidden text, overlapping decisions |
-| `npm run test:integration -- accounts` | 8 | Deactivation, released reservations, reactivation, overlapping changes, many at once |
-| `npm run test:integration -- integrity` | 9 | Impossible dates, double bookings, venue changes, limits under parallel requests |
+| `npm run test:integration -- accounts` | 9 | Deactivation, released reservations, reactivation, overlapping changes, many at once |
+| `npm run test:integration -- integrity` | 11 | Impossible dates, booking through both clock changes, double bookings, venue changes, limits under parallel requests |
 | `npm run test:integration -- upgrade` | 1 | A filled Phase 2 database: refused upgrade, recovery, comparison of every old value, then the real server with its restricted role |
 | `npm run test:integration -- signup` | 15 | Codes, takeover attempts, parallel guesses, limits, failed emails, cleanup |
 | `npm run test:integration -- password` | 11 | Reset links, changing a password, leaked passwords, hash upgrades |

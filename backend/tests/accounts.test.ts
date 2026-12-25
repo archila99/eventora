@@ -76,6 +76,16 @@ test('a reactivated account needs a new login, and gets back only what deactivat
   assert.deepEqual(await details('USER_REACTIVATED', f.artist.id), { reason, restrictionsLifted: 1 });
 });
 
+test('reactivating an artist does not bring back a cancelled event', async () => {
+  const f = await make(); const [customer] = f.attendees; const cancelled = f.event.id;
+  await purchaseReservation((await createReservation(cancelled, customer.id, 1)).id, customer.id);
+  await send(f.admin, 'POST', `/admin/events/${cancelled}/cancel`, { reason }); const before = await event(f);
+  await account(f, 'deactivate', f.artist); await account(f, 'reactivate', f.artist);
+  const { updatedAt: _, ...after } = await event(f); const { updatedAt: __, ...expected } = before; assert.deepEqual(after, expected);
+  assert.equal((await send(customer, 'POST', '/reservations', { eventId: cancelled, quantity: 1 })).status, 409);
+  assert.equal((await send(customer, 'GET', '/tickets/my')).body[0].status, 'REFUNDED');
+});
+
 test('only administrators manage accounts, never those of administrators, and no secret is shown', async () => {
   const f = await make(); const other = await make(); const [customer, second] = f.attendees;
   for (const action of ['deactivate', 'reactivate'] as const) {

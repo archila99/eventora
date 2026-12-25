@@ -13,7 +13,9 @@ const statuses = async (work: Promise<Array<{ status: number }>>) => (await work
 /** A slot that is removed again with its fixture's events. */
 async function withSlot(f: F, startTime: string, endTime: string, work: (id: string) => Promise<void>) {
   const { id } = await prisma.timeSlot.create({ data: { name: f.prefix, startTime, endTime } });
-  try { await work(id); } finally { await prisma.event.deleteMany({ where: { timeSlotId: id } }); await prisma.auditLog.deleteMany({ where: { entityId: id } }); await prisma.timeSlot.delete({ where: { id } }); }
+  try { await work(id); } finally {
+    const event = { timeSlotId: id }; await prisma.ticket.deleteMany({ where: { event } }); await prisma.reservation.deleteMany({ where: { event } });
+    await prisma.event.deleteMany({ where: event }); await prisma.auditLog.deleteMany({ where: { entityId: id } }); await prisma.timeSlot.delete({ where: { id } }); }
 }
 
 test('impossible dates, times and filters are refused with a clear answer', async () => {
@@ -67,6 +69,35 @@ test('an artist cannot be in two places at once, whatever the slot or venue', as
   }); });
   await send(f.artist, 'POST', `/events/${f.event.id}/cancel`, { reason: 'Moved' });
   assert.equal((await publish(f, { date: f.event.date, locationId: other.location.id })).status, 201, 'a cancelled event does not count');
+});
+
+test('a venue cannot hold two events whose slots overlap, whoever posts them', async () => {
+  const f = await make(); const rival = await make();
+  await withSlot(f, '16:59', '18:00', async overlapping => { await withSlot(f, '17:00', '18:00', async following => {
+    const refused = await publish(f, { date: f.event.date, timeSlotId: overlapping }, rival.artist); assert.equal(refused.status, 409); // the rival has an event then as well
+    await send(rival.artist, 'POST', `/events/${rival.event.id}/cancel`, { reason: 'Free to play elsewhere' });
+    const taken = await publish(f, { date: f.event.date, timeSlotId: overlapping }, rival.artist); assert.equal(taken.status, 409); assert.match(taken.body.error, /location is already taken/);
+    assert.equal((await publish(f, { date: f.event.date, timeSlotId: following }, rival.artist)).status, 201);
+    await assert.rejects(prisma.event.create({ data: { artistId: rival.artist.id, locationId: f.location.id, timeSlotId: overlapping, date: f.event.date, capacity: 1, ...eventTimes(f.event.date, '16:59', '17:00') } }), /Event_venue_free/);
+  }); });
+});
+
+test('publishing and booking follow the UK clock through both time changes', async () => {
+  const f = await make(10, 4); setClock(new Date('2027-01-15T12:00:00Z'));
+  await withSlot(f, '01:30', '03:00', async night => {
+    // 28 March 2027: 01:30 does not exist.
+    const skipped = await publish(f, { date: '2027-03-28', timeSlotId: night }); assert.equal(skipped.status, 400); assert.match(skipped.body.error, /clocks change/);
+    // 31 October 2027: 01:30 comes twice, at 00:30 and 01:30 UTC. The first one is the start.
+    const posted = await publish(f, { date: '2027-10-31', timeSlotId: night }); assert.equal(posted.status, 201);
+    assert.deepEqual([posted.body.startsAt, posted.body.endsAt], ['2027-10-31T00:30:00.000Z', '2027-10-31T03:00:00.000Z']);
+    const reserve = async (i: number, now: string) => { setClock(new Date(now)); return send(f.attendees[i], 'POST', '/reservations', { eventId: posted.body.id, quantity: 1 }); };
+    const early = await reserve(0, '2027-10-31T00:29:59.999Z'); assert.equal(early.status, 201); assert.equal(early.body.expiresAt, posted.body.startsAt);
+    for (const [i, now] of [[1, '2027-10-31T00:30:00.000Z'], [2, '2027-10-31T00:30:00.001Z'], [3, '2027-10-31T01:30:00.000Z']] as const) assert.equal((await reserve(i, now)).status, 409, now);
+    setClock(new Date(posted.body.startsAt)); assert.equal((await send(f.attendees[0], 'POST', `/tickets/purchase/${early.body.id}`)).status, 409);
+    // In summer the UK is an hour ahead of UTC.
+    setClock(new Date('2027-01-15T12:00:00Z'));
+    assert.equal((await publish(f, { date: '2027-07-10' })).body.startsAt, '2027-07-10T12:00:00.000Z');
+  });
 });
 
 test('venue and slot changes cannot rewrite what people already booked', async () => {

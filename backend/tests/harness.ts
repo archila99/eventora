@@ -76,9 +76,10 @@ export async function withFailingAudit<T>(work: () => Promise<T>, action?: strin
 /**
  * Overlaps two changes in a known order without guessing with delays. `first` does all its work and
  * holds its locks, just short of its audit record. `second` then starts, and only once PostgreSQL
- * reports it as blocked (or it has finished on its own) may `first` commit.
+ * reports it as blocked (or it has finished on its own) may `first` commit. `waiting` receives the
+ * statement that `second` is stuck in.
  */
-export async function overlap<A, B>(first: () => Promise<A>, second: () => Promise<B>): Promise<[A, B]> {
+export async function overlap<A, B>(first: () => Promise<A>, second: () => Promise<B>, waiting?: (statement: string) => void): Promise<[A, B]> {
   const entered = deferred(); const release = deferred(); let used = false;
   intercept = async p => { if (!used && p.model === 'AuditLog' && p.action === 'create') { used = true; entered.resolve(); await release.promise; } };
   try {
@@ -86,9 +87,9 @@ export async function overlap<A, B>(first: () => Promise<A>, second: () => Promi
     assert.ok(used, 'the first change reached its audit record');
     const b = second(); let settled = false; const done = () => { settled = true; }; b.then(done, done);
     while (!settled) {
-      const [{ blocked }] = await prisma.$queryRaw<Array<{ blocked: bigint }>>`
-        SELECT count(*) AS blocked FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
-      if (blocked) break;
+      const [blocked] = await prisma.$queryRaw<Array<{ query: string }>>`
+        SELECT query FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+      if (blocked) { waiting?.(blocked.query); break; }
     }
     release.resolve();
     return [await a, await b];
