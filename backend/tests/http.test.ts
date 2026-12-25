@@ -11,7 +11,7 @@ import type { Server } from 'node:http';
 Object.assign(process.env, {
   NODE_ENV: 'test', OTP_HMAC_SECRET: randomBytes(48).toString('hex'), DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/eventora_test_unreachable', FRONTEND_URL: 'http://localhost:5173',
 });
-for (const name of ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES']) delete process.env[name];
+for (const name of ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES']) process.env[name] = ''; // Prisma would fill in missing ones from backend/.env
 const ORIGIN = 'http://localhost:5173';
 const MARKER = 'Zebra7Marker';
 const logged: string[] = [];
