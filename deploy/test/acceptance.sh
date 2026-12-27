@@ -130,7 +130,8 @@ cmp "$backup" "$copy" || fail "the decrypted copy differs"
 age --decrypt --identity "$ACCEPTANCE_DIR/private.txt" "$EVENTORA_COPIES_DIR/erasures.txt.age" | cmp - "$EVENTORA_ERASURES" || fail "the copied erasure record differs"
 
 step "orderly stop, automatic restart, and data that outlives its containers"
-docker compose exec -T app node -e 'process.kill(1, "SIGTERM")'
+# Docker kills this helper if the container ends first. The restart is counted below.
+docker compose exec -T app node -e 'process.kill(1, "SIGTERM")' || true
 sleep 2; healthy
 [[ $(docker inspect -f '{{.RestartCount}}' "$(docker compose ps -q app)") == 1 ]] || fail "no automatic restart"
 quiet docker compose stop app
