@@ -1,0 +1,11 @@
+[Unit]
+Description=Eventora database backup every night
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=10min
+# Catches up after the server was off.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
