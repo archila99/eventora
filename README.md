@@ -6,7 +6,7 @@ administrators manage venues, capacity and refunds.
 The main engineering problem is selling a limited number of tickets correctly when many people act at once. The project
 focuses on transactional booking, database integrity, secure sign-in and role-based access.
 
-**Status: deployed, with registration closed until the privacy and terms changes are live.**
+**Status: version 1.0, run as a controlled portfolio demonstration. Registration is closed to the public.**
 
 - Purchases are simulated. No payment is taken.
 - Accounts are for people aged 18 or over. The site has [terms of use](frontend/src/pages/Terms.tsx) and a [privacy notice](frontend/src/pages/Privacy.tsx).
@@ -282,7 +282,7 @@ shared/          Image list used by both applications
 
 ## Deployment
 
-Version `b3c6ffc` runs at `https://eventora.alibekkerimov.dev`, with registration closed for now: Docker Compose with PostgreSQL 16 on a private network, behind Nginx with HTTPS, on an
+Eventora runs at `https://eventora.alibekkerimov.dev` as a demonstration with closed registration. [Some points](DEPLOYMENT.md#required-before-registration-opens-to-the-public) have to be verified before that can change. It uses Docker Compose with PostgreSQL 16 on a private network, behind Nginx with HTTPS, on an
 OVHcloud server running Ubuntu 24.04 LTS. See [Deployment](DEPLOYMENT.md) and the
 [runbook](deploy/RUNBOOK.md).
 

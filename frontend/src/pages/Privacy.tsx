@@ -54,29 +54,30 @@ export default function Privacy() {
           ["Sign-in time:", "when you sign in or out, your browser stores the time of it, so that other open tabs notice. It is never sent to us and stays until you clear your browser's storage."],
           ["Theme:", "only if you switch between light and dark, your choice is saved in your browser. It is never sent to us and stays until you clear your browser's storage."],
         ]} />
-        <p>These are needed for what you ask the site to do. There are no marketing or analytics cookies. We have not turned on the optional cookie of the Cloudflare check described below.</p>
+        <p>These are needed for what you ask the site to do. There are no marketing or analytics cookies. We have not turned on the optional cookie of the Cloudflare check described below. We are still confirming whether that check stores anything else in your browser.</p>
       </Section>
 
       <Section title="Services that help us">
         <List items={[
-          ["OVHcloud", "hosts the server, with the database and its backups, in its Canada East region in Beauharnois."],
+          ["OVHcloud", "hosts the server, with the database and its backups, in its Canada East region in Beauharnois. It also makes a backup of the whole server every day."],
           ["Resend", <>sends our emails: verification codes, password links and security messages. It receives your email address and the message. The emails leave from Ireland, but Resend <a className="link" href="https://resend.com/docs/dashboard/domains/regions" {...outside}>stores messages and delivery records in the United States</a>.</>],
           ["Cloudflare Turnstile", <>checks that a person, and not a robot, is signing up or asking for a new password. It is loaded only on those two pages, as soon as you open them. Your browser then connects to Cloudflare, which processes details such as your IP address and technical information about your browser and connection. See <a className="link" href="https://www.cloudflare.com/turnstile-privacy-policy/" {...outside}>Cloudflare&apos;s notice for Turnstile</a>.</>],
           ["Have I Been Pwned", "tells us whether a new password has appeared in a known leak. It receives only the first five characters of a scrambled form of the password, which many passwords share, and nothing about you."],
+          ["Email providers", "pass on and store what you write to our contact address."],
         ]} />
-        <p>So your data is processed outside the United Kingdom: in Canada, in the United States, and wherever Cloudflare answers your browser. Data protection law in those places can differ from yours. We are still confirming which legal safeguards apply to these transfers, so we don&apos;t claim any here. Ask us if you want to know the current state.</p>
+        <p>So your data is processed outside the United Kingdom: in Canada, in the United States, and wherever Cloudflare answers your browser. Data protection law in those places can differ from yours. We are still confirming which contracts and legal safeguards apply to these services and transfers, so we don&apos;t claim any here. Ask us if you want to know the current state.</p>
       </Section>
 
       <Section title="How long we keep it">
         <List items={[
           ["Unfinished sign-ups:", "about one hour. Password links work for 30 minutes."],
-          ["Accounts:", "while they are reasonably needed. We review unused and suspended accounts from time to time. None is deleted automatically for being unused."],
+          ["Accounts:", "while they are reasonably needed. A person reviews suspended accounts, and accounts that nobody has used for six months. We write to you before we close an account for being unused. None is closed or deleted automatically for that."],
           ["Accounts being closed:", "30 days, in case it was a mistake. Until then your name stays with your comments and past events. Then name, email address and password are erased. After a verified request for erasure we don't wait."],
           ["Reservations and tickets:", "kept after your account is erased, so that the records of an event stay correct. They are then linked only to an account number, not to your name or email address. Together with other information, such as a backup, that number could still point to you."],
           ["Withdrawn or hidden comments:", "other visitors can't read them from that moment, and their text is deleted after 90 days. Until then a hidden comment can be read by you and by administrators, and a withdrawn one only by the operator of the server."],
           ["The record of important actions:", "12 months."],
           ["Technical logs:", "14 days for the web server, and up to 30 days for the application and its database."],
-          ["Backups:", "30 days, on the server and as encrypted copies on the operator's own computer. A database that was replaced by a backup is also deleted within 30 days."],
+          ["Backups:", "30 days, on the server and as encrypted copies on the operator's own computer. A database that was replaced by a backup is also deleted within 30 days. OVHcloud's daily backup of the whole server is separate. We are still confirming how long OVHcloud keeps it, where, and whether it is encrypted, so it may hold data for longer."],
         ]} />
         <p>Something erased or withdrawn can remain in backups until they are deleted. If we ever restore one, we repeat recorded erasures and withdrawals before the site opens again. For this we keep a list for 45 days, with numbers of accounts, comments and events, dates, and what was done, but no names or texts. If the whole server is lost, what happened since the last copy may be missing from that list.</p>
         <p>An account that an administrator only suspends is not erased, because a suspension can be taken back.</p>

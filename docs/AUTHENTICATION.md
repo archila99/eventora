@@ -17,7 +17,7 @@
 | Sign-ups per client | 10 an hour. An IPv6 /64 network counts as one client |
 | Sign-up emails in total | `SIGNUP_EMAILS_PER_DAY`, so that password resets always have some quota left |
 
-- **The age is only what the visitor says.** No date of birth is asked for, and nothing about the two confirmations is stored: since they were introduced, no account can come into being without them, so its creation date says which version of the terms applied. Older accounts, and administrators, never confirmed anything.
+- **The age is only what the visitor says.** No date of birth is asked for, and nothing about the two confirmations is stored: since they were introduced, no account can come into being without them, so its creation date says which version of the terms applied. Administrators and older accounts never confirmed anything there, so holders of older test accounts are [asked by hand](../deploy/RUNBOOK.md#accounts-from-before-the-terms).
 - **Sign-ups are separate.** Someone else registering your address can't change your password or role, and their code doesn't work
   in your browser.
 - **Attempts are counted before the code is compared**, in their own committed statement, so parallel guesses can't get extra tries.

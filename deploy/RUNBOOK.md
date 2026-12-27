@@ -1,7 +1,7 @@
 # Deployment runbook
 
 The exact steps to put Eventora on the server, in order. Every script and file named here is in this repository and was rehearsed in
-containers ([`deploy/test/acceptance.sh`](test/acceptance.sh)). **Nothing here has been run on the real server yet.**
+containers ([`deploy/test/acceptance.sh`](test/acceptance.sh)). The owner has deployed `b3c6ffc` with them.
 
 | What | Where on the server |
 |---|---|
@@ -158,7 +158,7 @@ sudo nginx -t && sudo systemctl reload nginx
 `sites-enabled` must contain a link to that file. If `nginx -t` complains, put the copy back:
 `sudo cp /root/eventora-nginx-before.conf "$SITE"`.
 
-**Keep sign-up closed until steps 15 and 16 have passed.** Everything else works, and visitors who try to register read that it is not open yet:
+**Keep sign-up closed.** Eventora is a restricted demonstration until the [open points](../DEPLOYMENT.md#required-before-registration-opens-to-the-public) are settled. Everything else works, and visitors who try to register read that it is not open yet:
 
 ```bash
 sudo mkdir -p /etc/nginx/snippets
@@ -206,7 +206,9 @@ curl -s -w ' %{http_code}\n' -H 'Origin: https://eventora.alibekkerimov.dev' -H 
   -d '{"email":"nobody@example.com"}' https://eventora.alibekkerimov.dev/api/auth/password/forgot
 ```
 
-In a browser, open `/forgot-password`, wait for the check, and send the form for an address without an account: it must say "Check your email". Then open sign-up:
+In a browser, open `/forgot-password`, wait for the check, and send the form for an address without an account: it must say "Check your email".
+
+To test registration, or to let somebody you know sign up, open sign-up **for as long as that takes**:
 
 ```bash
 sudo mv /etc/nginx/snippets/eventora-signup-closed.conf /root/
@@ -217,6 +219,14 @@ Register once with a real address, on a computer and on a phone. If it is refuse
 
 ```bash
 sudo docker compose logs --since 10m app | grep bot_check
+```
+
+Then close it again, and check that this answers `503`:
+
+```bash
+sudo mv /root/eventora-signup-closed.conf /etc/nginx/snippets/
+sudo nginx -t && sudo systemctl reload nginx
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://eventora.alibekkerimov.dev/api/auth/register
 ```
 
 `wrong hostname` means that the widget or `TURNSTILE_HOSTNAME` names another site. `invalid-input-secret` means a wrong secret key.
@@ -371,6 +381,19 @@ Follow steps 1 to 3 on the new server. Put your saved copies of the three settin
 `sudo install -m 600 erasures.txt /var/lib/eventora/erasures.txt`. Continue with steps 9 and 10, copy the `.dump` and its `.sha256` file over, run `deploy/restore.sh`, and go on at step 13.
 Erasures and withdrawn comments after your last fetch are not in that record. Repeat erasures from your correspondence. Finally delete the decrypted files.
 
+**Restoring OVHcloud's own backup** puts the **whole server** back, including an old database, old secrets and an **old erasure record**. It passes by `restore.sh`, so erased people and withdrawn comments come back, and the
+containers start by themselves. Prefer Eventora's backups. If there is no other way:
+
+1. Before it, save the current record if the server can still be read: copy `/var/lib/eventora/erasures.txt` to your Mac. Otherwise decrypt the newest fetched `erasures.txt.age` as above.
+2. As soon as the server is back: `cd /opt/eventora && sudo docker compose stop app`. Until then, the old data is on the site.
+3. Put the newer record in place: `sudo install -m 600 erasures.txt /var/lib/eventora/erasures.txt`.
+4. Check that `/opt/eventora/.env`, the Git checkout, the settings in `/etc/eventora` and the closed sign-up are the current ones.
+5. Run `sudo deploy/backup.sh`, then `sudo deploy/restore.sh` with the file it saved. That repeats the erasures and withdrawals, ends old sessions and opens the site.
+6. Repeat pending closures by hand with `close`: they are the lines in your copy that begin with `closing`, and are not taken over in this case. Also repeat corrections made since.
+7. Delete the copy of the record on your Mac.
+
+The record reaches back only 45 days. **Never restore an OVHcloud backup older than that:** nobody could tell any more who was erased since.
+
 **Take the site offline** without losing anything: `sudo docker compose stop app`. Visitors see Nginx's error page.
 
 ## Updating
@@ -386,6 +409,8 @@ sudo docker compose build app
 sudo docker compose up -d app
 sudo deploy/check.sh
 ```
+
+`check.sh` must end without `FAIL`. An update doesn't touch Nginx, so sign-up stays as it was: check that it is still closed, as at the end of step 16.
 
 The site is away for a few seconds. If a migration fails, the new version does not start and the site stays down: roll back.
 
@@ -452,19 +477,36 @@ The audit log records that a name or address was corrected, not the values. Comm
 
 ## Reviewing unused and suspended accounts
 
-Nothing is deleted for being unused, so a person has to look, for example every six months. A period of 24 months without use has been proposed and **is not decided**. This only reads:
+An account is due for a review after **six months without use**, or six months after it was suspended. You do this by hand, for example every three months. Nothing is closed, deleted or emailed automatically. This only reads:
 
 ```bash
 sudo docker compose exec -T db psql -U postgres -d eventora -c "
 SELECT u.id, u.role, u.\"createdAt\"::date AS created, u.\"deletedAt\"::date AS suspended,
   (SELECT max(a.\"createdAt\")::date FROM \"AuditLog\" a WHERE a.\"userId\" = u.id AND a.action NOT IN ('LOGIN_FAILED', 'LOGIN_BLOCKED')) AS last_action
 FROM \"User\" u WHERE u.role <> 'ADMIN' AND u.\"anonymisedAt\" IS NULL AND u.\"closureDueAt\" IS NULL
-  AND (u.\"deletedAt\" < now() - interval '6 months' OR u.\"createdAt\" < now() - interval '12 months'
-    AND NOT EXISTS (SELECT 1 FROM \"AuditLog\" a WHERE a.\"userId\" = u.id AND a.action NOT IN ('LOGIN_FAILED', 'LOGIN_BLOCKED'))) ORDER BY u.\"createdAt\";"
+  AND (u.\"deletedAt\" < now() - interval '6 months' OR u.\"createdAt\" < now() - interval '6 months'
+    AND NOT EXISTS (SELECT 1 FROM \"AuditLog\" a WHERE a.\"userId\" = u.id AND a.\"createdAt\" > now() - interval '6 months'
+      AND a.action NOT IN ('LOGIN_FAILED', 'LOGIN_BLOCKED'))) ORDER BY u.\"createdAt\";"
 ```
 
-It lists accounts suspended for six months, and accounts without any recorded action in the last 12 months, which is as long as those records are kept. Failed sign-ins don't count, because anybody can cause them. An account can still be of use to its owner, so ask before you close it.
-For a suspended one, decide whether the reason still holds: reactivate it, keep it, or `close` it.
+An empty `last_action` means more than 12 months, because older records are deleted. Failed sign-ins don't count, because anybody can cause them. For each account:
+
+1. **Decide whether it is still needed,** for example because of an upcoming event or tickets for one. If so, keep it. For a suspended account, decide whether the reason still holds: reactivate it, keep it, or go on.
+2. **Write to the holder first,** by hand, from the privacy address to the address stored in the account. Say that the account hasn't been used, that you intend to close it, from which day, and that signing in or answering before then keeps it. Leave them a fair time, such as two weeks. Never ask for a password.
+   A suspended person can't sign in, so ask for an answer.
+3. **Look again on that day.** If they signed in or want to keep the account, keep it.
+4. **Otherwise use `close`** in `deploy/account.sh`. The 30 days begin then, and **Reactivate** on the Users page still calls it off. After them the nightly maintenance erases the account, as for every closed one.
+
+Keep a short note of the date and the decision, and delete the correspondence when it is no longer needed.
+
+## Accounts from before the terms
+
+The administrator and the test accounts were made before Eventora asked for age and terms, and nothing in the database marks them. After the update, before anybody goes on using a test account:
+
+1. Find them on the Users page: every account created before the update.
+2. Write to each holder at the stored address. Ask them to read `/terms` and `/privacy`, and to answer that they are 18 or over and accept the terms.
+3. Keep the answer, with its date, as long as the account exists.
+4. **Deactivate** an account on the Users page until the answer arrives, if its holder might use it before. This can be undone. If somebody is under 18 or declines, use `close`.
 
 ## Other tasks
 
