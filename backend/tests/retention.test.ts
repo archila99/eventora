@@ -2,11 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { hashPassword } from '../src/lib/password.js';
 import { eventTimes } from '../src/lib/eventTime.js';
 import { prisma } from '../src/lib/prisma.js';
 import { createReservation, purchaseReservation } from '../src/services/bookingService.js';
 import { ERASED, eraseAccount, redact, scheduleClosure, textOf } from '../src/services/closureService.js';
+import { correctAccount, personalDataOf } from '../src/services/personalDataService.js';
 import { applyRetention, reapplyErasures } from '../src/services/retentionService.js';
 import { auditCount, make, overlap, send, setClock, signIn, useApi, withFailingAudit } from './harness.js';
 
@@ -114,10 +116,56 @@ test('after a restore the record repeats erasures, closures and removed texts, a
   const record = `erased ${erased.id} ${at}\nerased ${silent.id} ${at} comments\nclosing ${closing.id} ${due}\ncomment ${single.id} ${at}\nerased ${randomUUID()} ${at}\n`;
   for (const damage of ['erased\n', `erased ${bystander.id} yesterday\n`, `closing ${closing.id} ${due} comments\n`]) await assert.rejects(reapplyErasures(record + damage), /damaged at line 6/);
   assert.equal((await user(erased.id)).email, erased.email);
-  assert.deepEqual(await reapplyErasures(record), { accountsErased: 2, closuresRestored: 1, textsRedacted: 1 });
+  assert.deepEqual(await reapplyErasures(record), { accountsErased: 2, closuresRestored: 1, textsRedacted: 1, commentsWithdrawn: 0 });
   for (const u of [erased, silent]) assert.equal((await user(u.id)).email, ERASED.email(u.id));
   assert.deepEqual((await Promise.all([kept, removed, single].map(c => prisma.eventComment.findUniqueOrThrow({ where: { id: c.id } })))).map(c => c.content), ['Words', '', '']);
   assert.equal((await user(closing.id)).closureDueAt!.toISOString(), due.replace('Z', '.000Z')); assert.equal((await user(bystander.id)).deletedAt, null);
   for (const u of [erased, silent, closing]) assert.equal((await send(u, 'GET', '/auth/me')).status, 401);
   assert.equal((await reapplyErasures(record)).accountsErased, 0, 'repeating it is harmless'); await signIn(bystander); assert.equal((await send(bystander, 'GET', '/auth/me')).status, 200);
+});
+
+test('after a restore, comments withdrawn since the backup are withdrawn again, with their old date', async () => {
+  const f = await make(10, 2); const [author, other] = f.attendees; const path = `/events/${f.event.id}/comments`;
+  const post = async (content: string, parentId?: string) => (await send(author, 'POST', path, { content, parentId })).body.id as string;
+  const [withdrawn, untouched, old] = [await post('Regretted'), await post('Kept'), await post('Long ago')]; const reply = (await send(other, 'POST', path, { content: 'Answer', parentId: withdrawn })).body.id;
+  assert.equal((await send(author, 'DELETE', `${path}/${withdrawn}`)).status, 200); await prisma.eventComment.update({ where: { id: old }, data: { withdrawnAt: daysAgo(47) } });
+  // The real query of deploy/erasures.sh.
+  const lines = (await prisma.$queryRawUnsafe<Array<Record<string, string>>>(readFileSync(new URL('../../deploy/erasures.sql', import.meta.url), 'utf8'))).map(row => Object.values(row)[0]);
+  const record = lines.filter(line => [withdrawn, untouched, old, reply].some(id => line.includes(id))); assert.equal(record.length, 1, 'older ones are in every backup already'); assert.match(record[0], new RegExp(`^withdrawn ${withdrawn} \\d{4}-`));
+  assert.ok(!lines.join().includes('Regretted') && !lines.join().includes(author.id), 'neither text nor author');
+  // As in a backup from before.
+  await prisma.eventComment.update({ where: { id: withdrawn }, data: { withdrawnAt: null } }); assert.match(JSON.stringify((await send(null, 'GET', path)).body), /Regretted/);
+  assert.deepEqual(await reapplyErasures(`${record[0]}\nwithdrawn ${randomUUID()} 2026-01-02T03:04:05Z\n`), { accountsErased: 0, closuresRestored: 0, textsRedacted: 0, commentsWithdrawn: 1 });
+  const seen = (await send(null, 'GET', path)).body.items; assert.ok(!JSON.stringify(seen).includes('Regretted')); assert.equal(seen.find((c: any) => c.id === withdrawn).state, 'WITHDRAWN'); assert.equal(seen.find((c: any) => c.id === untouched).content, 'Kept'); assert.equal(seen.find((c: any) => c.id === reply).content, 'Answer');
+  const row = await prisma.eventComment.findUniqueOrThrow({ where: { id: withdrawn } }); assert.equal(row.withdrawnAt!.toISOString().slice(0, 19) + 'Z', record[0].split(' ')[2]); assert.equal(row.content, 'Regretted', 'its 90 days go on');
+  assert.equal((await reapplyErasures(record[0])).commentsWithdrawn, 0, 'repeating it changes nothing');
+});
+
+test('a copy of personal data is complete, and holds no secret and nothing about anybody else', async () => {
+  const f = await make(10, 2); const [person, other] = f.attendees; const eventId = f.event.id; const hash = await hashPassword('Quartz-lemur-42-violin');
+  await prisma.user.update({ where: { id: person.id }, data: { password: hash } }); await prisma.passwordResetToken.create({ data: { userId: person.id, tokenHash: 'reset-token-hash', expiresAt: new Date(Date.now() + DAY) } });
+  const reservation = await createReservation(eventId, person.id, 1); const [ticket] = await purchaseReservation(reservation.id, person.id); await purchaseReservation((await createReservation(eventId, other.id, 1)).id, other.id);
+  const mine = (await send(person, 'POST', `/events/${eventId}/comments`, { content: 'My words' })).body.id; await send(other, 'POST', `/events/${eventId}/comments`, { content: 'Their words', parentId: mine });
+  await send(f.admin, 'POST', `/admin/comments/${mine}/hide`, { reason: 'Off topic' }); await send(f.admin, 'PATCH', `/admin/users/${person.id}/deactivate`, { reason: 'Asked about it' });
+  const data = await personalDataOf(person.id, f.admin.id); const text = JSON.stringify(data);
+  assert.equal(data.account.email, person.email); assert.deepEqual(data.reservations.map(r => r.id), [reservation.id]); assert.deepEqual(data.tickets.map(t => t.id), [ticket.id]); assert.deepEqual(data.comments.map(c => [c.content, c.hiddenReason]), [['My words', 'Off topic']]);
+  assert.ok(data.ownActions.some(a => a.action === 'PURCHASE')); assert.match(data.decisionsAboutTheAccount.find(a => a.action === 'USER_DEACTIVATED')!.details!, /Asked about it/);
+  const sessions = await prisma.session.findMany(); for (const secret of [hash, 'reset-token-hash', 'password', 'tokenHash', 'Their words', other.id, other.email, f.admin.id, f.admin.email, f.artist.email, ...sessions.map(s => s.tokenHash)]) assert.ok(!text.includes(secret), secret);
+  assert.equal(await auditCount('PERSONAL_DATA_EXPORTED', person.id), 1);
+  const artist = await personalDataOf(f.artist.id, f.admin.id); assert.deepEqual(artist.events.map(e => e.id), [eventId]); assert.ok(artist.sessions.length); assert.ok(!JSON.stringify(artist).includes(person.id), 'artists never learn who bought');
+  for (const [who, whom] of [[person, other], [f.artist, person], [f.admin, f.admin]]) await assert.rejects(personalDataOf(whom.id, who.id));
+  await assert.rejects(personalDataOf(randomUUID(), f.admin.id), /not found/); await eraseAccount(person.id, f.admin.id); await assert.rejects(personalDataOf(person.id, f.admin.id), /erased already/);
+});
+
+test('a correction changes only the name or address, signs out after a new address, and keeps both out of the audit log', async () => {
+  const f = await make(10, 2); const [person, other] = f.attendees; const password = 'Quartz-lemur-42-violin'; await prisma.user.update({ where: { id: person.id }, data: { password: await hashPassword(password) } });
+  await correctAccount(person.id, f.admin.id, 'name', '  Ada Example '); assert.equal((await user(person.id)).name, 'Ada Example'); assert.equal((await send(person, 'GET', '/auth/me')).status, 200);
+  const email = `new_${randomUUID()}@example.invalid`; await prisma.passwordResetToken.create({ data: { userId: person.id, tokenHash: randomUUID(), expiresAt: new Date(Date.now() + DAY) } });
+  await correctAccount(person.id, f.admin.id, 'email', email.toUpperCase().replace('EXAMPLE.INVALID', 'example.invalid')); assert.equal((await user(person.id)).email, email);
+  assert.equal((await send(person, 'GET', '/auth/me')).status, 401); assert.equal(await prisma.passwordResetToken.count({ where: { userId: person.id } }), 0);
+  assert.equal((await send(null, 'POST', '/auth/login', { email: person.email, password })).status, 401); assert.equal((await send(null, 'POST', '/auth/login', { email, password })).status, 200);
+  await assert.rejects(correctAccount(person.id, f.admin.id, 'email', other.email), /Another account/); await assert.rejects(correctAccount(person.id, f.admin.id, 'email', 'nonsense'), /not a valid/);
+  for (const name of ['  ', 'x'.repeat(101)]) await assert.rejects(correctAccount(person.id, f.admin.id, 'name', name), /1 to 100/); assert.equal((await user(person.id)).email, email);
+  for (const [who, whom] of [[person, other], [f.artist, person], [f.admin, f.admin]]) await assert.rejects(correctAccount(whom.id, who.id, 'name', 'Mallory'));
+  const records = await prisma.auditLog.findMany({ where: { action: 'ACCOUNT_CORRECTED', entityId: person.id } }); assert.deepEqual(records.map(r => r.details), ['{"field":"name"}', '{"field":"email"}']); assert.ok(records.every(r => r.userId === f.admin.id));
 });

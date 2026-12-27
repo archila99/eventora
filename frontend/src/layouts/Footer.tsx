@@ -19,6 +19,7 @@ export function Footer() {
           <Link to="/" className={link}>Discover</Link>
           {user ? <Link to="/account" className={link}>Account settings</Link> : <Link to="/register" className={link}>Create an account</Link>}
           <Link to="/privacy" className={link}>Privacy notice</Link>
+          <Link to="/terms" className={link}>Terms of use</Link>
           <a href="https://github.com/archila99/eventora" className={link}>Source code on GitHub</a>
         </nav>
       </div>

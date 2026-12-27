@@ -72,6 +72,12 @@ export async function logOut(page: Page) {
   await page.getByRole("menuitem", name).or(page.getByRole("button", name)).click();
 }
 
+/** Ticks the two boxes without which nobody can sign up. */
+export async function confirm(page: Page) {
+  await page.getByRole("checkbox", { name: "I am 18 or over." }).check();
+  await page.getByRole("checkbox", { name: /accept the terms of use/ }).check();
+}
+
 /** The items of a list, such as reservations or tickets, that contain a text. */
 export const card = (page: Page, text: string) => page.getByRole("article").filter({ hasText: text });
 /** The rows of an administrator's table, without its heading. */

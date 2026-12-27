@@ -32,7 +32,7 @@ after(() => { console.error = originalError; server?.close(); });
 
 const login = (body: string, headers: Record<string, string> = {}) =>
   fetch(base + '/api/auth/login', { method: 'POST', headers: { origin: ORIGIN, 'Content-Type': 'application/json', ...headers }, body });
-const register = (name: string) => JSON.stringify({ email: 'a@example.invalid', password: MARKER, name, role: 'USER' });
+const register = (name: string) => JSON.stringify({ email: 'a@example.invalid', password: MARKER, name, role: 'USER', isAdult: true, acceptsTerms: true });
 
 test('malformed requests get a client error, and their content never reaches the logs', async () => {
   const cases: Array<[string, () => Promise<Response>, number]> = [

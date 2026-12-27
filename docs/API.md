@@ -17,7 +17,7 @@ curl must add it.
 
 | Method and path | Access | Purpose |
 |---|---|---|
-| `POST /auth/register` | Public | Start sign-up and email a code. Sets a sign-up cookie. Needs `botToken`, a solved [bot check](AUTHENTICATION.md#bot-check). Without one: 400 and `code: "BOT_CHECK"` |
+| `POST /auth/register` | Public | Start sign-up and email a code. Sets a sign-up cookie. Needs `isAdult: true` and `acceptsTerms: true`, otherwise 400 and `code: "CONFIRMATION_REQUIRED"`. Needs `botToken`, a solved [bot check](AUTHENTICATION.md#bot-check). Without one: 400 and `code: "BOT_CHECK"` |
 | `GET /auth/register` | Sign-up cookie | The unfinished sign-up of this browser, or `null` |
 | `POST /auth/register/resend` | Sign-up cookie | Email a new code. Needs no new bot check |
 | `POST /auth/register/verify` | Sign-up cookie | Submit `code` to create the account and sign in |
@@ -60,6 +60,7 @@ that is added before your position does not appear until you start again, and on
 
 - Every word has to occur, but each may be in another field: `harp cardiff` finds a harp concert in Cardiff.
 - Signs such as `%` and `_` have no special meaning.
+- **Administrators send it in the header `X-Search`,** encoded with `encodeURIComponent`, because it can be a name or an email address and Nginx logs whole addresses when a request fails. In the address it is refused with 400.
 - At most 100 characters and 10 words. An empty search, or one of only spaces, counts as none.
 - Results keep the order of the list. They are not sorted by how well they match.
 

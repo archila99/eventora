@@ -28,7 +28,7 @@ const genuine = (token: string) => {
 };
 const token = (action = 'register', hostname = 'localhost', state = 'ok') => `${state}|${action}|${hostname}|${randomUUID()}`;
 const newEmail = () => `bot_${randomUUID()}@example.invalid`;
-const register = (botToken?: unknown, email = newEmail()) => send(null, 'POST', '/auth/register', { email, password: 'Quartz-lemur-42-violin', name: 'New', role: 'USER', botToken });
+const register = (botToken?: unknown, email = newEmail()) => send(null, 'POST', '/auth/register', { email, password: 'Quartz-lemur-42-violin', name: 'New', role: 'USER', isAdult: true, acceptsTerms: true, botToken });
 const forgot = (email: string, botToken?: unknown) => send(null, 'POST', '/auth/password/forgot', { email, botToken });
 const newUser = () => prisma.user.create({ data: { email: newEmail(), name: 'Bot test', role: 'USER', password: 'unused', emailVerifiedAt: new Date() } });
 async function nothingHappened() { await backgroundDone(); assert.equal(outbox.sent.length, 0, 'no email'); assert.equal(await prisma.signupChallenge.count({ where: { email: { startsWith: 'bot_' } } }), 0); }

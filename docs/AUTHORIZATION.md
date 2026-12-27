@@ -120,6 +120,8 @@ hidden, and released reservations don't come back. Administrator accounts can't 
 | Closing (`closureDueAt`) | `account.sh`, action `close` | Yes, for 30 days, by reactivating |
 | Erased (`anonymisedAt`) | The nightly maintenance on that date, or `account.sh`, action `erase` | No |
 
+The same command saves a copy of somebody's data or corrects a name or an email address. Nothing on the website can do that.
+
 Erasing removes what identifies the person and keeps bookings, tickets and replies. An artist's upcoming events are cancelled, as if they had done it. [Deployment](../DEPLOYMENT.md#retention-and-erasure) has the details and limits.
 
 ## Limits

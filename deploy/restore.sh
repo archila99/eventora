@@ -2,7 +2,8 @@
 # Replaces the production database with a backup. Eventora is offline for a moment:
 #   sudo deploy/restore.sh FILE.dump
 # Restores into a new database first. The current one is only renamed, never deleted.
-# Everybody who was erased since the backup is erased again before the site opens. That needs the erasure record.
+# Everybody who was erased since the backup is erased again, and comments withdrawn since are withdrawn again, before the site
+# opens. That needs the erasure record.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 file=${1:?Name the backup file}
@@ -37,7 +38,7 @@ ALTER DATABASE eventora RENAME TO $old;
 ALTER DATABASE $new RENAME TO eventora;
 COMMIT;
 SQL
-closed() { echo "The site stays closed, because erased people could be visible in it. Solve the problem above, then run the two commands in deploy/RUNBOOK.md." >&2; exit 1; }
+closed() { echo "The site stays closed, because erased people or withdrawn comments could be visible in it. Solve the problem above, then run the two commands in deploy/RUNBOOK.md." >&2; exit 1; }
 # The migration step comes first, in case the backup is older than this release.
 docker compose run --rm -T migrate < /dev/null || closed
 docker compose run --rm -T maintenance node dist/cli/maintain.js --after-restore < "$erasures" || closed

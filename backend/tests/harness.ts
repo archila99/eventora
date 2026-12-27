@@ -55,20 +55,23 @@ export async function make(capacity = 10, users = 2) {
 export const signIn = async (user: { id: string }) => { cookies.set(user.id, await sessionCookie(user.id)); };
 
 /** Sends a request as a user, or as a visitor when `user` is null. */
-export async function send(user: { id: string } | null, method: string, path: string, body?: unknown): Promise<Reply> {
+export async function send(user: { id: string } | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Reply> {
   const response = await fetch(base + path, {
-    method, headers: { origin: ORIGIN, cookie: (user && cookies.get(user.id)) ?? '', 'Content-Type': 'application/json' },
+    method, headers: { origin: ORIGIN, cookie: (user && cookies.get(user.id)) ?? '', 'Content-Type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15000),
   });
   const text = await response.text();
   try { return { status: response.status, body: JSON.parse(text) }; } catch { return { status: response.status, body: text }; }
 }
 
+/** The header with which administrators search, so that the text stays out of the address. */
+export const searching = (text: string) => ({ 'X-Search': encodeURIComponent(text) });
+
 /** Every record of a paged list, collected page by page as a client does it. */
-export async function everyPage(user: { id: string } | null, path: string): Promise<any[]> {
+export async function everyPage(user: { id: string } | null, path: string, headers?: Record<string, string>): Promise<any[]> {
   const items: any[] = []; let cursor: string | null = null;
   do {
-    const reply = await send(user, 'GET', path + (cursor ? `${path.includes('?') ? '&' : '?'}cursor=${cursor}` : ''));
+    const reply = await send(user, 'GET', path + (cursor ? `${path.includes('?') ? '&' : '?'}cursor=${cursor}` : ''), undefined, headers);
     assert.equal(reply.status, 200, JSON.stringify(reply.body)); items.push(...reply.body.items); cursor = reply.body.nextCursor;
   } while (cursor);
   assert.equal(new Set(items.map(item => item.id)).size, items.length, 'no record comes twice');

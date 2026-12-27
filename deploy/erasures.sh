@@ -1,6 +1,6 @@
 #!/bin/bash
 # Brings the erasure record up to date: /var/lib/eventora/erasures.txt, readable only by root.
-# Restoring a backup would bring erased people back. The record lies outside the database, so it survives that, and
+# Restoring a backup would bring erased people and withdrawn comments back. The record lies outside the database, so it survives that, and
 # deploy/restore.sh repeats the erasures in it before the site opens. It names nobody: numbers and times only.
 # Run by account.sh, retention.sh, backup.sh and restore.sh. Never needs to be run by hand.
 set -euo pipefail

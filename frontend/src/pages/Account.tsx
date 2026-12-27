@@ -1,6 +1,6 @@
 import { Monitor } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { auth, type UserSession } from "../api";
 import { useAuth } from "../AuthContext";
 import { NewPasswordFields } from "../components/NewPasswordFields";
@@ -12,6 +12,7 @@ import { PasswordField } from "../components/ui/field";
 import { PageHeader } from "../components/ui/page-header";
 import { Skeleton } from "../components/ui/skeleton";
 import { useToast } from "../components/ui/toast";
+import { usePrivacyContact } from "../hooks/usePrivacyContact";
 import { useTitle } from "../hooks/useTitle";
 import { moment } from "../lib/dates";
 
@@ -33,6 +34,7 @@ export default function Account() {
         </Section>
         <ChangePassword onChanged={() => setChanges((n) => n + 1)} />
         <Sessions reloadKey={changes} />
+        {user && user.role !== "ADMIN" && <YourData />}
       </div>
     </div>
   );
@@ -45,6 +47,25 @@ const Section = ({ title, text, children }: { title: string; text: string; child
     {children}
   </section>
 );
+
+/** Closing an account and requests about data are handled by a person, who first checks who is asking. */
+function YourData() {
+  const contact = usePrivacyContact();
+  return (
+    <Section title="Your data and closing your account" text="A person handles these requests and first checks that they come from you.">
+      <div className="space-y-3 text-sm leading-relaxed">
+        {contact ? <p>Write to <a className="link break-words" href={`mailto:${contact}`}>{contact}</a> from the email address of this account, and say what you would like:</p>
+          : <p role="status">{contact === undefined ? "Loading the contact address…" : "The contact address can't be shown at the moment. Please reload the page."}</p>}
+        <ul className="list-disc space-y-2 pl-5 marker:text-muted-foreground">
+          <li><strong className="font-semibold">Close your account.</strong> You are logged out at once and can&apos;t log in again. Unpaid reservations are released, and an artist&apos;s upcoming events are hidden. After 30 days your name, email address and password are erased and those events are cancelled. Until then you can change your mind.</li>
+          <li><strong className="font-semibold">Erase your data now,</strong> without the 30 days. This can&apos;t be undone.</li>
+          <li><strong className="font-semibold">Get a copy</strong> of your data, or <strong className="font-semibold">correct</strong> your name or email address.</li>
+        </ul>
+        <p>Never send us your password. The <Link to="/privacy" className="link">privacy notice</Link> explains what is kept.</p>
+      </div>
+    </Section>
+  );
+}
 
 function ChangePassword({ onChanged }: { onChanged: () => void }) {
   const [current, setCurrent] = useState("");

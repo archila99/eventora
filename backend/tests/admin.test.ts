@@ -93,7 +93,7 @@ test('an audit failure rolls the administrator back', async () => {
 test('public registration cannot request or smuggle the ADMIN role', async () => {
   const email = `${randomUUID()}@example.invalid`;
   for (const role of ['ADMIN', 'admin', ['ADMIN'], null, undefined]) {
-    const r = await fetch(base + '/auth/register', { method: 'POST', headers: { origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, name: 'x', role }) });
+    const r = await fetch(base + '/auth/register', { method: 'POST', headers: { origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, name: 'x', role, isAdult: true, acceptsTerms: true }) });
     assert.equal(r.status, 400);
   }
   assert.equal(await prisma.signupChallenge.count({ where: { email } }), 0);

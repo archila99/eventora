@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { card, expect, expectFits, expectSignedIn, logIn, logOut, openFilters, openSection, rows, test } from "./fixtures";
+import { card, confirm, expect, expectFits, expectSignedIn, logIn, logOut, openFilters, openSection, rows, test } from "./fixtures";
 
 const PAGES = {
-  VISITOR: ["/", "/?search=nothing+matches+this", "/login", "/register", "/forgot-password", "/reset-password", "/privacy"],
+  VISITOR: ["/", "/?search=nothing+matches+this", "/login", "/register", "/forgot-password", "/reset-password", "/privacy", "/terms"],
   USER: ["/reservations", "/tickets", "/account"],
   ARTIST: ["/artist", "/artist/events", "/artist/events/new"],
   ADMIN: ["/admin", "/admin/events", "/admin/reservations", "/admin/purchases", "/admin/users", "/admin/venues", "/admin/time-slots", "/admin/audit"],
@@ -15,7 +15,8 @@ const settled = async (page: Page) => {
 
 for (const role of ["VISITOR", "USER", "ARTIST", "ADMIN"] as const) {
   test(`${role.toLowerCase()} pages fit every width and pass the automatic accessibility checks, by day and by night`, async ({ page, newAccount, newEvent }, info) => {
-    test.setTimeout(60_000);
+    // Administrators have the most pages, and a slow CI machine needs over a minute for them.
+    test.setTimeout(role === "ADMIN" ? 120_000 : 60_000);
     const event = await newEvent();
     if (role !== "VISITOR") await logIn(page, role === "ARTIST" ? event.artist : await newAccount(role));
     const titles = new Set<string>();
@@ -152,6 +153,7 @@ test("a new customer signs up, finds an event, buys a ticket, looks back at it, 
   await page.getByLabel("Name").fill("Robin Hale");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill("Quartz-lemur-42");
+  await confirm(page);
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByLabel("Verification code").fill((await emailTo(email, "verificationCode")).code!);
   await page.getByRole("button", { name: "Verify and continue" }).click();

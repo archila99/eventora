@@ -112,7 +112,7 @@ To change the schema:
 
 ## Backup and recovery
 
-This is for development. Production has [scripts of its own](../deploy/RUNBOOK.md#11-set-up-backups).
+This is for development. Production has [scripts of its own](../deploy/RUNBOOK.md#18-set-up-nightly-backups).
 
 Back up `eventora_dev` before migrating it. The file contains password hashes, so keep it private and outside the repository:
 

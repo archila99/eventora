@@ -104,6 +104,9 @@ test("administrators search each list, and the search stays while turning pages 
   await expect(buyer.getByRole("dialog", { name: "Purchase confirmed" })).toBeVisible();
 
   await logIn(page, await newAccount("ADMIN"));
+  const addresses: string[] = [];
+  page.on("request", (r) => addresses.push(r.url(), r.headers().referer ?? ""));
+  page.on("framenavigated", (frame) => addresses.push(frame.url()));
   await page.goto("/admin/events");
   const cards = rows(page);
   const field = (name: string) => page.getByRole("textbox", { name });
@@ -135,16 +138,23 @@ test("administrators search each list, and the search stays while turning pages 
   const asked: string[] = [];
   await page.route("**/api/users?*", (route) => {
     const query = new URL(route.request().url()).searchParams;
-    asked.push(query.toString());
+    asked.push(`${query} ${decodeURIComponent(route.request().headers()["x-search"] ?? "")}`.trim());
     return route.fulfill({ json: { items: [{ id: query.get("cursor") ?? "first", name: "Person", email: "p@example.invalid", role: "USER", createdAt: "2026-01-01T00:00:00Z", emailVerifiedAt: null, deactivatedAt: null }], nextCursor: query.get("cursor") ? null : "second" } });
   });
   await page.getByLabel("Show accounts").selectOption("all");
   await field("Search accounts").fill("person");
   await expect(page.getByText("ID first")).toBeVisible();
-  await expect.poll(() => asked.at(-1)).toBe("status=all&search=person");
+  await expect.poll(() => asked.at(-1)).toBe("status=all person");
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("ID second")).toBeVisible();
-  await expect.poll(() => asked.at(-1)).toBe("status=all&search=person&cursor=second");
+  await expect.poll(() => asked.at(-1)).toBe("status=all&cursor=second person");
   await field("Search accounts").fill("person two");
-  await expect.poll(() => asked.at(-1)).toBe("status=all&search=person+two"); // back on the first page
+  await expect.poll(() => asked.at(-1)).toBe("status=all person two"); // back on the first page
+  // A name or an email address never becomes part of an address, but a reload and the way back still find it.
+  expect(addresses.filter((url) => /person|%40|@|nobody/.test(url))).toEqual([]);
+  await page.reload();
+  await expect(field("Search accounts")).toHaveValue("person two");
+  await openSection(page, "Events");
+  await page.goBack();
+  await expect(field("Search accounts")).toHaveValue("person two");
 });

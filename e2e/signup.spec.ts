@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, expectFits, expectSignedIn, test } from "./fixtures";
+import { confirm, expect, expectFits, expectSignedIn, test } from "./fixtures";
 
 const newAddress = () => `browser_${crypto.randomUUID()}@example.invalid`;
 
@@ -8,6 +8,7 @@ async function signUp(page: Page, email: string) {
   await page.locator("input[autocomplete=name]").fill("New Person");
   await page.locator("input[type=email]").fill(email);
   await page.locator("input[type=password]").fill("Quartz-lemur-42-violin");
+  await confirm(page);
   await expectFits(page);
   await page.getByRole("button", { name: "Register" }).click();
   await expect(page.getByText("Check your email")).toBeVisible();
@@ -48,4 +49,38 @@ test("signing up with a registered address looks the same, and warns its owner",
   await emailTo(email, "existingAccount");
   await page.getByRole("button", { name: "Start again" }).click();
   await expect(page.getByText("Create account")).toBeVisible();
+});
+
+test("nobody signs up without being 18 or over and accepting the terms", async ({ page, context }) => {
+  const sent: unknown[] = [];
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/auth/register")) sent.push(r.postDataJSON()); });
+  await page.goto("/register");
+  await page.locator("input[autocomplete=name]").fill("New Person");
+  await page.locator("input[type=email]").fill(newAddress());
+  await page.locator("input[type=password]").fill("Quartz-lemur-42-violin");
+  const register = page.getByRole("button", { name: "Register" });
+  await expect(register).toBeEnabled();
+  const [adult, terms] = [page.getByRole("checkbox", { name: "I am 18 or over." }), page.getByRole("checkbox", { name: /accept the terms of use/ })];
+  for (const box of [adult, terms]) await expect(box).not.toBeChecked();
+  await register.click();
+  await expect(adult).toBeFocused();
+  await adult.press("Space");
+  await register.click();
+  await expect(terms).toBeFocused();
+  await adult.uncheck();
+  await terms.check();
+  await register.click();
+  await expect(adult).toBeFocused();
+  expect(sent).toEqual([]);
+
+  // Reading the terms loses nothing.
+  const [tab] = await Promise.all([context.waitForEvent("page"), page.getByRole("link", { name: /^terms of use/ }).click()]);
+  await expect(tab.getByRole("heading", { level: 1, name: "Terms of use" })).toBeVisible();
+  await tab.close();
+  await expect(page.locator("input[autocomplete=name]")).toHaveValue("New Person");
+  await adult.check();
+  await expectFits(page);
+  await register.click();
+  await expect(page.getByText("Check your email")).toBeVisible();
+  expect(sent).toMatchObject([{ isAdult: true, acceptsTerms: true }]);
 });

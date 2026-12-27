@@ -24,7 +24,11 @@ const registerSchema = z.object({
   password: newPassword,
   name: z.string().trim().check(characters(1, 100)),
   role: z.enum(["USER", "ARTIST"]),
+  // Only `true` counts. Nothing is stored: no account can exist without both, and no date of birth is asked for.
+  isAdult: z.literal(true),
+  acceptsTerms: z.literal(true),
 });
+const CONFIRMATIONS = new Set<PropertyKey>(["isAdult", "acceptsTerms"]);
 
 const verifySchema = z.object({
   // Codes are often pasted with spaces.
@@ -51,6 +55,9 @@ authRouter.post("/logout", asyncHandler(async (req, res) => {
 // The replies below are the same whether or not the address already has an account.
 authRouter.post("/register", asyncHandler(async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
+  if (parsed.error?.issues.some((issue) => CONFIRMATIONS.has(issue.path[0]))) {
+    return res.status(400).json({ error: "Confirm that you are 18 or over and that you accept the terms of use.", code: "CONFIRMATION_REQUIRED" });
+  }
   if (!parsed.success) return res.status(400).json({ error: z.flattenError(parsed.error) });
   const { secret, emailSent } = await startSignup(parsed.data, clientAddress(req), signupSecret(req), parsed.data.botToken);
   setSignupCookie(res, secret);

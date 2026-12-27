@@ -148,11 +148,21 @@ function VerifyForm({ pending, emailSent, onRestart, onResent }: {
 
 const ROLES = [["USER", "Buy tickets", "Discover and book events", Ticket], ["ARTIST", "Post events", "Publish events as an artist", Mic]] as const;
 
+/** Never ticked in advance. The browser refuses to send the form without it, and so does the server. */
+const Confirmation = ({ checked, onChange, children }: { checked: boolean; onChange: (checked: boolean) => void; children: React.ReactNode }) => (
+  <label className="flex min-h-9 cursor-pointer items-center gap-3 text-sm coarse:min-h-11">
+    <input type="checkbox" required checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-5 shrink-0 accent-primary" />
+    <span>{children}</span>
+  </label>
+);
+
 function SignupForm({ onStarted }: { onStarted: (pending: PendingSignup | null, emailSent: boolean) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("USER");
+  const [isAdult, setIsAdult] = useState(false);
+  const [acceptsTerms, setAcceptsTerms] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const bot = useBotCheck("register");
@@ -163,7 +173,7 @@ function SignupForm({ onStarted }: { onStarted: (pending: PendingSignup | null, 
     setError("");
     setLoading(true);
     try {
-      const r = await auth.register({ email: email.trim(), password, name, role, botToken: bot.token });
+      const r = await auth.register({ email: email.trim(), password, name, role, isAdult, acceptsTerms, botToken: bot.token });
       onStarted(r.pending, r.emailSent);
     } catch (err: unknown) {
       setError(messageOf(err, "Registration failed"));
@@ -194,6 +204,13 @@ function SignupForm({ onStarted }: { onStarted: (pending: PendingSignup | null, 
         <TextField id="name" label="Name" value={name} onChange={setName} maxLength={100} autoComplete="name" hint="Shown with your comments and events" />
         <TextField id="email" label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
         <PasswordField id="password" label="Password" value={password} onChange={setPassword} minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" hint={PASSWORD_HINT} />
+        <div className="space-y-2">
+          <Confirmation checked={isAdult} onChange={setIsAdult}>I am 18 or over.</Confirmation>
+          <Confirmation checked={acceptsTerms} onChange={setAcceptsTerms}>
+            {/* A new tab, so that nothing typed here is lost. */}
+            I have read and accept the <a href="/terms" target="_blank" rel="noreferrer" className="link">terms of use<span className="sr-only"> (opens in a new tab)</span></a>.
+          </Confirmation>
+        </div>
         {bot.widget}
         <Button type="submit" className="w-full" loading={loading} disabled={!bot.ready}>{loading ? "Sending code…" : "Register"}</Button>
       </form>

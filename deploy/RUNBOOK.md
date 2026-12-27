@@ -1,7 +1,7 @@
 # Deployment runbook
 
 The exact steps to put Eventora on the server, in order. Every script and file named here is in this repository and was rehearsed in
-containers ([`deploy/test/acceptance.sh`](test/acceptance.sh)). **Nothing here has been run on the real server yet.**
+containers ([`deploy/test/acceptance.sh`](test/acceptance.sh)). The owner has deployed `b3c6ffc` with them.
 
 | What | Where on the server |
 |---|---|
@@ -158,7 +158,7 @@ sudo nginx -t && sudo systemctl reload nginx
 `sites-enabled` must contain a link to that file. If `nginx -t` complains, put the copy back:
 `sudo cp /root/eventora-nginx-before.conf "$SITE"`.
 
-**Keep sign-up closed until steps 15 and 16 have passed.** Everything else works, and visitors who try to register read that it is not open yet:
+**Keep sign-up closed.** Eventora is a restricted demonstration until the [open points](../DEPLOYMENT.md#required-before-registration-opens-to-the-public) are settled. Everything else works, and visitors who try to register read that it is not open yet:
 
 ```bash
 sudo mkdir -p /etc/nginx/snippets
@@ -166,7 +166,7 @@ sudo cp /opt/eventora/deploy/nginx/eventora-signup-closed.conf /etc/nginx/snippe
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-**Access logs** contain IP addresses. Ubuntu keeps them for 14 days. Check that this server does too; `rotate` with `daily` must not be above 30:
+**Access and error logs** contain IP addresses. Ubuntu keeps them for 14 days, which the privacy notice names. Check that this server does too: `daily` and `rotate 14`.
 
 ```bash
 grep -E 'daily|weekly|rotate|maxage' /etc/logrotate.d/nginx
@@ -206,7 +206,9 @@ curl -s -w ' %{http_code}\n' -H 'Origin: https://eventora.alibekkerimov.dev' -H 
   -d '{"email":"nobody@example.com"}' https://eventora.alibekkerimov.dev/api/auth/password/forgot
 ```
 
-In a browser, open `/forgot-password`, wait for the check, and send the form for an address without an account: it must say "Check your email". Then open sign-up:
+In a browser, open `/forgot-password`, wait for the check, and send the form for an address without an account: it must say "Check your email".
+
+To test registration, or to let somebody you know sign up, open sign-up **for as long as that takes**:
 
 ```bash
 sudo mv /etc/nginx/snippets/eventora-signup-closed.conf /root/
@@ -217,6 +219,14 @@ Register once with a real address, on a computer and on a phone. If it is refuse
 
 ```bash
 sudo docker compose logs --since 10m app | grep bot_check
+```
+
+Then close it again, and check that this answers `503`:
+
+```bash
+sudo mv /root/eventora-signup-closed.conf /etc/nginx/snippets/
+sudo nginx -t && sudo systemctl reload nginx
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://eventora.alibekkerimov.dev/api/auth/register
 ```
 
 `wrong hostname` means that the widget or `TURNSTILE_HOSTNAME` names another site. `invalid-input-secret` means a wrong secret key.
@@ -335,6 +345,8 @@ sudo docker compose up -d app
 
 Never go back to a version before the first deployment: it has no bot check and no erasure.
 
+**Going back to `b3c6ffc`:** it doesn't ask for age and terms, so close sign-up first. It also doesn't know the record of withdrawn comments and would refuse it. If you need a restore too, run `deploy/restore.sh` with the newer version **before** you change the version. No migration lies between them.
+
 **It added a migration, or data was damaged.** Do the same, but before the last command restore the backup made before the update:
 
 ```bash
@@ -343,8 +355,10 @@ sudo deploy/restore.sh /var/backups/eventora/eventora-DATE.dump
 ```
 
 The script asks for confirmation, restores into a new database and swaps the two while the site is closed. Before it opens the site, it **repeats every erasure** in
-`/var/lib/eventora/erasures.txt` and applies the retention periods. **Everything else saved since that backup is missing afterwards**, including withdrawn comments, which become
-visible again, and everyone has to sign in anew.
+`/var/lib/eventora/erasures.txt` and applies the retention periods. It also withdraws again every comment that its author
+withdrew. **Everything else saved since that backup is missing afterwards**, everyone has to sign in anew, and comments and events that an administrator hid since then are visible again: hide them once more.
+
+The record is written every night, before each backup and at the start of a restore. If the database is lost completely, what was withdrawn since the last night is not in it.
 
 If an erasure can't be repeated, the site stays closed. Solve the problem that the script names, then finish with:
 
@@ -365,7 +379,20 @@ age --decrypt --identity eventora-backup.agekey --output erasures.txt erasures.t
 
 Follow steps 1 to 3 on the new server. Put your saved copies of the three settings files in `/etc/eventora` instead of running `create-env.sh`, and **first of all** put the record in place:
 `sudo install -m 600 erasures.txt /var/lib/eventora/erasures.txt`. Continue with steps 9 and 10, copy the `.dump` and its `.sha256` file over, run `deploy/restore.sh`, and go on at step 13.
-Erasures made after your last fetch are not in that record. Repeat them from your correspondence. Finally delete the decrypted files.
+Erasures and withdrawn comments after your last fetch are not in that record. Repeat erasures from your correspondence. Finally delete the decrypted files.
+
+**Restoring OVHcloud's own backup** puts the **whole server** back, including an old database, old secrets and an **old erasure record**. It passes by `restore.sh`, so erased people and withdrawn comments come back, and the
+containers start by themselves. Prefer Eventora's backups. If there is no other way:
+
+1. Before it, save the current record if the server can still be read: copy `/var/lib/eventora/erasures.txt` to your Mac. Otherwise decrypt the newest fetched `erasures.txt.age` as above.
+2. As soon as the server is back: `cd /opt/eventora && sudo docker compose stop app`. Until then, the old data is on the site.
+3. Put the newer record in place: `sudo install -m 600 erasures.txt /var/lib/eventora/erasures.txt`.
+4. Check that `/opt/eventora/.env`, the Git checkout, the settings in `/etc/eventora` and the closed sign-up are the current ones.
+5. Run `sudo deploy/backup.sh`, then `sudo deploy/restore.sh` with the file it saved. That repeats the erasures and withdrawals, ends old sessions and opens the site.
+6. Repeat pending closures by hand with `close`: they are the lines in your copy that begin with `closing`, and are not taken over in this case. Also repeat corrections made since.
+7. Delete the copy of the record on your Mac.
+
+The record reaches back only 45 days. **Never restore an OVHcloud backup older than that:** nobody could tell any more who was erased since.
 
 **Take the site offline** without losing anything: `sudo docker compose stop app`. Visitors see Nginx's error page.
 
@@ -383,33 +410,103 @@ sudo docker compose up -d app
 sudo deploy/check.sh
 ```
 
+`check.sh` must end without `FAIL`. An update doesn't touch Nginx, so sign-up stays as it was: check that it is still closed, as at the end of step 16.
+
 The site is away for a few seconds. If a migration fails, the new version does not start and the site stays down: roll back.
 
-## Closing and erasing accounts
+## Requests about personal data
 
-```bash
-sudo deploy/account.sh
-```
-
-You sign in with your administrator account, then choose:
+`sudo deploy/account.sh` handles them. You sign in with your administrator account, then choose:
 
 | Action | Effect |
 |---|---|
 | `review` | Shows what an account wrote, or every comment and event that contains a phrase |
 | `close` | Nobody can sign in from now on. The personal data is erased after 30 days. Until then **Reactivate** on the Users page calls it off |
-| `erase` | Erases the personal data now. For a verified request |
+| `erase` | Erases the personal data now |
 | `redact` | Removes the text of one comment or event for good |
+| `export` | Saves a copy of what the database holds about a person in `/var/lib/eventora/exports`, which only root can read |
+| `correct` | Changes a name or an email address. A new address signs out every device |
 
-**When somebody asks for erasure:**
+Deactivating on the Users page is something else: it can be undone and never leads to an erasure. Administrator accounts can't be handled here.
+Answer without undue delay. UK law normally allows one month; check the ICO's guidance if you need longer.
 
-1. Check that the request comes from the owner: answer to the address of the account, and wait for a reply from it.
-2. Use `review` with their address, then with their name in quotes. Text by others may name them too. Note the IDs of what has to go.
-3. Use `erase`. It says how many events and tickets are affected and asks you to type the address again. An artist's upcoming events are cancelled, with simulated refunds.
-4. Use `redact` for each text you noted.
-5. Resend keeps its own record of sent emails. Look there too.
-6. Answer the person. Mention that backups keep the old data for up to 30 days.
+### 1. Check who is asking
 
-Deactivating on the Users page is something else: it can be undone and never leads to an erasure. Administrator accounts can't be closed here.
+A sender's name and address can be forged, so a request alone proves nothing. Do this for **every** request:
+
+1. Make a code: `openssl rand -hex 4`.
+2. Send it to the address **stored in the account**, in a new message, not as a reply. Say what was asked for, and ask the person to send the code back if it was them.
+3. Go on only when the code comes back from that address.
+
+If the person no longer has that mailbox, ask for facts that only the owner is likely to know, such as the month they signed up and events they booked. Don't tell them which answers were right, don't confirm that an account exists,
+and never ask for a password or an identity document. If you are not sure, refuse. Handing data to the wrong person is worse than a delay.
+
+### 2. A copy of the data
+
+```bash
+sudo deploy/account.sh                      # export
+sudo ls /var/lib/eventora/exports
+sudo less /var/lib/eventora/exports/account-ID-TIME.json
+```
+
+The file holds the account, sessions, reservations, tickets, comments, events, own actions, and decisions about the account. It has no password hash, token, administrator's name or text by others. Still **read all of it**: a title, a comment or
+a moderator's reason can name somebody else. Remove that before you send it.
+
+Not in the file, so look yourself: emails in Resend, your correspondence, and web server logs, which can be searched only if the person tells you their IP address and the time.
+
+Deliver it like this:
+
+1. Copy it to your Mac over SSH: `ssh -t SSH_USER@SERVER 'sudo cat /var/lib/eventora/exports/FILE' > ~/Eventora-backups/FILE`, then `chmod 600` it. Check that it begins with `{`; delete a password prompt that `sudo` may have added.
+2. Send it only to the address that returned the code. If the person can give you a second way to reach them, encrypt it with `age --passphrase` and send the passphrase that way. A passphrase in the same mailbox protects nothing.
+3. Delete both files: `sudo rm /var/lib/eventora/exports/FILE` and the one on your Mac. The nightly maintenance deletes forgotten ones on the server after a week, but not on your Mac.
+
+### 3. A correction
+
+Use `correct`. For a new email address, first send a second code to the **new** address and wait for it to come back, because Eventora will treat it as verified. Afterwards write to the old address that it was changed.
+The audit log records that a name or address was corrected, not the values. Comments and event texts are corrected by their authors, or removed with `redact`.
+
+### 4. Closing or erasing
+
+1. Use `review` with their address, then with their name in quotes. Text by others may name them too. Note the IDs of what has to go.
+2. Use `close` or `erase`. It says how many events and tickets are affected and asks you to type the address again. An artist's upcoming events are cancelled, with simulated refunds.
+3. Use `redact` for each text you noted.
+4. Resend keeps its own record of sent emails. Look there too.
+5. Answer the person. Mention that backups keep the old data for up to 30 days.
+
+**After restoring a backup,** repeat corrections made since it was saved. Erasures, closures, removed texts and withdrawn comments repeat themselves.
+
+## Reviewing unused and suspended accounts
+
+An account is due for a review after **six months without use**, or six months after it was suspended. You do this by hand, for example every three months. Nothing is closed, deleted or emailed automatically. This only reads:
+
+```bash
+sudo docker compose exec -T db psql -U postgres -d eventora -c "
+SELECT u.id, u.role, u.\"createdAt\"::date AS created, u.\"deletedAt\"::date AS suspended,
+  (SELECT max(a.\"createdAt\")::date FROM \"AuditLog\" a WHERE a.\"userId\" = u.id AND a.action NOT IN ('LOGIN_FAILED', 'LOGIN_BLOCKED')) AS last_action
+FROM \"User\" u WHERE u.role <> 'ADMIN' AND u.\"anonymisedAt\" IS NULL AND u.\"closureDueAt\" IS NULL
+  AND (u.\"deletedAt\" < now() - interval '6 months' OR u.\"createdAt\" < now() - interval '6 months'
+    AND NOT EXISTS (SELECT 1 FROM \"AuditLog\" a WHERE a.\"userId\" = u.id AND a.\"createdAt\" > now() - interval '6 months'
+      AND a.action NOT IN ('LOGIN_FAILED', 'LOGIN_BLOCKED'))) ORDER BY u.\"createdAt\";"
+```
+
+An empty `last_action` means more than 12 months, because older records are deleted. Failed sign-ins don't count, because anybody can cause them. For each account:
+
+1. **Decide whether it is still needed,** for example because of an upcoming event or tickets for one. If so, keep it. For a suspended account, decide whether the reason still holds: reactivate it, keep it, or go on.
+2. **Write to the holder first,** by hand, from the privacy address to the address stored in the account. Say that the account hasn't been used, that you intend to close it, from which day, and that signing in or answering before then keeps it. Leave them a fair time, such as two weeks. Never ask for a password.
+   A suspended person can't sign in, so ask for an answer.
+3. **Look again on that day.** If they signed in or want to keep the account, keep it.
+4. **Otherwise use `close`** in `deploy/account.sh`. The 30 days begin then, and **Reactivate** on the Users page still calls it off. After them the nightly maintenance erases the account, as for every closed one.
+
+Keep a short note of the date and the decision, and delete the correspondence when it is no longer needed.
+
+## Accounts from before the terms
+
+The administrator and the test accounts were made before Eventora asked for age and terms, and nothing in the database marks them. After the update, before anybody goes on using a test account:
+
+1. Find them on the Users page: every account created before the update.
+2. Write to each holder at the stored address. Ask them to read `/terms` and `/privacy`, and to answer that they are 18 or over and accept the terms.
+3. Keep the answer, with its date, as long as the account exists.
+4. **Deactivate** an account on the Users page until the answer arrives, if its holder might use it before. This can be undone. If somebody is under 18 or declines, use `close`.
 
 ## Other tasks
 

@@ -141,7 +141,7 @@ test('leaked passwords are refused, only a hash prefix is sent, and an outage do
   try {
     breachService.url = `http://127.0.0.1:${address.port}/range/`; const user = await newUser(); const token = await link(user.email);
     assert.match((await reset(token, leaked)).text, /data leak/); assert.deepEqual(asked, [`/range/${digest.slice(0, 5)}`]);
-    const signup = await send('/register', { email: `reset_${randomUUID()}@example.invalid`, password: leaked, name: 'x', role: 'USER' }); assert.match(signup.text, /data leak/);
+    const signup = await send('/register', { email: `reset_${randomUUID()}@example.invalid`, password: leaked, name: 'x', role: 'USER', isAdult: true, acceptsTerms: true }); assert.match(signup.text, /data leak/);
     mode = 'padding'; assert.equal((await reset(token, leaked)).status, 200);
     mode = 'down'; assert.equal((await reset(await link(user.email), leaked)).status, 200);
   } finally { service.close(); breachService.url = null; }

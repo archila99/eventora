@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { blockTurnstile } from "./bot-check";
-import { expect, expectFits, test } from "./fixtures";
+import { confirm, expect, expectFits, test } from "./fixtures";
 
 const newAddress = () => `browser_${crypto.randomUUID()}@example.invalid`;
 const bot = (page: Page, work: (b: any) => unknown) => page.evaluate(`(${work})(window.botTest)`);
@@ -9,6 +9,7 @@ async function fill(page: Page, email = newAddress()) {
   await page.getByLabel("Name").fill("New Person");
   await page.getByLabel("Email").fill(email);
   await page.locator("input[type=password]").fill("Quartz-lemur-42-violin");
+  await confirm(page);
   return email;
 }
 const accessible = async (page: Page) => {
@@ -93,12 +94,16 @@ test("the widget follows the theme and the width, and Cloudflare is contacted on
   await expect(page.getByText("Check your email")).toBeVisible();
 });
 
-test("the privacy notice is one click away on every page and names a contact", async ({ page }) => {
-  for (const path of ["/", "/register"]) {
+test("the privacy notice and the terms are one click away on every page, lead to each other and name a contact", async ({ page }) => {
+  for (const path of ["/", "/register"]) for (const name of ["Privacy notice", "Terms of use"]) {
     await page.goto(path);
-    await page.getByRole("link", { name: "Privacy notice", exact: true }).last().click();
-    await expect(page.getByRole("heading", { level: 1, name: "Privacy notice" })).toBeVisible();
+    await page.getByRole("link", { name, exact: true }).last().click();
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(page).toHaveTitle(`${name} · Eventora`);
+    await expect(page.getByRole("link", { name: "privacy@eventora.test" })).toHaveAttribute("href", "mailto:privacy@eventora.test");
   }
-  await expect(page.getByRole("link", { name: "privacy@eventora.test" })).toHaveAttribute("href", "mailto:privacy@eventora.test");
-  await expect(page).toHaveTitle("Privacy notice · Eventora");
+  await page.getByRole("article").getByRole("link", { name: "privacy notice" }).click();
+  await expect(page.getByText("Alibek Kerimov in the United Kingdom, who is the data controller")).toBeVisible();
+  await page.getByRole("article").getByRole("link", { name: "terms of use" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Terms of use" })).toBeVisible();
 });

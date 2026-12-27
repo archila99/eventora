@@ -21,7 +21,7 @@ belongs to its page. Pages for customers, artists and administrators are downloa
 | Address | Page |
 |---|---|
 | `/`, `/events/:id` | Search and event details |
-| `/privacy` | The privacy notice. Its contact address comes from `/api/config` |
+| `/privacy`, `/terms` | The privacy notice and the terms of use. The contact address comes from `/api/config` |
 | `/login`, `/register`, `/forgot-password`, `/reset-password` | Signing in. The code form is part of `/register` |
 | `/reservations`, `/tickets`, `/account` | Customer pages and account settings |
 | `/artist`, `/artist/events`, `/artist/events/new` | Artist overview, own events, new event |
@@ -79,6 +79,8 @@ The target is WCAG 2.2 AA. This has **not** been formally assessed, and no scree
 
 Each event image exists as JPEG and as WebP in two sizes. Artists choose one of the six; uploads are not accepted. An image that can't be
 loaded is replaced by a neutral drawing. The API stores the JPEG address, so keep the file names.
+
+The browser's storage holds the theme, only after somebody chose one, and the time of the last sign-in or sign-out, which tells other tabs. An administrator's search is kept in the browser's history entry, not in the address.
 
 The browser loads nothing from other websites, and the content security policy enforces that. The one exception is Cloudflare's bot check, which `components/BotCheck.tsx` loads only on
 `/register` and `/forgot-password`. It follows the theme, takes a narrow form below 300 pixels, says in words what it is doing, and keeps what was typed when it fails.
