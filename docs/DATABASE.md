@@ -109,6 +109,8 @@ To change the schema:
 
 ## Backup and recovery
 
+This is for development. Production has [scripts of its own](../deploy/RUNBOOK.md#11-set-up-backups).
+
 Back up `eventora_dev` before migrating it. The file contains password hashes, so keep it private and outside the repository:
 
 ```bash
@@ -148,7 +150,7 @@ None of the roles is a superuser. In production, the application refuses to star
 |---|---|---|
 | Development | `eventora_dev` | The only database the demo seed and inspection setup accept |
 | Automated tests | `eventora_test_*` | The test runner also requires a specific database comment, and refuses the configured development database |
-| Production | Planned: `eventora` | The seed refuses to run; development and test names are rejected at startup |
+| Production | `eventora` | The seed refuses to run; development and test names are rejected at startup |
 
 [`provision.sql`](../backend/db/provision.sql) creates a new database and the first two roles. It stops with an error if the
 database already exists.

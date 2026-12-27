@@ -9,7 +9,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 **Status: in development and not deployed.**
 
 - Purchases are simulated. No payment is taken.
-- Sign-up codes are emailed, but there is no production setup or bot protection for sign-up, so the application must not be opened to the public yet.
+- The production setup is ready but not in use. Sign-up has no bot protection yet, so it must not be opened to the public before that is decided.
 
 **Contents:** [Features](#features) · [Technology](#technology) · [Architecture](#architecture) ·
 [Engineering highlights](#engineering-highlights) · [Local setup](#local-setup) · [Configuration](#configuration) ·
@@ -25,7 +25,8 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 | [API](docs/API.md) | Every endpoint and who can use it |
 | [Testing](docs/TESTING.md) | Running the tests and the latest results |
 | [Performance](docs/PERFORMANCE.md) | Measurements with much data, before and after paging |
-| [Deployment](DEPLOYMENT.md) | Planned production setup and what blocks it |
+| [Deployment](DEPLOYMENT.md) | Production setup, and what is still undecided |
+| [Runbook](deploy/RUNBOOK.md) | The exact steps to deploy, update, back up and recover |
 
 ## Features
 
@@ -49,9 +50,9 @@ Versions are the ones installed from the lockfiles.
 | Database | PostgreSQL, Prisma 5.22 |
 | Authentication and security | Server-side sessions in HttpOnly cookies, scrypt password hashes, [Resend](https://resend.com) for email |
 | Testing | Node.js test runner, Playwright, k6 for load testing |
-| Deployment | Docker and Nginx are planned, not working yet |
+| Deployment | Docker Compose behind Nginx, GitHub Actions for tests |
 
-Tested with Node.js 22.21 and PostgreSQL 14.24. PostgreSQL 16 is the planned production version and has not been tested.
+Tested with Node.js 22.21 and 22.24, and PostgreSQL 14.24 and 16.16. Production uses Node.js 22.24 and PostgreSQL 16.16.
 The built site is meant for Chrome and Edge 107, Firefox 104, Safari 16 and later. The automated tests run in Chrome; Firefox and WebKit, the engine of Safari, are an [optional run](docs/TESTING.md#in-a-browser).
 
 ## Architecture
@@ -66,8 +67,8 @@ flowchart TD
     PRISMA --> PG[("PostgreSQL")]
 ```
 
-This is how the application runs today. The expiry worker is a timer inside the API process. The
-[planned production setup](DEPLOYMENT.md#target-design) is separate and has not been built.
+The expiry worker is a timer inside the API process. In production the same process also serves the built frontend; see
+[Deployment](DEPLOYMENT.md#design).
 
 ## Engineering highlights
 
@@ -225,6 +226,7 @@ Run these from the repository root.
 | `npm run db:migrate` | Apply migrations and set the application role's access |
 | `npm run db:seed -- --confirm eventora_dev` | Add demo data. Needs `NODE_ENV=development` |
 | `npm run admin:create` | Create the first administrator |
+| `deploy/test/acceptance.sh` | Test the production containers. Needs Docker |
 | `npm run email:test` | Send one real email through Resend, to check its settings |
 | `npm run db:inspect:setup` | Create or refresh the read-only inspection role |
 | `npm run db:studio` | Browse `eventora_dev` read-only at <http://localhost:5556> |
@@ -233,11 +235,11 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 
 ## Testing
 
-The repository has 312 automated tests: 68 need no database, 158 run against real PostgreSQL, and 86 run in Chrome. They cover booking races,
+The repository has 314 automated tests: 70 need no database, 158 run against real PostgreSQL, and 86 run in Chrome. They cover booking races,
 rollback, permissions on every endpoint, moderation, cancellation, search, event creation, a lost database, long lists, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, navigation, automatic accessibility checks, administrator creation, constraints and role permissions.
+A separate acceptance test runs the production containers, including a backup and its recovery.
 
-All 312 passed on commit `b14cf2b` on 25 December 2026. There is no continuous integration or coverage figure yet. See
-[Testing](docs/TESTING.md) and [Performance](docs/PERFORMANCE.md).
+[Testing](docs/TESTING.md#latest-full-run) has the latest results. There is no coverage figure yet. See also [Performance](docs/PERFORMANCE.md).
 
 ## Project structure
 
@@ -257,6 +259,7 @@ backend/
     routes/      HTTP endpoints
     services/    Business rules
   tests/         Automated tests
+deploy/          Production settings, Nginx, backup and recovery, acceptance test
 docs/            Detailed documentation
 e2e/             Browser tests
 frontend/
@@ -270,9 +273,9 @@ shared/          Image list used by both applications
 
 ## Deployment
 
-Eventora is not deployed. The plan is an OVHcloud server running Ubuntu 24.04 LTS, with Docker Compose, Nginx, HTTPS, and
-PostgreSQL on a private container network with persistent storage. `https://eventora.alibekkerimov.dev` is reserved for it in the
-plan and is not a working address. The current `Dockerfile` does not build. See [Deployment](DEPLOYMENT.md).
+Eventora is not deployed yet. The production setup is ready: Docker Compose with PostgreSQL 16 on a private network, behind Nginx with HTTPS, for an
+OVHcloud server running Ubuntu 24.04 LTS. `https://eventora.alibekkerimov.dev` is reserved for it. See [Deployment](DEPLOYMENT.md) and the
+[runbook](deploy/RUNBOOK.md).
 
 ## Roadmap
 
@@ -284,10 +287,10 @@ plan and is not a working address. The current `Dockerfile` does not build. See 
 | 4 | Booking and backend reliability, search, event form | Completed locally |
 | 5 | Frontend architecture and usability | Completed locally |
 | 6 | Responsive desktop and mobile redesign | Completed locally |
-| 7 | Production Docker configuration | Planned |
+| 7 | Production Docker configuration | Completed locally |
 | 8 | Comprehensive quality assurance | Planned |
 | 9 | VPS deployment | Planned |
-| 10 | CI/CD, monitoring and maintenance | Planned |
+| 10 | CI/CD, monitoring and maintenance | Tests, backups and health check prepared; not in use yet |
 
 ## Author
 

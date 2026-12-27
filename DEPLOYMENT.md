@@ -1,115 +1,98 @@
 # Deployment
 
-Eventora is **not deployed**, and must not be opened to the public yet. This page separates what works today from
-what is only planned.
+Eventora is **not deployed yet**. Its production setup is ready and rehearsed on a development machine. This page explains it and lists what is
+still undecided. The exact commands are in the [runbook](deploy/RUNBOOK.md).
 
 ## Status
 
 | Area | State |
 |---|---|
-| Startup validation of origin and database settings | Implemented and tested |
-| Migrations with separate owner and application roles | Implemented; tested on PostgreSQL 14, not yet on 16 |
-| First-administrator command | Implemented and tested |
-| Email verification and sign-up limits | Implemented and tested, including real delivery through Resend from a development machine |
-| Login attempt limits | Implemented and tested |
-| Authorisation, moderation and account administration | Implemented and tested locally. See [Authorisation](docs/AUTHORIZATION.md) |
-| Password reset and change | Implemented and tested, including real delivery through Resend |
-| Dependency updates | `npm audit` reported no known vulnerabilities on 25 December 2026. New ones appear all the time, so check again before launch |
-| Production Docker image and Compose file | **Not ready.** The current `Dockerfile` does not build |
-| Orderly shutdown, readiness check and structured log | Implemented and tested, not in a container |
-| Retention and erasure of personal data | **Not decided.** [Proposal for the owner](#before-launch-retention-and-erasure) |
-| Rights to the event images | Ready. Original illustrations; see [Frontend](docs/FRONTEND.md#pictures-icons-and-font) |
-| Server, Nginx, TLS and DNS | Planned, not verified |
-| Backups, restore tests and monitoring | **Not implemented** |
+| Production image and Compose file | Implemented. Tested as arm64 and, emulated, as amd64, which is what the server uses |
+| PostgreSQL 16 | Every database test passes on 16.16 |
+| Migrations with separate owner and application roles | Implemented and tested in the production containers |
+| Nginx configuration | Tested with Nginx 1.24, the version of Ubuntu 24.04, and a test certificate. Not yet on the server |
+| Backup, restore and health check | Implemented and rehearsed. The timers are not installed anywhere yet |
+| Continuous integration | [Workflow](.github/workflows/ci.yml) written and checked for mistakes. It runs for the first time when it is pushed |
+| Real email | Worked from a development machine. To be repeated from the server |
+| Bot protection for sign-up | **Not decided.** [Assessment](#before-launch-automated-sign-ups) |
+| Retention and erasure of personal data, privacy notice | **Not decided.** [Proposal](#before-launch-retention-and-erasure) |
+| Server, DNS and certificate | Prepared by the owner, not checked from this project |
 
-The `Dockerfile` builds each package alone, but both builds need the repository's `scripts/` and `shared/` folders.
-It also does not set `VITE_API_URL`, which the frontend requires, and uses Node.js 20, which no longer gets security fixes. The
-dependencies need Node.js 22.12 or later.
-
-## Target design
-
-**Planned only. None of this has been built.**
+## Design
 
 ```mermaid
 flowchart TD
-    USER["Browser"] -->|"HTTPS"| NGINX["Nginx on the VPS"]
+    USER["Browser"] -->|"HTTPS"| NGINX["Nginx on the server"]
     subgraph DOCKER["Docker Compose"]
-        APP["Eventora container: API and built frontend"] -->|"Private network"| PG[("PostgreSQL 16 container")]
-        PG --> VOL["Persistent storage"]
+        MIG["migrate: runs once per start"] --> PG
+        APP["app: API and built frontend"] -->|"Private network"| PG[("db: PostgreSQL 16")]
+        PG --> VOL["Volume db-data"]
     end
-    NGINX -->|"127.0.0.1 only"| APP
+    NGINX -->|"127.0.0.1:3001"| APP
+    APP -->|"HTTPS"| OUT["Resend, Have I Been Pwned"]
 ```
 
-- OVHcloud VPS running Ubuntu 24.04 LTS, with Docker and Docker Compose
-- Nginx on the host, terminating TLS with a Let's Encrypt certificate
-- Application container published only on `127.0.0.1`, serving both the API and the built frontend
-- PostgreSQL 16 container on a private Docker network, with no published port and with persistent storage
-- Cloudflare for DNS and DNSSEC
-- Public address: `https://eventora.alibekkerimov.dev`
-- A new, empty production database. No development or earlier data is migrated
+| File | Purpose |
+|---|---|
+| [`Dockerfile`](Dockerfile) | One image for the application, the migrations and the operator commands. Runs as the user `node`, which can't change the code |
+| [`compose.yaml`](compose.yaml) | The three services, their networks, limits, logs and health checks |
+| [`deploy/create-env.sh`](deploy/create-env.sh) | Creates the settings and random secrets from the templates beside it |
+| [`deploy/postgres-init.sh`](deploy/postgres-init.sh) | Creates the database and roles in an empty volume, with [`provision.sql`](backend/db/provision.sql) |
+| [`deploy/nginx/`](deploy/nginx/eventora.conf) | The site, and an optional rule that closes sign-up |
+| [`deploy/backup.sh`](deploy/backup.sh), [`restore-check.sh`](deploy/restore-check.sh), [`restore.sh`](deploy/restore.sh) | Save the database, prove that a backup works, and recover from one |
+| [`deploy/check.sh`](deploy/check.sh) | One look at the containers, errors, disk, memory and backups |
+| [`deploy/test/acceptance.sh`](deploy/test/acceptance.sh) | Tests all of the above together. See [Testing](docs/TESTING.md#the-production-containers) |
+
+**Starting in order.** `app` waits until PostgreSQL is healthy and `migrate` has succeeded. The application also checks by itself that every table it needs is
+there, and refuses to start otherwise or if its role could change the schema.
+
+**Who knows which password.** Each container gets only its own settings file. The running application never holds the password of the
+administrator or of the schema owner. Whoever controls Docker on the server can read all of them, so treat that right like root.
+
+**Limits.** The application may use 768 MB and 1.5 processors, PostgreSQL 1 GB and 1.5 processors, out of 12 GB and 6. Each container keeps at most 50 MB of logs.
+
+**Health.** `/api/health` only says that the process answers. `/api/health/db` also needs the database, and is what Docker shows. Docker never
+restarts a container for being unhealthy, only when it ends.
 
 ## Configuration
 
-The README lists [every setting](README.md#configuration). In production:
+The README lists [every setting](README.md#configuration). The templates are [`app.env`](deploy/app.env.example), [`db.env`](deploy/db.env.example) and
+[`migrate.env`](deploy/migrate.env.example). Things that are easy to get wrong:
 
-- `NODE_ENV=production` must be set explicitly. The server and the migration command then ignore
-  `backend/.env`. Don't keep that file in production.
-- `FRONTEND_URL=https://eventora.alibekkerimov.dev`, with no trailing slash. It is the only origin that may change anything.
-- `HOST=0.0.0.0` inside the container, because the default `127.0.0.1` can't be reached from outside it. Publish the port only on the
-  server's own `127.0.0.1`.
-- Generate `OTP_HMAC_SECRET` on the server and use it nowhere else.
-- `TRUSTED_PROXIES=1` behind Nginx, which must send `X-Forwarded-For` with `$proxy_add_x_forwarded_for`. If Cloudflare's proxy is ever turned on
-  as well, use 2. A wrong value makes all visitors share one limit, or lets them avoid it.
-- `EMAIL_PROVIDER=resend`, with `EMAIL_FROM` and a `RESEND_API_KEY` used only in production. The server refuses to start without them.
-  Keep click tracking off in Resend, because it rewrites links. Check delivery with `node dist/cli/testEmail.js`.
-- The server needs outgoing HTTPS to `api.resend.com` and `api.pwnedpasswords.com`.
-- `DATABASE_URL` uses `eventora_app` with a password. `MIGRATION_DATABASE_URL` belongs only in the migration step, never in the running app's environment.
-- `VITE_API_URL=https://eventora.alibekkerimov.dev` must be set when the frontend is **built**, because Vite embeds it.
+- `FRONTEND_URL` and the `VITE_API_URL` built into the image must be the same address. Both are `https://eventora.alibekkerimov.dev`.
+- `TRUSTED_PROXIES=1` fits the Nginx configuration here, which replaces `X-Forwarded-For` with the visitor's real address. Nobody can invent one to get around
+  the limits. If Cloudflare's proxy is ever turned on, both have to change together, or all visitors share one limit.
+- `SIGNUP_EMAILS_PER_DAY` must stay below Resend's daily quota.
+- The production server and the migration command ignore `backend/.env`.
 
-Keep environment files outside the repository, owned by the deploying user, with mode 600.
+## Before launch: automated sign-ups
 
-### What the container and Nginx have to do
+What limits sign-ups today:
 
-| Topic | Requirement |
+| Limit | Value |
 |---|---|
-| HTTPS | Required. The session cookie is `Secure`, so signing in over plain HTTP does not work. Redirect HTTP to HTTPS |
-| Restarting | Probe `/api/health`. It says nothing about the database, so an outage there does not restart the application |
-| Sending traffic | Probe `/api/health/db`, which also fails while shutting down |
-| Stopping | Send `SIGTERM` directly to Node.js, not to a shell or npm, and allow at least 20 seconds. Docker's default is 10 |
-| Request size | The API accepts 100 kB. Set `client_max_body_size` to the same |
-| Request rate | The application limits sign-in, sign-up, resets, comments and new events, but not reading. Limit requests per address with `limit_req`, above all for `/api/events`, where a search costs the most |
-| Access log | Leave out the query string (`$uri` instead of `$request_uri`), because an administrator's search can contain an email address. Reset links keep their token after `#`, which browsers don't send |
-| Log storage | Rotate the output of the container, and keep it no longer than the policy below allows |
-| Connections | The application opens up to 15 connections to PostgreSQL. Set `connection_limit` in `DATABASE_URL` to change that |
+| Per network address | 10 an hour. For IPv6, a whole /64 network counts as one |
+| Per email address | 5 an hour and 10 a day |
+| All sign-up emails together | 70 a day (`SIGNUP_EMAILS_PER_DAY`), then sign-up closes until midnight UTC |
+| All API requests per address, in Nginx | 20 a second |
 
-## First-time database setup
+They protect the database, passwords and email quota for password resets. They don't stop a program that uses many addresses: **seven are enough
+to use up the 70 emails**, which closes sign-up for everyone and sends unwanted codes to strangers, which can harm the domain's reputation.
 
-These steps were rehearsed on a disposable local server, not in Docker or on a VPS.
+**Smallest safe addition: Cloudflare Turnstile on the sign-up form.** It works without Cloudflare's proxy. It needs:
 
-1. As the PostgreSQL administrator, create the database and roles, then set both role passwords at the hidden prompts:
+1. The Turnstile box on the sign-up page, and its token in `POST /api/auth/register`.
+2. A check of that token by the server at `https://challenges.cloudflare.com/turnstile/v0/siteverify`, before anything is hashed or sent. It also compares the
+   host name and action, and refuses the sign-up if Cloudflare doesn't answer. A box without this check protects nothing.
+3. `https://challenges.cloudflare.com` in `script-src` and `frame-src` of the content security policy.
+4. Two settings: the site key when the image is built, and the secret key in `app.env`, required in production.
+5. Tests with Cloudflare's published test keys, and a mention in the privacy notice, because visitors' data goes to Cloudflare.
 
-   ```bash
-   psql -X -d postgres -v ON_ERROR_STOP=1 -v dbname=eventora -v purpose='eventora production' -f backend/db/provision.sql
-   psql -X -d postgres -c '\password eventora_migrator'
-   psql -X -d postgres -c '\password eventora_app'
-   ```
+**What the owner creates in Cloudflare** (Turnstile → Add widget): name `Eventora sign-up`, hostname `eventora.alibekkerimov.dev` only, mode **Managed**,
+pre-clearance off. This gives a **site key**, which is public, and a **secret key**, which belongs only in `/etc/eventora/app.env`. No API token and no DNS change
+is needed.
 
-2. From `backend/`, with both database URLs set, apply migrations. Repeat this before starting each new release:
-
-   ```bash
-   node dist/cli/migrate.js
-   ```
-
-3. With the application's settings, create the first administrator from an interactive terminal:
-
-   ```bash
-   node dist/cli/createAdmin.js
-   ```
-
-4. Start the application with `node dist/index.js`, then sign in and create the real venues and time slots.
-   Nothing is inserted automatically, and the demo seed refuses to run in production.
-
-In production, the application refuses to start if its database role could change the schema.
+Until that is decided, sign-up can stay closed with [one Nginx rule](deploy/nginx/eventora-signup-closed.conf) while the rest of the site is public.
 
 ## Before launch: retention and erasure
 
@@ -124,8 +107,8 @@ the owner to review, with legal advice for UK data protection law. The periods a
 | Reservations and tickets | Kept | Keep without personal data once the account is anonymous |
 | Withdrawn and hidden comments | Text kept, not shown | Remove the text after 90 days, which leaves time for disputes. Keep the empty place for its replies |
 | Audit records | Kept, linked to accounts | 12 months. The link leads to an anonymous account after an erasure |
-| Server and access logs | Not kept yet | 30 days |
-| Backups | None yet | 30 days. After restoring one, repeat the erasures since |
+| Server and access logs | Containers keep the last 50 MB each, whatever the age. Nginx follows the server's log rotation, 14 days by default on Ubuntu | 30 days |
+| Backups | `backup.sh` deletes them after 30 days, once it is in use | 30 days. After restoring one, repeat the erasures since |
 
 **When someone asks for erasure:** confirm by email that the account is theirs, deactivate it, cancel their upcoming events if they are an
 artist, then do at once what would otherwise wait 30 days, and answer within one month. Until a command exists, a database operator has to do this.
@@ -140,6 +123,9 @@ The written policy has to answer:
 
 The application's database role can't delete these records, so erasure needs a separate, audited command that runs with its own rights.
 
+**Still to be built once this is decided:** that erasure command, a scheduled job for the 30-day, 90-day and 12-month periods, deletion of container logs by age, a list
+of erasures to repeat after a restore, and a privacy notice on the site, which has none today.
+
 ## Event images
 
 Eventora ships six original illustrations. The photographs used before remain only in the Git history.
@@ -152,7 +138,7 @@ encoding that removes hidden data such as locations, moderation, and the artist'
 `createAdmin` refuses to run while any administrator exists, even a deactivated one, and has no override. A dedicated recovery
 command is planned. Until then, someone with database access can retire the lost account and create a new one.
 
-Back up the database first. Then run this as `eventora_migrator` in `psql`. It asks for the lost administrator's email address:
+Back up the database first. Then run this in `psql`, on the server with `sudo docker compose exec db psql -U postgres -d eventora`. It asks for the lost administrator's email address:
 
 ```sql
 \set ON_ERROR_STOP on
@@ -179,8 +165,7 @@ with a **different** email address. The old account is signed out everywhere imm
 - Purchases and refunds are simulated. Don't sell real tickets with this version.
 - Event times are UK local time, whatever the server's time zone.
 - Expired reservations are released by a timer inside the application process, and by the next reservation for the same event. No separate scheduler is needed.
-- Resend's free plan sends 100 emails a day. Automated sign-ups could use up the sign-up share, so before launch move to a paid plan or add
-  a bot check. A bot check, such as Cloudflare Turnstile, needs the owner's approval: it sends visitors' data to another company.
+- Resend's free plan sends 100 emails a day. See [automated sign-ups](#before-launch-automated-sign-ups).
 - Each password check uses about 32 MB for a moment, at most three at once. Measure this on the server before launch.
 - New image uploads are not accepted. Events use the bundled images.
 
