@@ -81,24 +81,45 @@ Phones are simulated by size and touch. No physical phone has been tested.
 
 All tests share one network address, so repeating them more than twice in one run reaches the limit on sign-ups.
 
+## The production containers
+
+With Docker, Google Chrome, Python 3 and `npm ci` done:
+
+```bash
+deploy/test/acceptance.sh                # this computer's architecture
+deploy/test/acceptance.sh linux/amd64    # the server's, emulated if necessary
+```
+
+It builds the production image and starts `compose.yaml` with the real Nginx configuration, new secrets and an empty database. Then it checks the
+migrations, the rights of each database role, creating the administrator in a terminal, the journey from venue to ticket in a browser, invented visitor
+addresses, a backup and its restore, a damaged backup, orderly shutdown, automatic restart, data that outlives its containers, recovery and the health check.
+The image is not changed for this: a stand-in answers under the names of Resend and Have I Been Pwned, so no email leaves the computer.
+
+## Continuous integration
+
+[`ci.yml`](../.github/workflows/ci.yml) runs the type checks, unit tests, builds, every database suite on PostgreSQL 16, the browser tests in Chrome and the
+acceptance test for each pull request and each push to `main`. It has no production secrets and deploys nothing.
+
 ## Latest full run
 
-Commit `b14cf2b`, 25 December 2026, on macOS with Node.js 22.21.0 and PostgreSQL 14.24. This is the last commit that changed code;
-the commits that follow it only update documentation or merge.
+Commit `b9e15a1`, 27 December 2026, on an Apple Silicon Mac with Node.js 22.21.0 and PostgreSQL 16.16 in Docker. This is the last commit that changed
+code; the commits that follow it only update documentation or merge.
 
-- 68 of 68 tests without a database passed.
+- 70 of 70 tests without a database passed.
 - 158 of 158 database tests passed.
-- 86 of 86 browser tests passed in Chrome, and 129 of 129 in Firefox and WebKit.
+- 86 of 86 browser tests passed in Chrome.
 - Type checks and both production builds passed.
-- `npm ci` in a new checkout, without reusing installed packages, passed every check above too, except that Firefox and WebKit were not repeated.
+- The acceptance test of the production containers passed on arm64, and on amd64 through emulation. No real amd64 machine has been used yet.
 - `npm audit` found no known vulnerabilities in the root project, the backend or the frontend. That says nothing about mistakes
   in our own code.
+
+Firefox and WebKit were not repeated. All 129 of their tests passed on commit `b14cf2b` on 25 December 2026, and the frontend has not changed since. The database
+tests passed on PostgreSQL 14.24 that day too.
 
 **Emails** are captured by a simulated provider in all automated tests. Real delivery through Resend was checked by hand on
 25 December 2026: sign-up code, reset link and password-change notice.
 
-**Not measured:** code coverage. There is no continuous integration yet, and PostgreSQL 16, the planned
-production version, has not been tested.
+**Not measured:** code coverage. The continuous integration workflow has not run on GitHub yet.
 
 ## Load testing
 

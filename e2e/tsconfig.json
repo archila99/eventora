@@ -10,5 +10,5 @@
     "typeRoots": ["../backend/node_modules/@types"],
     "types": ["node"]
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../deploy/test/*.ts"]
 }

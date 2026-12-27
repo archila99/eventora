@@ -77,5 +77,5 @@ second with the index and 64,000 without, and 45,200 and 45,600 reservations. Th
 - After the runs, checks of every database found no overselling, no broken ticket limit, and no missing or double audit record.
 
 **Limits:** one computer, no real network, no slow devices, and visitors who never pause. The longest run took one minute, so slow memory growth would not
-show. In the mixed run the faster version also stored more data. PostgreSQL 16, the planned production version, has not been tested. The [k6 scripts](../k6/README.md) in this
+show. In the mixed run the faster version also stored more data. These measurements were not repeated on PostgreSQL 16, the production version. The [k6 scripts](../k6/README.md) in this
 repository are simpler than the ones used here.

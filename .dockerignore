@@ -76,6 +76,9 @@ backend/uploads
 docs
 **/*.md
 
+# Deployment files, used on the server and not in the image
+deploy
+
 # Tests and load tests
 e2e
 backend/tests

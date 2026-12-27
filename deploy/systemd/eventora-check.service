@@ -1,0 +1,8 @@
+[Unit]
+Description=Eventora health check
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/eventora/deploy/check.sh
+TimeoutStartSec=3min

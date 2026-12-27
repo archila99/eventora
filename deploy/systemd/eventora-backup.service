@@ -1,0 +1,9 @@
+[Unit]
+Description=Eventora database backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/eventora/deploy/backup.sh
+TimeoutStartSec=30min
