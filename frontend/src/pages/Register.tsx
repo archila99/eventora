@@ -197,8 +197,7 @@ function SignupForm({ onStarted }: { onStarted: (pending: PendingSignup | null, 
         {bot.widget}
         <Button type="submit" className="w-full" loading={loading} disabled={!bot.ready}>{loading ? "Sending code…" : "Register"}</Button>
       </form>
-      <p className="mt-4 text-center text-sm text-muted-foreground">The <Link to="/privacy" className="link">privacy notice</Link> says what we keep and for how long.</p>
-      <p className="mt-4 text-center text-sm text-muted-foreground">Already have an account? <Link to="/login" className="link">Log in</Link></p>
+      <p className="mt-6 text-center text-sm text-muted-foreground">Already have an account? <Link to="/login" className="link">Log in</Link></p>
     </>
   );
 }
