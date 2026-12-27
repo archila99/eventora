@@ -1,7 +1,7 @@
 # Deployment
 
-Eventora is **not deployed yet**. Its production setup is ready and rehearsed on a development machine. This page explains it and lists what the
-owner still has to confirm. The exact commands are in the [runbook](deploy/RUNBOOK.md).
+Eventora's version `b3c6ffc` runs on its server, with **registration closed** until the changes for age, terms and privacy are deployed. What this page says about the server was reported by the owner on
+27 December 2026 and not checked from this project. The page explains the setup and lists what the owner still has to confirm. The exact commands are in the [runbook](deploy/RUNBOOK.md).
 
 ## Status
 
@@ -10,13 +10,13 @@ owner still has to confirm. The exact commands are in the [runbook](deploy/RUNBO
 | Production image and Compose file | Implemented. Tested as arm64 on a Mac and as native amd64, which is what the server uses, on GitHub |
 | PostgreSQL 16 | Every database test passes on 16.16 |
 | Migrations with separate owner and application roles | Implemented and tested in the production containers |
-| Nginx configuration | Tested with Nginx 1.24, the version of Ubuntu 24.04, and a test certificate. Not yet on the server |
-| Backup, restore and health check | Implemented and rehearsed, with encrypted copies for another computer. The timers are not installed, and no real copy has left a server yet |
+| Nginx configuration | Tested with Nginx 1.24, the version of Ubuntu 24.04, and a test certificate. In use on the server |
+| Backup, restore and health check | Implemented and rehearsed, with encrypted copies for another computer. The owner has transferred and decrypted a real encrypted copy, and restarted the server |
 | Continuous integration | [Workflow](.github/workflows/ci.yml) in use. [Its first run](https://github.com/archila99/eventora/actions/runs/52129120894) passed all seven jobs |
-| Real email | Worked from a development machine. To be repeated from the server |
-| Bot protection | [Implemented](#bot-protection) with Cloudflare Turnstile and tested with a stand-in. The real keys are used for the first time on the server |
+| Real email | Works from the server, including a real registration with its code |
+| Bot protection | [Implemented](#bot-protection) with Cloudflare Turnstile and tested with a stand-in. A real registration passed it. Its optional clearance cookie is off |
 | Retention, erasure and privacy notice | [Implemented](#retention-and-erasure). [Some statements](#what-the-owner-has-to-confirm) need the owner |
-| Server, DNS and certificate | Prepared by the owner, not checked from this project |
+| Server, DNS and certificate | In use |
 
 ## Design
 
@@ -95,18 +95,19 @@ The owner approved these periods. They are a policy, **not a statement that Even
 | Data | Period | Applied by |
 |---|---|---|
 | Unfinished sign-ups, reset links, limits, sessions | Until they are of no use | The application, every 10 minutes |
-| Active and suspended accounts | While reasonably necessary | |
+| Active and suspended accounts | While reasonably necessary. Nothing is deleted for being unused | A person, [regularly](deploy/RUNBOOK.md#reviewing-unused-and-suspended-accounts) |
 | Accounts closed for good | 30 days, then erased. At once after a verified request | `retention.sh`, `account.sh` |
 | Reservations and tickets | Kept, without name and address after an erasure | |
 | Text of withdrawn and hidden comments | 90 days. The empty place stays for its replies | `retention.sh` |
 | Audit records | 12 months | `retention.sh` |
 | Container logs | 30 days | `retention.sh` |
-| Nginx logs | 14 days, Ubuntu's default | The server's `logrotate`, to be checked in step 13 |
+| Nginx logs | 14 days | The server's `logrotate`: daily, 14 kept |
+| Copies made for people who asked for their data | Until sent, at most a week | `retention.sh` |
 | Backups, on the server and on the owner's computer | 30 days | `backup.sh`, `fetch-backups.sh` |
 | Erasure record | 45 days | `erasures.sh` |
 
 **Suspended or closed.** Deactivating an account on the Users page can always be undone, and nothing follows from it. Closing it for good is a separate decision with its own
-date, made only with [`account.sh`](deploy/RUNBOOK.md#closing-and-erasing-accounts).
+date, made only with [`account.sh`](deploy/RUNBOOK.md#requests-about-personal-data).
 
 **What an erasure does.** In one transaction it replaces name and email address, removes the password, sessions and links, releases reservations, cancels an artist's upcoming
 events, empties hidden and withdrawn comments, and empties the details of audit records that could quote the person. The database refuses an account marked as erased that still has a name, address or password.
@@ -115,21 +116,26 @@ events, empties hidden and withdrawn comments, and empties the details of audit 
 backups still connect them for up to 30 days, so until then the data is only pseudonymous; a list of visited events can point to somebody who is known from elsewhere; and
 visible comments, titles and descriptions stay until a person has read them, because no program can recognise every name. `account.sh` finds and removes such text.
 
-**After a restore.** An older backup contains people who were erased since. The erasure record lies outside the database and holds only account and text numbers, dates, and whether comments were removed. `restore.sh`
-repeats it before the site opens, and keeps the site closed if that fails. 45 days is the 30 days of the backups and two weeks to spare.
+**After a restore.** An older backup contains people who were erased since, and comments that their authors withdrew since. The erasure record lies outside the database and holds only numbers of accounts and texts, dates, and what was done. `restore.sh`
+repeats it before the site opens, and keeps the site closed if that fails. A withdrawn comment keeps its old date, so its 90 days don't start again. What an administrator hid since the backup is not in the record and has to be hidden again. 45 days is the 30 days of the backups and two weeks to spare.
+
+**Searches by administrators** can be a name or an email address. Nginx leaves the part after `?` out of its access log, but its error log contains whole addresses and can't be told otherwise. So these searches are never part of an
+address: the pages keep them in the browser's history and send them in the header `X-Search`, and the API refuses them anywhere else. The error log keeps its full use for finding faults. What visitors type into the public search for events can
+still appear there when a request fails.
 
 **Rights.** The application still can't change or delete an audit record. Only the short-lived `maintenance` container can. It connects as the owner of the schema, has no way to the
 internet, and ends after its work.
 
 ## What the owner has to confirm
 
-These are facts or legal judgements that this project can't decide. The [privacy notice](frontend/src/pages/Privacy.tsx) leaves them out or says only what is known:
+The [privacy notice](frontend/src/pages/Privacy.tsx) and the [terms of use](frontend/src/pages/Terms.tsx) follow the owner's decisions of 27 December 2026: the controller, the contact address, the age of 18, the location of the server and the legal
+bases. These points are still open, and the project can't decide them:
 
-- **A contact address** that is read and may be published. Required to start.
-- **Who the operator is.** The notice says "one developer based in the United Kingdom". UK law normally asks for the name of whoever is responsible.
-- **The legal basis** for each use, such as contract or legitimate interests. The notice names none.
-- **Agreements and safeguards** with OVHcloud, Resend and Cloudflare for processing in Canada, the United States and elsewhere. The notice names the places and claims no safeguard.
-- **Whether the ICO's data protection fee** applies.
+- **Transfers and agreements.** Which safeguards and contracts apply with OVHcloud, Resend and Cloudflare for Canada, the United States and elsewhere. The notice says that this is being confirmed. Replace that sentence once it is.
+- **The legal bases.** Contract, legitimate interests and legal obligation are proposals. For legitimate interests, write down why they outweigh the interests of the users.
+- **Unused accounts.** Whether 24 months without use should end in closing. Until then a person reviews them, and nothing happens automatically.
+- **Law and liability.** The terms name no governing law and exclude no liability.
+- **The ICO's data protection fee,** and whether it applies.
 - **OVHcloud's own backups:** whether they are on, and how long they are kept. The notice doesn't mention them.
 
 ## Event images

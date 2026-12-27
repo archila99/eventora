@@ -3,6 +3,7 @@
 ## Registration
 
 1. The visitor submits a name, email, password and role, and the token of a solved [bot check](#bot-check). Only `USER` and `ARTIST` are accepted.
+   They also have to confirm that they are 18 or over and accept the [terms of use](../frontend/src/pages/Terms.tsx). The API refuses the request without both, before it counts an attempt.
 2. The API stores a **sign-up**: the details, a password hash and a keyed hash of a random 6-digit code. No account exists yet.
 3. The code is emailed. The browser gets a separate random secret in an `HttpOnly` cookie.
 4. The right code, from that browser, creates the account, signs the user in and deletes the sign-up, all in one transaction.
@@ -16,6 +17,7 @@
 | Sign-ups per client | 10 an hour. An IPv6 /64 network counts as one client |
 | Sign-up emails in total | `SIGNUP_EMAILS_PER_DAY`, so that password resets always have some quota left |
 
+- **The age is only what the visitor says.** No date of birth is asked for, and nothing about the two confirmations is stored: an account can't come into being without them, so its creation date says which version of the terms applied.
 - **Sign-ups are separate.** Someone else registering your address can't change your password or role, and their code doesn't work
   in your browser.
 - **Attempts are counted before the code is compared**, in their own committed statement, so parallel guesses can't get extra tries.

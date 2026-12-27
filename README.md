@@ -6,10 +6,10 @@ administrators manage venues, capacity and refunds.
 The main engineering problem is selling a limited number of tickets correctly when many people act at once. The project
 focuses on transactional booking, database integrity, secure sign-in and role-based access.
 
-**Status: ready to deploy, not deployed yet.**
+**Status: deployed, with registration closed until the privacy and terms changes are live.**
 
 - Purchases are simulated. No payment is taken.
-- The production setup is ready but not in use. The [runbook](deploy/RUNBOOK.md) has the remaining steps.
+- Accounts are for people aged 18 or over. The site has [terms of use](frontend/src/pages/Terms.tsx) and a [privacy notice](frontend/src/pages/Privacy.tsx).
 
 **Contents:** [Features](#features) · [Technology](#technology) · [Architecture](#architecture) ·
 [Engineering highlights](#engineering-highlights) · [Local setup](#local-setup) · [Configuration](#configuration) ·
@@ -233,7 +233,7 @@ Run these from the repository root.
 | `npm run db:migrate` | Apply migrations and set the application role's access |
 | `npm run db:seed -- --confirm eventora_dev` | Add demo data. Needs `NODE_ENV=development` |
 | `npm run admin:create` | Create the first administrator |
-| `npm --prefix backend run account:manage` | Close or erase an account, or remove a text |
+| `npm --prefix backend run account:manage` | Close, erase, export or correct an account, or remove a text |
 | `npm --prefix backend run retention:run` | Apply the retention periods once |
 | `deploy/test/acceptance.sh` | Test the production containers. Needs Docker |
 | `npm run email:test` | Send one real email through Resend, to check its settings |
@@ -244,7 +244,7 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 
 ## Testing
 
-The repository has 341 automated tests: 74 need no database, 171 run against real PostgreSQL, and 96 run in Chrome. They cover booking races,
+The repository has 351 automated tests: 74 need no database, 175 run against real PostgreSQL, and 102 run in Chrome. They cover booking races,
 rollback, permissions on every endpoint, moderation, cancellation, search, event creation, a lost database, long lists, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, navigation, automatic accessibility checks, administrator creation, constraints and role permissions.
 A separate acceptance test runs the production containers, including an encrypted backup and its recovery after an erasure.
 
@@ -282,8 +282,8 @@ shared/          Image list used by both applications
 
 ## Deployment
 
-Eventora is not deployed yet. The production setup is ready: Docker Compose with PostgreSQL 16 on a private network, behind Nginx with HTTPS, for an
-OVHcloud server running Ubuntu 24.04 LTS. `https://eventora.alibekkerimov.dev` is reserved for it. See [Deployment](DEPLOYMENT.md) and the
+Version `b3c6ffc` runs at `https://eventora.alibekkerimov.dev`, with registration closed for now: Docker Compose with PostgreSQL 16 on a private network, behind Nginx with HTTPS, on an
+OVHcloud server running Ubuntu 24.04 LTS. See [Deployment](DEPLOYMENT.md) and the
 [runbook](deploy/RUNBOOK.md).
 
 ## Roadmap
@@ -298,8 +298,8 @@ OVHcloud server running Ubuntu 24.04 LTS. `https://eventora.alibekkerimov.dev` i
 | 6 | Responsive desktop and mobile redesign | Completed locally |
 | 7 | Production Docker configuration | Completed locally |
 | 8 | Bot protection, retention, erasure and privacy notice | Completed locally |
-| 9 | VPS deployment | Planned |
-| 10 | CI/CD, monitoring and maintenance | Tests run on GitHub; backups, retention and health check prepared, not in use yet |
+| 9 | VPS deployment | Deployed by the owner; registration closed |
+| 10 | CI/CD, monitoring and maintenance | Tests run on GitHub; backups and health check run on the server |
 
 ## Author
 
