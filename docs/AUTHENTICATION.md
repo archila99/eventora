@@ -2,7 +2,7 @@
 
 ## Registration
 
-1. The visitor submits a name, email, password and role. Only `USER` and `ARTIST` are accepted.
+1. The visitor submits a name, email, password and role, and the token of a solved [bot check](#bot-check). Only `USER` and `ARTIST` are accepted.
 2. The API stores a **sign-up**: the details, a password hash and a keyed hash of a random 6-digit code. No account exists yet.
 3. The code is emailed. The browser gets a separate random secret in an `HttpOnly` cookie.
 4. The right code, from that browser, creates the account, signs the user in and deletes the sign-up, all in one transaction.
@@ -23,6 +23,19 @@
 - **Email can't be part of a database transaction.** The sign-up is saved first, then the email is sent. If sending fails, the page
   says so and offers another try.
 - Unused sign-ups are deleted after an hour, with their password hashes. Limits are stored under keyed hashes, not addresses.
+
+## Bot check
+
+Signing up and asking for a password reset need a solved [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) challenge, because both send an email.
+[`botCheck.ts`](../backend/src/lib/botCheck.ts) asks Cloudflare about each token before anything is sent:
+
+- The token must be valid, unused, made on this website and for this form. A token for signing up can't be used for a password reset.
+- It is checked after the limit per client and before the limits per email address, so a robot can't use up somebody else's.
+- If Cloudflare doesn't answer in 5 seconds, or refuses our key, nothing is sent and the reply is 503.
+- Logs name the kind of failure, never the token or key.
+- **Production refuses to start** without both keys, or with one of Cloudflare's published test keys. Development without keys has no check.
+
+Asking for another code needs no new challenge: the sign-up cookie exists only in a browser that passed one, and allows three codes. See all limits in [Deployment](../DEPLOYMENT.md#bot-protection).
 
 ## Email
 
@@ -79,7 +92,8 @@ change whose `Origin` header isn't exactly `FRONTEND_URL`, and any body that isn
 
 **Forgotten password.** The user gets a link with 32 random bytes, valid for 30 minutes and one use. Only a hash is stored. The token
 comes after `#` in the link, so browsers never send it to a server while loading the page. The reply is the same for every address, and is
-sent before the email so that its timing reveals nothing. Limits: 3 links an hour per address, and 10 per client.
+sent before the email so that its timing reveals nothing. Limits: 3 links an hour and 6 a day per address, 10 an hour per client, and
+`RESET_EMAILS_PER_DAY` for everybody. Reaching the last one is logged but not shown.
 
 **Changing a password** requires the current one, with 5 attempts in 15 minutes.
 
@@ -119,6 +133,5 @@ also requires an exact HTTPS frontend address.
 ## Not implemented yet
 
 - A second administrator, or a dedicated recovery command
-- A bot check on sign-up. Until there is one, or a larger email plan, someone could use up the daily email allowance
 
 The [roadmap](../README.md#roadmap) covers these.

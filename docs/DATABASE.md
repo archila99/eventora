@@ -87,6 +87,9 @@ cd .. && npm run db:migrate
 [`upgrade.test.ts`](../backend/tests/upgrade.test.ts) rehearses all of this on a filled Phase 2 database. The previous version of the application
 can't publish events on the new schema, so going back means restoring the backup.
 
+The migration `20261227160000_account_closure` adds two empty columns to `User`, two rules and an index. It changes no row. The rule `User_anonymised_complete` refuses an account marked as erased that still
+has a name, address or password. An older version of the application can run on the new schema, but doesn't know closed accounts.
+
 ### The list indexes
 
 `20261225220000_list_indexes` only adds the three indexes above. No row or rule changes, and the previous version of the application works with them.
@@ -134,7 +137,7 @@ This keeps the failed database under another name. The third command is needed b
 
 | Role | Used by | Can do |
 |---|---|---|
-| `eventora_migrator` | `npm run db:migrate` only | Owns the database and its schema |
+| `eventora_migrator` | Migrations, the nightly retention, and closing accounts. Never the running application | Owns the database and its schema |
 | `eventora_app` | The running application | Read and write the data each table needs. Cannot change the schema or delete business records, and can only read and add to the audit log |
 | `eventora_inspector` | A developer, in `eventora_dev` only | Read eight tables, without password hashes, tokens or codes |
 

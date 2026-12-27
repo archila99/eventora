@@ -24,7 +24,7 @@ flowchart TD
 | Email | [`backend/src/email`](../backend/src/email) | Templates, and delivery through Resend, a local folder or test memory |
 | Expiry worker | [`expireReservations.ts`](../backend/src/jobs/expireReservations.ts) | Releases overdue reservations |
 | Configuration | [`backend/src/config`](../backend/src/config) | Validates settings before anything else loads |
-| Operator commands | [`backend/src/cli`](../backend/src/cli) | Migrations and creating the first administrator |
+| Operator commands | [`backend/src/cli`](../backend/src/cli) | Migrations, the first administrator, closing accounts and the nightly retention |
 
 The expiry worker is a timer inside the API process, not a separate service. Simple reads query Prisma directly from the
 routes. Every change goes through a service, and ticket inventory changes only in
@@ -88,7 +88,7 @@ The code is in [`bookingTransaction.ts`](../backend/src/lib/bookingTransaction.t
 
 ## Long lists
 
-Events, bookings, comments and audit records are never deleted, so every list of them comes [one page at a time](API.md#lists).
+Events, bookings and comments are never deleted, and audit records stay for a year, so every list of them comes [one page at a time](API.md#lists).
 
 - **Cursors instead of page numbers.** A page starts after the last record of the previous one, compared by time and ID. With page numbers,
   every new booking would shift the list, so an administrator would see some records twice and miss others. A late page would also

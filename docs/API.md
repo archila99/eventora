@@ -17,13 +17,13 @@ curl must add it.
 
 | Method and path | Access | Purpose |
 |---|---|---|
-| `POST /auth/register` | Public | Start sign-up and email a code. Sets a sign-up cookie |
+| `POST /auth/register` | Public | Start sign-up and email a code. Sets a sign-up cookie. Needs `botToken`, a solved [bot check](AUTHENTICATION.md#bot-check). Without one: 400 and `code: "BOT_CHECK"` |
 | `GET /auth/register` | Sign-up cookie | The unfinished sign-up of this browser, or `null` |
-| `POST /auth/register/resend` | Sign-up cookie | Email a new code |
+| `POST /auth/register/resend` | Sign-up cookie | Email a new code. Needs no new bot check |
 | `POST /auth/register/verify` | Sign-up cookie | Submit `code` to create the account and sign in |
 | `POST /auth/login` | Public | Sign in |
 | `POST /auth/logout` | Public | End the current session, if there is one |
-| `POST /auth/password/forgot` | Public | Email a reset link to `email`, if it has an account. Always the same reply |
+| `POST /auth/password/forgot` | Public | Email a reset link to `email`, if it has an account. Always the same reply. Needs `botToken` |
 | `POST /auth/password/reset` | Public | Set `password` using the `token` from the link |
 | `POST /auth/password/change` | Signed in | Change password: `currentPassword`, `newPassword` |
 | `GET /auth/sessions` | Signed in | The user's active sessions |
@@ -153,7 +153,7 @@ description and image.
 | `GET /admin/purchases` | Admin | [Paged](#lists), 50. Sold and refunded tickets, latest reservation first. Filters: `eventId`, `search` in customer name, email, event title, ticket ID and reservation ID |
 | `POST /admin/tickets/:id/refund` | Admin | Mark a sold ticket as refunded. No money moves |
 | `GET /admin/audit` | Admin | [Paged](#lists), 50. Audit records, latest first. Filters: `entityType`, `entityId` |
-| `GET /users` | Admin | [Paged](#lists), 50. Accounts, newest first. Filters: `status` (`active`, the default, `deactivated` or `all`), `search` in name, email and account ID |
+| `GET /users` | Admin | [Paged](#lists), 50. Accounts, newest first. Filters: `status` (`active`, the default, `deactivated` or `all`), `search` in name, email and account ID. `closureDueAt` and `anonymisedAt` show a permanent closure |
 | `PATCH /admin/users/:id/deactivate` | Admin | Deactivate an attendee or artist, with an optional `reason`. Repeating it changes nothing |
 | `PATCH /admin/users/:id/reactivate` | Admin | Undo that. Needs a `reason`. The person has to log in again |
 
@@ -165,6 +165,7 @@ IDs are found only when they are complete. The other fields also match parts of 
 |---|---|---|
 | `GET /health` | Public | Liveness: the process answers. Also available as `/health`, without `/api` |
 | `GET /health/db` | Public | Readiness: the database answers within 3 seconds and the application may use every table it needs. Otherwise 503, also while shutting down |
+| `GET /config` | Public | The public Turnstile key and the privacy contact, for the pages |
 | `GET /health/storage` | Public | Fixed information message |
 
 ## Errors

@@ -1,21 +1,21 @@
 # Deployment
 
-Eventora is **not deployed yet**. Its production setup is ready and rehearsed on a development machine. This page explains it and lists what is
-still undecided. The exact commands are in the [runbook](deploy/RUNBOOK.md).
+Eventora is **not deployed yet**. Its production setup is ready and rehearsed on a development machine. This page explains it and lists what the
+owner still has to confirm. The exact commands are in the [runbook](deploy/RUNBOOK.md).
 
 ## Status
 
 | Area | State |
 |---|---|
-| Production image and Compose file | Implemented. Tested as arm64 and, emulated, as amd64, which is what the server uses |
+| Production image and Compose file | Implemented. Tested as arm64 on a Mac and as native amd64, which is what the server uses, on GitHub |
 | PostgreSQL 16 | Every database test passes on 16.16 |
 | Migrations with separate owner and application roles | Implemented and tested in the production containers |
 | Nginx configuration | Tested with Nginx 1.24, the version of Ubuntu 24.04, and a test certificate. Not yet on the server |
-| Backup, restore and health check | Implemented and rehearsed. The timers are not installed anywhere yet |
-| Continuous integration | [Workflow](.github/workflows/ci.yml) written and checked for mistakes. It runs for the first time when it is pushed |
+| Backup, restore and health check | Implemented and rehearsed, with encrypted copies for another computer. The timers are not installed, and no real copy has left a server yet |
+| Continuous integration | [Workflow](.github/workflows/ci.yml) in use. [Its first run](https://github.com/archila99/eventora/actions/runs/52129120894) passed all seven jobs |
 | Real email | Worked from a development machine. To be repeated from the server |
-| Bot protection for sign-up | **Not decided.** [Assessment](#before-launch-automated-sign-ups) |
-| Retention and erasure of personal data, privacy notice | **Not decided.** [Proposal](#before-launch-retention-and-erasure) |
+| Bot protection | [Implemented](#bot-protection) with Cloudflare Turnstile and tested with a stand-in. The real keys are used for the first time on the server |
+| Retention, erasure and privacy notice | [Implemented](#retention-and-erasure). [Some statements](#what-the-owner-has-to-confirm) need the owner |
 | Server, DNS and certificate | Prepared by the owner, not checked from this project |
 
 ## Design
@@ -25,29 +25,32 @@ flowchart TD
     USER["Browser"] -->|"HTTPS"| NGINX["Nginx on the server"]
     subgraph DOCKER["Docker Compose"]
         MIG["migrate: runs once per start"] --> PG
+        MAIN["maintenance: every night, and to close accounts"] --> PG
         APP["app: API and built frontend"] -->|"Private network"| PG[("db: PostgreSQL 16")]
         PG --> VOL["Volume db-data"]
     end
     NGINX -->|"127.0.0.1:3001"| APP
-    APP -->|"HTTPS"| OUT["Resend, Have I Been Pwned"]
+    APP -->|"HTTPS"| OUT["Resend, Have I Been Pwned, Turnstile"]
 ```
 
 | File | Purpose |
 |---|---|
 | [`Dockerfile`](Dockerfile) | One image for the application, the migrations and the operator commands. Runs as the user `node`, which can't change the code |
-| [`compose.yaml`](compose.yaml) | The three services, their networks, limits, logs and health checks |
+| [`compose.yaml`](compose.yaml) | The four services, their networks, limits, logs and health checks |
 | [`deploy/create-env.sh`](deploy/create-env.sh) | Creates the settings and random secrets from the templates beside it |
 | [`deploy/postgres-init.sh`](deploy/postgres-init.sh) | Creates the database and roles in an empty volume, with [`provision.sql`](backend/db/provision.sql) |
 | [`deploy/nginx/`](deploy/nginx/eventora.conf) | The site, and an optional rule that closes sign-up |
 | [`deploy/backup.sh`](deploy/backup.sh), [`restore-check.sh`](deploy/restore-check.sh), [`restore.sh`](deploy/restore.sh) | Save the database, prove that a backup works, and recover from one |
-| [`deploy/check.sh`](deploy/check.sh) | One look at the containers, errors, disk, memory and backups |
+| [`deploy/fetch-backups.sh`](deploy/fetch-backups.sh) | Runs on the owner's computer and collects the encrypted copies |
+| [`deploy/account.sh`](deploy/account.sh), [`retention.sh`](deploy/retention.sh), [`erasures.sh`](deploy/erasures.sh) | Close or erase an account, apply the retention periods, and keep the erasure record |
+| [`deploy/check.sh`](deploy/check.sh) | One look at the containers, errors, disk, memory, backups and retention |
 | [`deploy/test/acceptance.sh`](deploy/test/acceptance.sh) | Tests all of the above together. See [Testing](docs/TESTING.md#the-production-containers) |
 
 **Starting in order.** `app` waits until PostgreSQL is healthy and `migrate` has succeeded. The application also checks by itself that every table it needs is
 there, and refuses to start otherwise or if its role could change the schema.
 
 **Who knows which password.** Each container gets only its own settings file. The running application never holds the password of the
-administrator or of the schema owner. Whoever controls Docker on the server can read all of them, so treat that right like root.
+administrator or of the schema owner. The two short-lived services `migrate` and `maintenance` do. Whoever controls Docker on the server can read all of them, so treat that right like root.
 
 **Limits.** The application may use 768 MB and 1.5 processors, PostgreSQL 1 GB and 1.5 processors, out of 12 GB and 6. Each container keeps at most 50 MB of logs.
 
@@ -62,69 +65,72 @@ The README lists [every setting](README.md#configuration). The templates are [`a
 - `FRONTEND_URL` and the `VITE_API_URL` built into the image must be the same address. Both are `https://eventora.alibekkerimov.dev`.
 - `TRUSTED_PROXIES=1` fits the Nginx configuration here, which replaces `X-Forwarded-For` with the visitor's real address. Nobody can invent one to get around
   the limits. If Cloudflare's proxy is ever turned on, both have to change together, or all visitors share one limit.
-- `SIGNUP_EMAILS_PER_DAY` must stay below Resend's daily quota.
+- `SIGNUP_EMAILS_PER_DAY` and `RESET_EMAILS_PER_DAY` together must stay below Resend's daily quota.
+- `TURNSTILE_SITE_KEY` is public and is **not** built into the image. The running application gives it to the page through `/api/config`.
+- `PRIVACY_CONTACT_EMAIL` is shown to everybody.
 - The production server and the migration command ignore `backend/.env`.
 
-## Before launch: automated sign-ups
+## Bot protection
 
-What limits sign-ups today:
+Two requests can make Eventora email a stranger: signing up and asking for a password reset. Both need a solved Cloudflare Turnstile challenge, which the server checks itself.
 
-| Limit | Value |
-|---|---|
-| Per network address | 10 an hour. For IPv6, a whole /64 network counts as one |
-| Per email address | 5 an hour and 10 a day |
-| All sign-up emails together | 70 a day (`SIGNUP_EMAILS_PER_DAY`), then sign-up closes until midnight UTC |
-| All API requests per address, in Nginx | 20 a second |
+| Protection | Sign-up | Another code | Password reset |
+|---|---|---|---|
+| Turnstile, for this purpose and host name, once | Yes | No: only the browser that passed it can ask | Yes |
+| Per network address (an IPv6 /64 counts as one) | 10 an hour | | 10 an hour |
+| Per email address | 5 an hour, 10 a day | 3 codes per sign-up, a minute apart | 3 an hour, 6 a day |
+| Everybody together, per day | 70 (`SIGNUP_EMAILS_PER_DAY`), including further codes | | 20 (`RESET_EMAILS_PER_DAY`) |
 
-They protect the database, passwords and email quota for password resets. They don't stop a program that uses many addresses: **seven are enough
-to use up the 70 emails**, which closes sign-up for everyone and sends unwanted codes to strangers, which can harm the domain's reputation.
+- **Order:** the input, the limit per address, Turnstile, the limits per email address, and only then hashing and sending.
+- **If Cloudflare doesn't answer** within 5 seconds, nothing is sent and the visitor is asked to try later. Signing in and booking don't depend on it.
+- **Nothing reveals an account.** Reaching the daily limit for resets is logged as `reset_email_limit_reached`, not shown.
+- Turnstile makes automated abuse expensive, not impossible. The limits decide how much it can do. Sign-up can be closed with
+  [one Nginx rule](deploy/nginx/eventora-signup-closed.conf).
+- The server does not send visitors' addresses to Cloudflare. Their browsers connect to it themselves on those two pages.
 
-**Smallest safe addition: Cloudflare Turnstile on the sign-up form.** It works without Cloudflare's proxy. It needs:
+## Retention and erasure
 
-1. The Turnstile box on the sign-up page, and its token in `POST /api/auth/register`.
-2. A check of that token by the server at `https://challenges.cloudflare.com/turnstile/v0/siteverify`, before anything is hashed or sent. It also compares the
-   host name and action, and refuses the sign-up if Cloudflare doesn't answer. A box without this check protects nothing.
-3. `https://challenges.cloudflare.com` in `script-src` and `frame-src` of the content security policy.
-4. Two settings: the site key when the image is built, and the secret key in `app.env`, required in production.
-5. Tests with Cloudflare's published test keys, and a mention in the privacy notice, because visitors' data goes to Cloudflare.
+The owner approved these periods. They are a policy, **not a statement that Eventora meets any law**.
 
-**What the owner creates in Cloudflare** (Turnstile → Add widget): name `Eventora sign-up`, hostname `eventora.alibekkerimov.dev` only, mode **Managed**,
-pre-clearance off. This gives a **site key**, which is public, and a **secret key**, which belongs only in `/etc/eventora/app.env`. No API token and no DNS change
-is needed.
-
-Until that is decided, sign-up can stay closed with [one Nginx rule](deploy/nginx/eventora-signup-closed.conf) while the rest of the site is public.
-
-## Before launch: retention and erasure
-
-**Not decided or implemented yet.** Eventora hides, withdraws and deactivates, but never deletes business records. The table is a proposal for
-the owner to review, with legal advice for UK data protection law. The periods are suggestions, not legal requirements.
-
-| Data | Today | Proposal |
+| Data | Period | Applied by |
 |---|---|---|
-| Unfinished sign-ups, reset links, limits, sessions | Deleted automatically once they are of no use | Keep it so |
-| Active accounts | Kept | Keep while in use |
-| Deactivated accounts | Kept | After 30 days, in which it can be undone, replace name, email address and password hash |
-| Reservations and tickets | Kept | Keep without personal data once the account is anonymous |
-| Withdrawn and hidden comments | Text kept, not shown | Remove the text after 90 days, which leaves time for disputes. Keep the empty place for its replies |
-| Audit records | Kept, linked to accounts | 12 months. The link leads to an anonymous account after an erasure |
-| Server and access logs | Containers keep the last 50 MB each, whatever the age. Nginx follows the server's log rotation, 14 days by default on Ubuntu | 30 days |
-| Backups | `backup.sh` deletes them after 30 days, once it is in use | 30 days. After restoring one, repeat the erasures since |
+| Unfinished sign-ups, reset links, limits, sessions | Until they are of no use | The application, every 10 minutes |
+| Active and suspended accounts | While reasonably necessary | |
+| Accounts closed for good | 30 days, then erased. At once after a verified request | `retention.sh`, `account.sh` |
+| Reservations and tickets | Kept, without name and address after an erasure | |
+| Text of withdrawn and hidden comments | 90 days. The empty place stays for its replies | `retention.sh` |
+| Audit records | 12 months | `retention.sh` |
+| Container logs | 30 days | `retention.sh` |
+| Nginx logs | 14 days, Ubuntu's default | The server's `logrotate`, to be checked in step 13 |
+| Backups, on the server and on the owner's computer | 30 days | `backup.sh`, `fetch-backups.sh` |
+| Erasure record | 45 days | `erasures.sh` |
 
-**When someone asks for erasure:** confirm by email that the account is theirs, deactivate it, cancel their upcoming events if they are an
-artist, then do at once what would otherwise wait 30 days, and answer within one month. Until a command exists, a database operator has to do this.
+**Suspended or closed.** Deactivating an account on the Users page can always be undone, and nothing follows from it. Closing it for good is a separate decision with its own
+date, made only with [`account.sh`](deploy/RUNBOOK.md#closing-and-erasing-accounts).
 
-The written policy has to answer:
+**What an erasure does.** In one transaction it replaces name and email address, removes the password, sessions and links, releases reservations, cancels an artist's upcoming
+events, empties hidden and withdrawn comments, and empties the details of audit records that could quote the person. The database refuses an account marked as erased that still has a name, address or password.
 
-- How long to keep withdrawn and hidden comments, deactivated accounts, bookings, audit records and backups, and why.
-- What happens when someone asks for their data to be erased. For example, remove their comment text and replace their name and
-  email address, but keep anonymous bookings and audit records.
-- Who carries this out, how it is recorded, and how it also reaches restored backups.
-- What the privacy notice says. "Withdrawn" must not be presented as "deleted".
+**Anonymous or not.** Inside the live database nothing connects the remaining number with a person, as far as Eventora can tell. Three things limit that:
+backups still connect them for up to 30 days, so until then the data is only pseudonymous; a list of visited events can point to somebody who is known from elsewhere; and
+visible comments, titles and descriptions stay until a person has read them, because no program can recognise every name. `account.sh` finds and removes such text.
 
-The application's database role can't delete these records, so erasure needs a separate, audited command that runs with its own rights.
+**After a restore.** An older backup contains people who were erased since. The erasure record lies outside the database and holds only account and text numbers, dates, and whether comments were removed. `restore.sh`
+repeats it before the site opens, and keeps the site closed if that fails. 45 days is the 30 days of the backups and two weeks to spare.
 
-**Still to be built once this is decided:** that erasure command, a scheduled job for the 30-day, 90-day and 12-month periods, deletion of container logs by age, a list
-of erasures to repeat after a restore, and a privacy notice on the site, which has none today.
+**Rights.** The application still can't change or delete an audit record. Only the short-lived `maintenance` container can. It connects as the owner of the schema, has no way to the
+internet, and ends after its work.
+
+## What the owner has to confirm
+
+These are facts or legal judgements that this project can't decide. The [privacy notice](frontend/src/pages/Privacy.tsx) leaves them out or says only what is known:
+
+- **A contact address** that is read and may be published. Required to start.
+- **Who the operator is.** The notice says "one developer based in the United Kingdom". UK law normally asks for the name of whoever is responsible.
+- **The legal basis** for each use, such as contract or legitimate interests. The notice names none.
+- **Agreements and safeguards** with OVHcloud, Resend and Cloudflare for processing in Canada, the United States and elsewhere. The notice names the places and claims no safeguard.
+- **Whether the ICO's data protection fee** applies.
+- **OVHcloud's own backups:** whether they are on, and how long they are kept. The notice doesn't mention them.
 
 ## Event images
 
@@ -165,7 +171,7 @@ with a **different** email address. The old account is signed out everywhere imm
 - Purchases and refunds are simulated. Don't sell real tickets with this version.
 - Event times are UK local time, whatever the server's time zone.
 - Expired reservations are released by a timer inside the application process, and by the next reservation for the same event. No separate scheduler is needed.
-- Resend's free plan sends 100 emails a day. See [automated sign-ups](#before-launch-automated-sign-ups).
+- Resend's free plan sends 100 emails a day. See [bot protection](#bot-protection).
 - Each password check uses about 32 MB for a moment, at most three at once. Measure this on the server before launch.
 - New image uploads are not accepted. Events use the bundled images.
 
