@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createApp } from "./app.js";
-import { assertDataOnlyRole } from "./db/runtimeRole.js";
+import { assertDataOnlyRole, runtimeAccessProblem } from "./db/runtimeRole.js";
 import { startReservationExpiryJob } from "./jobs/expireReservations.js";
 import { startAuthCleanupJob } from "./jobs/cleanupAuth.js";
 import { config } from "./config/env.js";
@@ -15,7 +15,11 @@ export async function startServer() {
   log("info", "starting", { environment: config.nodeEnv, frontendOrigin: config.frontendOrigin });
   await prisma.$connect();
   // A compromised application must not be able to alter the schema or erase the audit log.
-  if (config.isProduction) await assertDataOnlyRole(prisma);
+  if (config.isProduction) {
+    await assertDataOnlyRole(prisma);
+    const problem = await runtimeAccessProblem(prisma);
+    if (problem) throw new Error(`The database is not ready; apply the migrations first (${problem})`);
+  }
 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const uploadsDir = path.join(here, "..", "uploads");

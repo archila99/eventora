@@ -1,0 +1,90 @@
+# Eventora in production: PostgreSQL, a migration step that runs once per start, and the application.
+# Settings come from three files in /etc/eventora, made by deploy/create-env.sh. EVENTORA_VERSION comes
+# from the file .env beside this one. See deploy/RUNBOOK.md.
+name: eventora
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+services:
+  db:
+    image: postgres:16.16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
+    env_file: ["${EVENTORA_ENV_DIR:-/etc/eventora}/db.env"]
+    environment:
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Run by the image once, while the volume is still empty.
+      - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-eventora.sh:ro
+      - ./backend/db/provision.sql:/eventora/provision.sql:ro
+    networks: [database]
+    healthcheck:
+      # Over TCP, which the image's temporary setup server does not offer. Fails too if the setup did not finish.
+      test: ["CMD", "psql", "-X", "-h", "127.0.0.1", "-U", "eventora_app", "-d", "eventora", "-c", "SELECT 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+    # Time to finish open transactions and write everything to disk.
+    stop_grace_period: 60s
+    shm_size: 128m
+    mem_limit: 1g
+    cpus: 1.5
+    pids_limit: 200
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  # Applies pending migrations and sets the application's rights, then ends. Holds the only copy of the owner's password.
+  migrate:
+    image: &image "eventora:${EVENTORA_VERSION:?Set EVENTORA_VERSION in the file .env. See deploy/RUNBOOK.md}"
+    command: ["node", "dist/cli/migrate.js"]
+    env_file: ["${EVENTORA_ENV_DIR:-/etc/eventora}/migrate.env"]
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [database]
+    healthcheck: { disable: true }
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  app:
+    image: *image
+    build: .
+    env_file: ["${EVENTORA_ENV_DIR:-/etc/eventora}/app.env"]
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3001"
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    networks: [database, web]
+    # Only this server can connect. Nginx is what the public reaches.
+    ports: ["127.0.0.1:${EVENTORA_PORT:-3001}:3001"]
+    restart: unless-stopped
+    # The application gives itself 15 seconds to finish.
+    stop_grace_period: 25s
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 768m
+    cpus: 1.5
+    pids_limit: 200
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+networks:
+  # No way in or out of the server.
+  database: { internal: true }
+  # Lets the application reach the email provider and Have I Been Pwned.
+  web:
+
+volumes:
+  db-data:
