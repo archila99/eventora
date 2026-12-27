@@ -41,7 +41,7 @@ async function send(path: string, cookie = '', body?: unknown, method = 'POST', 
   const set = r.headers.getSetCookie();
   return { status: r.status, text: await r.text(), retryAfter: r.headers.get('retry-after'), set, cookie: (name: string) => set.find(c => c.startsWith(`eventora_${name}=`))?.split(';')[0] ?? '' };
 }
-const register = (email: string, extra = {}, cookie = '', headers = {}) => send('/register', cookie, { email, password, name: 'New', role: 'USER', ...extra }, 'POST', headers);
+const register = (email: string, extra = {}, cookie = '', headers = {}) => send('/register', cookie, { email, password, name: 'New', role: 'USER', isAdult: true, acceptsTerms: true, ...extra }, 'POST', headers);
 const lastCode = () => { const mail = outbox.sent.at(-1)!; assert.equal(mail.template, 'verificationCode'); return (mail.data as { code: string }).code; };
 const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
 /** Registers and returns the browser cookie and the emailed code. */
@@ -70,6 +70,16 @@ test('the emailed code creates the account, signs in and leaves no sign-up behin
   assert.equal(await prisma.auditLog.count({ where: { action: 'ACCOUNT_CREATED', userId: me.id } }), 1);
   assert.equal(await prisma.signupChallenge.count({ where: { email } }), 0); assert.equal((await verify(cookie, code)).status, 410);
   assert.equal((await login(email)).status, 200);
+});
+
+test('nobody can sign up without confirming their age and accepting the terms', async () => {
+  for (const missing of [{ isAdult: undefined }, { acceptsTerms: undefined }, { isAdult: undefined, acceptsTerms: undefined }, { isAdult: false }, { acceptsTerms: false }, { isAdult: 'true' }, { acceptsTerms: 1 }, { isAdult: null }]) {
+    const email = newEmail(); const r = await register(email, missing); const body = JSON.parse(r.text);
+    assert.equal(r.status, 400, JSON.stringify(missing)); assert.equal(body.code, 'CONFIRMATION_REQUIRED'); assert.match(body.error, /18 or over.*terms of use/);
+    assert.equal(r.cookie('signup'), ''); assert.equal(await prisma.signupChallenge.count({ where: { email } }), 0); assert.equal(outbox.sent.length, 0);
+  }
+  assert.equal(await prisma.authThrottle.count(), 0, 'a forgotten tick uses up no attempt');
+  await start();
 });
 
 test('someone else registering the same address cannot take over a sign-up', async () => {

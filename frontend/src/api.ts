@@ -90,7 +90,7 @@ export interface PendingSignup {
 export const siteConfig = (signal?: AbortSignal) => api<{ turnstileSiteKey: string | null; privacyContact: string | null }>("/config", { signal });
 
 export const auth = {
-  register: (body: { email: string; password: string; name: string; role: Role; botToken?: string }) =>
+  register: (body: { email: string; password: string; name: string; role: Role; isAdult: boolean; acceptsTerms: boolean; botToken?: string }) =>
     api<{ emailSent: boolean; pending: PendingSignup | null }>("/auth/register", { method: "POST", body: JSON.stringify(body) }),
   pendingSignup: () => api<{ pending: PendingSignup | null }>("/auth/register"),
   resendCode: () => api<{ emailSent: boolean; pending: PendingSignup | null }>("/auth/register/resend", { method: "POST" }),

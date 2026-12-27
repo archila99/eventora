@@ -143,7 +143,7 @@ test('extra fields in a request never set what only the server decides', async (
   const said = await send(other, 'POST', `/events/${id}/comments`, { ...forged, content: 'x' });
   const comment = await prisma.eventComment.findUniqueOrThrow({ where: { id: said.body.id } }); assert.deepEqual([comment.userId, comment.hiddenAt], [other.id, null]);
   assert.equal((await send(f.admin, 'PATCH', `/locations/${f.location.id}`, { ...forged, maxCapacity: 95 })).body.id, f.location.id);
-  assert.equal((await send(null, 'POST', '/auth/register', { email: 'x@example.invalid', name: 'x', password: 'Long-enough-1', role: 'ADMIN' })).status, 400, 'nobody signs up as an administrator');
+  assert.equal((await send(null, 'POST', '/auth/register', { email: 'x@example.invalid', name: 'x', password: 'Long-enough-1', role: 'ADMIN', isAdult: true, acceptsTerms: true })).status, 400, 'nobody signs up as an administrator');
   assert.deepEqual((await prisma.user.findMany({ where: { id: { in: [f.artist.id, other.id] } } })).map(u => u.role).sort(), ['ARTIST', 'USER']);
 });
 

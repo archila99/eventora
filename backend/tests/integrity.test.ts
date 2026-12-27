@@ -47,7 +47,7 @@ test('wrong input is refused with the same readable messages everywhere, and lim
   await refused(f.admin, 'POST', '/locations', { name: emoji(51), maxCapacity: 5 }, /^name: String must contain at most 100/);
   await refused(f.admin, 'POST', '/time-slots', { name: emoji(51), startTime: '10:00', endTime: '11:00' }, /^name: String must contain at most 100/);
   assert.equal((await send(f.artist, 'PATCH', `/events/${eventId}`, { title: emoji(50) })).status, 200);
-  const bad = await send(null, 'POST', '/auth/register', { email: 'x', password: 1, name: emoji(51), role: 'ADMIN' }); assert.equal(bad.status, 400);
+  const bad = await send(null, 'POST', '/auth/register', { email: 'x', password: 1, name: emoji(51), role: 'ADMIN', isAdult: true, acceptsTerms: true }); assert.equal(bad.status, 400);
   assert.deepEqual(bad.body.error, { formErrors: [], fieldErrors: { email: ['Invalid email'], password: ['Expected string, received number'],
     name: ['String must contain at most 100 character(s)'], role: ["Invalid enum value. Expected 'USER' | 'ARTIST', received 'ADMIN'"] } });
   assert.equal(await prisma.reservation.count({ where: { eventId } }), 0);

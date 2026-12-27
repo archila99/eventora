@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { card, expect, expectFits, expectSignedIn, logIn, logOut, openFilters, openSection, rows, test } from "./fixtures";
+import { card, confirm, expect, expectFits, expectSignedIn, logIn, logOut, openFilters, openSection, rows, test } from "./fixtures";
 
 const PAGES = {
-  VISITOR: ["/", "/?search=nothing+matches+this", "/login", "/register", "/forgot-password", "/reset-password", "/privacy"],
+  VISITOR: ["/", "/?search=nothing+matches+this", "/login", "/register", "/forgot-password", "/reset-password", "/privacy", "/terms"],
   USER: ["/reservations", "/tickets", "/account"],
   ARTIST: ["/artist", "/artist/events", "/artist/events/new"],
   ADMIN: ["/admin", "/admin/events", "/admin/reservations", "/admin/purchases", "/admin/users", "/admin/venues", "/admin/time-slots", "/admin/audit"],
@@ -152,6 +152,7 @@ test("a new customer signs up, finds an event, buys a ticket, looks back at it, 
   await page.getByLabel("Name").fill("Robin Hale");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill("Quartz-lemur-42");
+  await confirm(page);
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByLabel("Verification code").fill((await emailTo(email, "verificationCode")).code!);
   await page.getByRole("button", { name: "Verify and continue" }).click();
