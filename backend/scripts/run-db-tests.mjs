@@ -47,7 +47,7 @@ for (const name of ['HOST', 'PORT', 'FRONTEND_URL', 'RESERVATION_EXPIRY_MINUTES'
   // Tests keep emails in memory and must not even hold a key that could send one.
   'EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES', 'SEED_DEMO_PASSWORD']) env[name] = '';
 function run(args, options = {}) {
-  const result = spawnSync(process.execPath, args, { env, stdio: 'inherit', timeout: 120000, ...options });
+  const result = spawnSync(process.execPath, args, { env, stdio: 'inherit', timeout: 600000, ...options });
   if (result.status !== 0) process.exit(result.status || 1);
 }
 run(['node_modules/prisma/build/index.js', 'migrate', 'deploy']);

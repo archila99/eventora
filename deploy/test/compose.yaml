@@ -1,0 +1,25 @@
+# Added to compose.yaml by deploy/test/acceptance.sh. Never used on the server.
+# The production image runs unchanged: a stand-in takes the network names of Resend and Have I Been Pwned.
+services:
+  app:
+    environment:
+      NODE_EXTRA_CA_CERTS: /test/cert.pem
+    volumes: ["${ACCEPTANCE_DIR}/tls:/test:ro"]
+
+  providers:
+    image: "eventora:${EVENTORA_VERSION}"
+    command: ["node", "/providers.mjs"]
+    healthcheck: { disable: true }
+    stop_grace_period: 1s
+    volumes: ["./deploy/test/providers.mjs:/providers.mjs:ro", "${ACCEPTANCE_DIR}/tls:/test:ro"]
+    ports: ["127.0.0.1:${ACCEPTANCE_MAIL_PORT}:8025"]
+    networks:
+      web: { aliases: [api.resend.com, api.pwnedpasswords.com] }
+
+  nginx:
+    # The version that Ubuntu 24.04 ships.
+    image: nginx:1.24
+    volumes: ["${ACCEPTANCE_DIR}/nginx.conf:/etc/nginx/conf.d/default.conf:ro", "${ACCEPTANCE_DIR}/letsencrypt:/etc/letsencrypt:ro"]
+    ports: ["127.0.0.1:${ACCEPTANCE_HTTPS_PORT}:443", "127.0.0.1:${ACCEPTANCE_HTTP_PORT}:80"]
+    networks: [web]
+    depends_on: [app, providers]

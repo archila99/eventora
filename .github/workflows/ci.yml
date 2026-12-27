@@ -1,0 +1,87 @@
+# Checks every push and pull request. Uses only throwaway databases and made-up secrets, and deploys nothing.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VITE_API_URL: https://eventora.alibekkerimov.dev
+
+jobs:
+  checks:
+    name: Types, unit tests and builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: "**/package-lock.json"
+      # The root's own install script runs `npm install`, which may change versions. `npm ci` never does.
+      - &install
+        name: Install from the lockfiles
+        run: npm ci --ignore-scripts && npm --prefix backend ci && npm --prefix frontend ci && npm run db:generate
+      - run: npm run typecheck
+      - run: npm test
+      # The frontend's build includes its type check.
+      - run: npm run build
+      - name: Generated files are up to date
+        run: git diff --exit-code
+
+  database:
+    name: "PostgreSQL 16: ${{ matrix.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each part gets a server of its own. Together they are every suite in backend/scripts/run-db-tests.mjs.
+        include:
+          - { name: booking and access, suites: concurrency admin database auth }
+          - { name: rules and moderation, suites: authorization lifecycle moderation accounts integrity }
+          - { name: lists and search, suites: permissions paging scale search slots }
+          - { name: failures and sign-up, suites: resilience upgrade signup password }
+          - { name: browser, suites: browser }
+    services:
+      postgres:
+        image: postgres:16.16-bookworm
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/eventora_test_ci
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - name: Create the test database
+        run: >
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE eventora_test_ci"
+          -c "COMMENT ON DATABASE eventora_test_ci IS 'eventora isolated integration tests'"
+      # The browser suite uses the Google Chrome that the runner already has.
+      - run: npm run test:integration -- ${{ matrix.suites }}
+
+  image:
+    name: Production image and acceptance test (amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *node
+      - run: npm ci --ignore-scripts
+      - run: deploy/test/acceptance.sh linux/amd64

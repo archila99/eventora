@@ -10,7 +10,7 @@ const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding:
 const listed = git('ls-files', '--cached', '--others', '--exclude-standard', '-z');
 const files = listed.stdout.split('\0').filter(f => f && existsSync(path.join(root, f)));
 const text = (f: string) => readFileSync(path.join(root, f), 'utf8');
-const textFiles = files.filter(f => /\.(ts|tsx|js|cjs|mjs|json|md|sql|prisma|html|css|toml)$|(^|\/)(Dockerfile|\.[a-z.]+)$/.test(f) && !f.endsWith('package-lock.json'));
+const textFiles = files.filter(f => /\.(ts|tsx|js|cjs|mjs|json|md|sql|prisma|html|css|toml|ya?ml|sh|py|conf|example|service|timer)$|(^|\/)(Dockerfile|\.[a-z.]+)$/.test(f) && !f.endsWith('package-lock.json'));
 
 test('no secret, database dump or build cache is trackable', () => {
   assert.equal(listed.status, 0, listed.stderr); assert.ok(files.length > 50);
@@ -44,6 +44,21 @@ test('tracked text contains no credentials', () => {
 test('environment templates leave every secret empty', () => {
   const lines = text('backend/.env.example').split('\n');
   for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'OTP_HMAC_SECRET', 'RESEND_API_KEY', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
+});
+
+test('deployment templates leave every secret empty, and the application gets no owner credentials', () => {
+  const lines = (name: string) => text(`deploy/${name}.env.example`).split('\n').filter(l => l && !l.startsWith('#'));
+  for (const name of ['DATABASE_URL', 'OTP_HMAC_SECRET', 'RESEND_API_KEY']) assert.ok(lines('app').includes(`${name}=`), name);
+  assert.deepEqual(lines('db'), ['POSTGRES_PASSWORD=', 'EVENTORA_MIGRATOR_PASSWORD=', 'EVENTORA_APP_PASSWORD=']);
+  assert.ok(lines('migrate').includes('MIGRATION_DATABASE_URL='));
+  assert.ok(!lines('app').some(l => /^(MIGRATION_|POSTGRES_|EVENTORA_)/.test(l)));
+});
+
+test('continuous integration runs every database suite', () => {
+  const [, list] = /const suites = \{([\s\S]*?)\};/.exec(text('backend/scripts/run-db-tests.mjs'))!;
+  const suites = [...list.matchAll(/(\w+): 'tests/g)].map(m => m[1]);
+  const run = [...text('.github/workflows/ci.yml').matchAll(/suites: ([\w ]+) \}/g)].flatMap(m => m[1].trim().split(' '));
+  assert.deepEqual(run.sort(), [...suites, 'browser'].sort());
 });
 
 test('schema changes cannot bypass migrations and application code cannot bypass validated settings', () => {
