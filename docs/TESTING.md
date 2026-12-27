@@ -105,7 +105,7 @@ acceptance test for each pull request and each push to `main`. It has no product
 
 ## Latest full run
 
-Commit `d8ba14e`, 27 December 2026, on an Apple Silicon Mac with Node.js 22 and PostgreSQL 16 in Docker. The acceptance test ran on `908fb08`, which changes only that test.
+Commit `b3c2fbf`, 27 December 2026, on an Apple Silicon Mac with Node.js 22 and PostgreSQL 16 in Docker. The commits that follow it only update documentation or merge.
 
 - 74 of 74 tests without a database passed.
 - 175 of 175 database tests passed.
@@ -115,8 +115,7 @@ Commit `d8ba14e`, 27 December 2026, on an Apple Silicon Mac with Node.js 22 and 
 - `npm audit` found no known vulnerabilities in the root project, the backend or the frontend. That says nothing about mistakes
   in our own code.
 
-**On GitHub,** the workflow [passed all seven jobs](https://github.com/archila99/eventora/actions/runs/52134778252) for commit `b3c6ffc`, including the acceptance test on
-a native amd64 machine. The commits since then have not run there yet.
+**On GitHub,** the [workflow](https://github.com/archila99/eventora/actions/workflows/ci.yml) runs the same checks, and the acceptance test on a native amd64 machine, for every commit on `main`. Its page shows the latest result.
 
 Firefox and WebKit were not repeated. All 129 of their tests passed on commit `b14cf2b` on 25 December 2026, before the bot check, the privacy notice and the terms existed.
 
