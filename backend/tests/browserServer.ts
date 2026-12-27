@@ -5,12 +5,16 @@ import { createApp } from '../src/app.js';
 import { config } from '../src/config/env.js';
 import { emailSender } from '../src/email/index.js';
 import type { MemorySender } from '../src/email/localSenders.js';
+import { botCheck } from '../src/lib/botCheck.js';
 import { hashPassword } from '../src/lib/password.js';
 import { prisma } from '../src/lib/prisma.js';
+import { LIMITS } from '../src/services/throttleService.js';
 import { fixture, verifyDatabase } from './helpers.js';
 
 await verifyDatabase();
 await prisma.authThrottle.deleteMany();
+// Every test comes from this one computer. The real limits are tested in signup.test.ts and passwordReset.test.ts.
+for (const limit of [LIMITS.signupPerAddressHour, LIMITS.resetPerAddress] as Array<{ max: number }>) limit.max = 1000;
 const password = `browser-1-${randomUUID()}`;
 const hash = await hashPassword(password);
 /** Each event starts a minute before the previous one, so that the newest is always the first on the home page. */
@@ -22,6 +26,15 @@ async function newEvent(name: string, startsAt?: Date) {
   return { ...f, title };
 }
 const app = createApp({ uploadsDir: '/nonexistent', frontendDir: process.env.E2E_FRONTEND_DIR });
+
+// Answers like Cloudflare for the tokens of e2e/bot-check.ts, which say what they were made for. Each works once.
+const used = new Set<string>();
+const cloudflare = createServer(async (req, res) => {
+  let body = ''; for await (const chunk of req) body += chunk;
+  const { response } = JSON.parse(body); const [state, action, hostname] = response.split('|');
+  const success = state === 'ok' && !used.has(response); used.add(response);
+  res.setHeader('Content-Type', 'application/json').end(JSON.stringify(success ? { success, action, hostname } : { success, 'error-codes': ['invalid-input-response'] }));
+}).listen(0, '127.0.0.1', () => { const address = cloudflare.address(); if (address && typeof address !== 'string') botCheck.url = `http://127.0.0.1:${address.port}/`; });
 
 /** Extra addresses that exist only here: they make an account or an event, and return the emails sent to an address. */
 const server = createServer((req, res) => {

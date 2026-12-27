@@ -20,7 +20,7 @@ test('no secret, database dump or build cache is trackable', () => {
 
 test('secret files are ignored while templates and migrations are not', () => {
   const ignored = (f: string) => git('check-ignore', '--no-index', '-q', f).status === 0;
-  for (const f of ['.env', 'backend/.env', 'backend/.env.production', '.env.deploy', 'frontend/.env.local', 'backend/.env.backup-phase1', 'server.pem', '.npmrc', 'backend/.mail/x.txt', 'backend/app.pid', 'backend/app.url', 'eventora.dump']) assert.ok(ignored(f), f);
+  for (const f of ['.env', 'backend/.env', 'backend/.env.production', '.env.deploy', 'frontend/.env.local', 'backend/.env.backup-phase1', 'server.pem', '.npmrc', 'backup.age', 'eventora-backup.agekey', 'backend/.mail/x.txt', 'backend/app.pid', 'backend/app.url', 'eventora.dump']) assert.ok(ignored(f), f);
   for (const f of ['backend/.env.example', 'frontend/.env.example', 'backend/db/provision.sql', 'backend/prisma/migrations/20990101000000_backup/migration.sql']) assert.ok(!ignored(f), f);
 });
 
@@ -30,6 +30,8 @@ test('tracked text contains no credentials', () => {
   const patterns: Array<[string, RegExp]> = [
     ['private key', new RegExp('-----BEGIN [A-Z ]*PRIVATE' + ' KEY-----')],
     ['provider token', /\b(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk_live_[A-Za-z0-9]{16,}|re_[A-Za-z0-9]{6,}_[A-Za-z0-9]{16,})\b/],
+    ['Turnstile key', /\b0x4[A-Za-z0-9_-]{18,}/],
+    ['encryption key', /AGE-SECRET-KEY-1[A-Z0-9]{20,}/],
     ['assigned secret', /\b(JWT_\w*SECRET|OTP_HMAC_SECRET|\w+_TOKEN_SECRET|SEED_DEMO_PASSWORD)[ \t]*[=:][ \t]*["']?[A-Za-z0-9+/_-]{16,}/],
     // A literal password in a database URL; ${...} interpolation in tests is generated at run time.
     ['database password', /postgres(?:ql)?:\/\/[^\s:/@'"`$]+:(?!PASSWORD@)[^\s@'"`$]{6,}@/],
@@ -43,12 +45,12 @@ test('tracked text contains no credentials', () => {
 
 test('environment templates leave every secret empty', () => {
   const lines = text('backend/.env.example').split('\n');
-  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'OTP_HMAC_SECRET', 'RESEND_API_KEY', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
+  for (const name of ['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL', 'OTP_HMAC_SECRET', 'RESEND_API_KEY', 'TURNSTILE_SECRET_KEY', 'SEED_DEMO_PASSWORD']) assert.ok(lines.includes(`${name}=`), name);
 });
 
 test('deployment templates leave every secret empty, and the application gets no owner credentials', () => {
   const lines = (name: string) => text(`deploy/${name}.env.example`).split('\n').filter(l => l && !l.startsWith('#'));
-  for (const name of ['DATABASE_URL', 'OTP_HMAC_SECRET', 'RESEND_API_KEY']) assert.ok(lines('app').includes(`${name}=`), name);
+  for (const name of ['DATABASE_URL', 'OTP_HMAC_SECRET', 'RESEND_API_KEY', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'PRIVACY_CONTACT_EMAIL']) assert.ok(lines('app').includes(`${name}=`), name);
   assert.deepEqual(lines('db'), ['POSTGRES_PASSWORD=', 'EVENTORA_MIGRATOR_PASSWORD=', 'EVENTORA_APP_PASSWORD=']);
   assert.ok(lines('migrate').includes('MIGRATION_DATABASE_URL='));
   assert.ok(!lines('app').some(l => /^(MIGRATION_|POSTGRES_|EVENTORA_)/.test(l)));
@@ -68,8 +70,8 @@ test('schema changes cannot bypass migrations and application code cannot bypass
     if (command.includes('prisma studio')) assert.match(command, /--schema db\/inspection\.prisma --hostname 127\.0\.0\.1/);
   }
   const direct = files.filter(f => f.startsWith('backend/src/') && text(f).includes('process.env'));
-  // migrate.ts needs the owner URL, which the running application must never hold.
-  assert.deepEqual(direct.sort(), ['backend/src/cli/migrate.ts', 'backend/src/config/env.ts', 'backend/src/config/loadEnvFile.ts']);
+  // migrate.ts and asOwner.ts need the owner URL, which the running application must never hold.
+  assert.deepEqual(direct.sort(), ['backend/src/cli/asOwner.ts', 'backend/src/cli/migrate.ts', 'backend/src/config/env.ts', 'backend/src/config/loadEnvFile.ts']);
 });
 
 test('the migration command reads its settings before Prisma can load backend/.env', () => {
@@ -86,4 +88,9 @@ test('only the email service knows which provider sends the emails', () => {
 test('no HTTP code can reach administrator provisioning', () => {
   const importers = files.filter(f => f.startsWith('backend/src/') && /adminService|createInitialAdmin/.test(text(f)) && !f.endsWith('services/adminService.ts'));
   assert.deepEqual(importers, ['backend/src/cli/createAdmin.ts']);
+});
+
+test('only operator commands can erase an account or delete records', () => {
+  const importers = files.filter(f => f.startsWith('backend/src/') && /from "[^"]*(closureService|retentionService|asOwner)\.js"|import\("[^"]*(closureService|retentionService|asOwner)\.js"\)/.test(text(f)));
+  assert.deepEqual(importers.sort(), ['backend/src/cli/account.ts', 'backend/src/cli/maintain.ts', 'backend/src/services/retentionService.ts']);
 });

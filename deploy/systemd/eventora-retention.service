@@ -1,0 +1,9 @@
+[Unit]
+Description=Eventora retention periods
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/eventora/deploy/retention.sh
+TimeoutStartSec=30min

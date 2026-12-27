@@ -1,17 +1,24 @@
 # Deployment runbook
 
 The exact steps to put Eventora on the server, in order. Every script and file named here is in this repository and was rehearsed in
-containers on a development machine ([`deploy/test/acceptance.sh`](test/acceptance.sh)). **Nothing here has been run on the real server yet.**
+containers ([`deploy/test/acceptance.sh`](test/acceptance.sh)). **Nothing here has been run on the real server yet.**
 
 | What | Where on the server |
 |---|---|
 | Release (a Git checkout) | `/opt/eventora` |
 | Release number, not secret | `/opt/eventora/.env` |
 | Secrets, readable only by root | `/etc/eventora/app.env`, `db.env`, `migrate.env` |
+| Public key for encrypted backups | `/etc/eventora/backup-recipient.txt` |
 | Backups, readable only by root | `/var/backups/eventora` |
+| Encrypted copies, waiting to be fetched | `/var/backups/eventora-encrypted` |
+| Erasure record, readable only by root | `/var/lib/eventora/erasures.txt` |
+| Last week of replaced container logs | `/var/log/eventora` |
 | Database | Docker volume `eventora_db-data` |
 
 Run the commands as your normal user with `sudo`. **Never run `docker compose down --volumes`: it deletes the database.**
+
+**Have ready:** the production Resend key, the Turnstile site key and secret key, and an email address for privacy questions that you
+read and are willing to publish. The site does not start without all four.
 
 ## 1. Check the server
 
@@ -30,9 +37,9 @@ Continue only if:
 - Port 3001 is free. If not, choose another: see [Another port](#another-port).
 - Certbot lists a certificate for `eventora.alibekkerimov.dev`, and UFW allows only SSH, 80 and 443.
 - The two addresses at the end are the same. If not, Cloudflare's proxy (orange cloud) is on. Switch the record to "DNS only", because
-  otherwise all visitors share one limit.
+  otherwise all visitors share one limit. Turnstile does not need the proxy.
 
-## 2. Get the release
+## 2. Get the approved release
 
 Use the commit you approved. It has to be on GitHub first.
 
@@ -44,22 +51,54 @@ sudo git log -1 --oneline
 echo "EVENTORA_VERSION=$(sudo git rev-parse --short=12 HEAD)" | sudo tee .env
 ```
 
-## 3. Create the secrets
+## 3. Create the directories
 
-In Resend, create a key named for production, with **Sending access** only and limited to `eventora.alibekkerimov.dev`. Keep click
-tracking off for that domain. Then:
+```bash
+sudo install -d -m 700 /etc/eventora /var/backups/eventora /var/lib/eventora /var/log/eventora
+sudo groupadd --system eventora-backup
+sudo install -d -m 2750 -g eventora-backup /var/backups/eventora-encrypted
+sudo usermod -aG eventora-backup "$USER"
+```
+
+Members of `eventora-backup` can read the encrypted copies and nothing else. The change applies after you log in again.
+
+## 4. Create the database and application secrets
 
 ```bash
 sudo deploy/create-env.sh
+```
+
+The script generates every random secret itself and asks four questions, which are steps 5 to 8. It writes three files with mode 600 and never
+overwrites one. Private answers are not shown and don't reach the shell history.
+
+## 5. Resend key
+
+*"Production Resend API key"*: a key named for production, with **Sending access** only and limited to `eventora.alibekkerimov.dev`. Keep click
+tracking off for that domain. It becomes `RESEND_API_KEY`.
+
+## 6. Turnstile site key
+
+*"Turnstile site key"*: from the widget for the hostname `eventora.alibekkerimov.dev`, mode Managed. It becomes `TURNSTILE_SITE_KEY`. It is public: the
+running application gives it to the page through `/api/config`, so the image is built without it and a new key needs only a restart.
+
+## 7. Turnstile secret key
+
+*"Turnstile secret key"*, hidden. It becomes `TURNSTILE_SECRET_KEY` and stays on the server. Cloudflare's test keys are refused.
+
+## 8. Privacy contact
+
+*"Email address for privacy questions"*: it becomes `PRIVACY_CONTACT_EMAIL` and is **shown to everybody** at `/privacy`. The sender address
+`noreply@...` is refused, because nobody reads it.
+
+Then check, and save a copy of the three files in your password manager. A database backup does not contain them.
+
+```bash
 sudo ls -l /etc/eventora
 ```
 
-The script asks for the key without showing it, generates every other secret, and writes three files with mode 600. Nothing reaches the
-shell history or the screen. Save a copy of the three files in your password manager: a database backup does not contain them.
+To change a setting later, run `sudoedit /etc/eventora/app.env`, then `sudo docker compose up -d app`.
 
-To change an ordinary setting later, run `sudoedit /etc/eventora/app.env`, then `sudo docker compose up -d app`.
-
-## 4. Build and start PostgreSQL
+## 9. Build and start PostgreSQL
 
 ```bash
 sudo docker compose build app
@@ -67,10 +106,10 @@ sudo docker compose up -d --wait db
 sudo docker compose logs db | tail -n 5
 ```
 
-The first start creates the database `eventora` and the roles `eventora_migrator` and `eventora_app`. If it fails here, **before any real
+The first start creates an empty database `eventora` and the roles `eventora_migrator` and `eventora_app`. If it fails here, **before any real
 data exists**, correct the cause, run `sudo docker compose down --volumes` this one time, and start again.
 
-## 5. Apply the migrations
+## 10. Apply the migrations
 
 ```bash
 sudo docker compose run --rm migrate
@@ -78,7 +117,7 @@ sudo docker compose run --rm migrate
 
 The last line must be `Migrations applied. Application role "eventora_app" has data access only.`
 
-## 6. Start the application
+## 11. Start the application
 
 ```bash
 sudo docker compose up -d app
@@ -86,10 +125,10 @@ sudo docker compose ps
 curl -s http://127.0.0.1:3001/api/health/db; echo
 ```
 
-This repeats the migration step, which finds nothing to do, and starts the application only if that succeeded. Expect
-`{"ok":true,"db":"connected"}`. The site is still reachable only from the server itself.
+Expect `{"ok":true,"db":"connected"}`. If the container restarts again and again, `sudo docker compose logs app` names the setting that is missing.
+The site is still reachable only from the server itself.
 
-## 7. Create the administrator
+## 12. Create the administrator
 
 ```bash
 sudo docker compose exec app node dist/cli/createAdmin.js
@@ -97,7 +136,7 @@ sudo docker compose exec app node dist/cli/createAdmin.js
 
 It asks for email, name and a password of at least 15 characters, which stays hidden. It works only once.
 
-## 8. Configure Nginx
+## 13. Configure Nginx
 
 Find the file that Certbot already manages, keep a copy outside the folder that Nginx reads, and see which certificate paths it uses:
 
@@ -119,36 +158,82 @@ sudo nginx -t && sudo systemctl reload nginx
 `sites-enabled` must contain a link to that file. If `nginx -t` complains, put the copy back:
 `sudo cp /root/eventora-nginx-before.conf "$SITE"`.
 
-**To launch before sign-up has bot protection,** close sign-up now. Everything else works, and visitors who try to register read that it is not open yet:
+**Keep sign-up closed until steps 15 and 16 have passed.** Everything else works, and visitors who try to register read that it is not open yet:
 
 ```bash
+sudo mkdir -p /etc/nginx/snippets
 sudo cp /opt/eventora/deploy/nginx/eventora-signup-closed.conf /etc/nginx/snippets/
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-## 9. Check HTTPS
+**Access logs** contain IP addresses. Ubuntu keeps them for 14 days. Check that this server does too; `rotate` with `daily` must not be above 30:
+
+```bash
+grep -E 'daily|weekly|rotate|maxage' /etc/logrotate.d/nginx
+```
+
+## 14. Check HTTPS and the secure session
 
 ```bash
 curl -sI http://eventora.alibekkerimov.dev/ | head -n 3
 curl -sI https://eventora.alibekkerimov.dev/ | grep -iE '^HTTP|strict-transport|content-security'
 curl -s https://eventora.alibekkerimov.dev/api/health/db; echo
+curl -s https://eventora.alibekkerimov.dev/api/config; echo
 sudo certbot renew --dry-run
 ```
 
+The policy must name `https://challenges.cloudflare.com` twice, and `/api/config` must show your site key and privacy contact, and nothing else.
 From **another computer**, `curl -m 5 http://SERVER_ADDRESS:3001/` and `curl -m 5 http://SERVER_ADDRESS:5432/` must both fail.
 
-In a browser, sign in as the administrator, reload `/admin`, then add the real venues and time slots. Nothing is inserted automatically.
+In a browser, sign in as the administrator. The developer tools must show one cookie, `__Host-session`, marked Secure and HttpOnly. Reload `/admin`,
+read `/privacy`, then add the real venues and time slots. Nothing is inserted automatically.
 
-## 10. Test real email
+## 15. Test real email
 
 ```bash
 sudo docker compose exec app node dist/cli/testEmail.js
 ```
 
 It asks for an address and sends one example code, `000000`, that belongs to no account. Check that it arrives, not in spam, from
-`noreply@eventora.alibekkerimov.dev`. If sign-up is open, register once with a real address too.
+`noreply@eventora.alibekkerimov.dev`.
 
-## 11. Set up backups
+## 16. Test real Turnstile
+
+Without a solved challenge nothing may be sent. This must answer `BOT_CHECK` and `400`:
+
+```bash
+curl -s -w ' %{http_code}\n' -H 'Origin: https://eventora.alibekkerimov.dev' -H 'Content-Type: application/json' \
+  -d '{"email":"nobody@example.com"}' https://eventora.alibekkerimov.dev/api/auth/password/forgot
+```
+
+In a browser, open `/forgot-password`, wait for the check, and send the form for an address without an account: it must say "Check your email". Then open sign-up:
+
+```bash
+sudo mv /etc/nginx/snippets/eventora-signup-closed.conf /root/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Register once with a real address, on a computer and on a phone. If it is refused, look for the reason, which is never a token:
+
+```bash
+sudo docker compose logs --since 10m app | grep bot_check
+```
+
+`wrong hostname` means that the widget or `TURNSTILE_HOSTNAME` names another site. `invalid-input-secret` means a wrong secret key.
+
+## 17. Set up the nightly retention
+
+```bash
+sudo deploy/retention.sh
+sudo cp deploy/systemd/eventora-retention.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now eventora-retention.timer
+```
+
+The first run must report four zeros. Every night at 02:30 it erases accounts that were closed 30 days ago, empties comments that were withdrawn or hidden 90 days ago, and
+deletes audit records older than 12 months. It also replaces a container whose log is 28 days old, which takes the site away for a few seconds about once a month.
+
+## 18. Set up nightly backups
 
 Make the first backup by hand and prove that it can be restored:
 
@@ -158,35 +243,68 @@ sudo deploy/restore-check.sh
 ```
 
 `restore-check.sh` restores it in a temporary container without network access and must end with `This backup can be restored.` Then
-switch on the nightly backup:
+switch on the nightly backup, at 03:15:
 
 ```bash
 sudo cp deploy/systemd/eventora-backup.* /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now eventora-backup.timer
-systemctl list-timers eventora-backup.timer
+systemctl list-timers 'eventora-*'
 ```
 
-- **Retention:** 30 days, which is a proposal until the owner decides. To change it, run `sudo systemctl edit eventora-backup.service` and add
-  `[Service]` and `Environment=EVENTORA_BACKUP_DAYS=14`.
-- **A copy somewhere else:** these files are on the same disk as the database, so losing the server loses both. Copy them to another place
-  regularly, for example from your own computer: `rsync -a --rsync-path='sudo rsync' SERVER:/var/backups/eventora/ ~/eventora-backups/`. That needs
-  `sudo` without a password. They contain personal data and password hashes, so keep them encrypted and delete them after the same period.
-- **OVHcloud's own backups** are pictures of the whole disk, kept by OVHcloud. They help after losing the server, but they are not taken with
-  the database in mind, can't bring back a single moment of it, and don't replace these files.
-- Run `sudo deploy/restore-check.sh` every month and after each PostgreSQL update.
+Backups are compressed, checked and deleted after 30 days. The privacy notice names that period. Run `sudo deploy/restore-check.sh` every month and after each PostgreSQL update.
 
-## 12. Set up the health check
+## 19. Set up encrypted copies on your Mac
+
+Losing the server loses the backups on it too. There are three kinds, and none replaces another:
+
+| Copy | Protects against | Limits |
+|---|---|---|
+| `/var/backups/eventora` on the server | Mistakes and damaged data | Same disk as the database |
+| Encrypted copies on your Mac | Losing the server or the OVHcloud account | Only as new as your last fetch |
+| OVHcloud's own backup of the whole disk | Losing the server | Kept by OVHcloud, taken without regard to the database, not checked from here |
+
+**On your Mac,** turn on FileVault, then create the key. It is protected by a passphrase, and the server only ever gets the public half:
 
 ```bash
-sudo deploy/check.sh
+brew install age
+mkdir -p -m 700 ~/Eventora-backups
+age-keygen 2>/dev/null | age --encrypt --passphrase > ~/Eventora-backups/eventora-backup.agekey
+age --decrypt ~/Eventora-backups/eventora-backup.agekey | age-keygen -y
+```
+
+**Save the key file and its passphrase in your password manager as well. Without them every copy is worthless.** The last command prints the public key, which begins with `age1`.
+
+**On the server:**
+
+```bash
+sudo apt install age rsync
+echo 'age1YOUR_PUBLIC_KEY' | sudo tee /etc/eventora/backup-recipient.txt
+sudo deploy/backup.sh
+```
+
+**On your Mac,** in a checkout of this repository, fetch the copies and open the newest one:
+
+```bash
+deploy/fetch-backups.sh SSH_USER@SERVER:/var/backups/eventora-encrypted
+cd ~/Eventora-backups
+age --decrypt --identity eventora-backup.agekey --output eventora-DATE.dump eventora-DATE.dump.age
+shasum -a 256 --check eventora-DATE.dump.sha256
+rm eventora-DATE.dump
+```
+
+**Only when that says `OK` do you have an off-server backup.** Repeat the fetch every day, by hand or with `crontab -e`. It deletes copies after 30 days, and
+complains if the newest is older than 26 hours.
+
+## 20. Set up monitoring
+
+```bash
 sudo cp deploy/systemd/eventora-check.* /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now eventora-check.timer
 ```
 
-It checks the application, database, public address, containers, restarts, errors in the log, disk, memory and the age of the last backup
-every 15 minutes. **It notifies nobody.** To see problems:
+It runs the health check every 15 minutes. **It notifies nobody.** To see problems:
 
 ```bash
 systemctl --failed
@@ -196,7 +314,60 @@ sudo docker compose logs --since 1h app | grep '"level":"error"'
 
 To be told when the whole server is down, let an outside service open `https://eventora.alibekkerimov.dev/api/health` regularly.
 
-Finally, restart the server once with `sudo reboot` and run `sudo deploy/check.sh` again. Everything has to come back by itself.
+## 21. Health check
+
+```bash
+sudo deploy/check.sh
+```
+
+It covers the application, database, public address, containers, restarts, errors in the log, disk, memory, both kinds of backup, and whether the retention periods are applied.
+Then restart the server once with `sudo reboot` and run it again. Everything has to come back by itself.
+
+## 22. Recovery and rollback
+
+**The new version is faulty and added no migration** (`git diff --stat OLD NEW -- backend/prisma/migrations` prints nothing). The old image is still on the server:
+
+```bash
+sudo git checkout --detach OLD_VERSION
+echo "EVENTORA_VERSION=OLD_VERSION" | sudo tee .env
+sudo docker compose up -d app
+```
+
+Never go back to a version before the first deployment: it has no bot check and no erasure.
+
+**It added a migration, or data was damaged.** Do the same, but before the last command restore the backup made before the update:
+
+```bash
+sudo ls -l /var/backups/eventora
+sudo deploy/restore.sh /var/backups/eventora/eventora-DATE.dump
+```
+
+The script asks for confirmation, restores into a new database and swaps the two while the site is closed. Before it opens the site, it **repeats every erasure** in
+`/var/lib/eventora/erasures.txt` and applies the retention periods. **Everything else saved since that backup is missing afterwards**, including withdrawn comments, which become
+visible again, and everyone has to sign in anew.
+
+If an erasure can't be repeated, the site stays closed. Solve the problem that the script names, then finish with:
+
+```bash
+sudo docker compose run --rm migrate
+sudo cat /var/lib/eventora/erasures.txt | sudo docker compose run --rm -T maintenance node dist/cli/maintain.js --after-restore
+sudo docker compose up -d app
+```
+
+The previous database stays on the server under the name the script prints. It holds personal data, including of people erased later, so delete it within 30 days:
+`sudo docker compose exec db dropdb -U postgres NAME`. The health check reminds you.
+
+**The server is lost.** On your Mac, decrypt the newest backup as in step 19, and the erasure record:
+
+```bash
+age --decrypt --identity eventora-backup.agekey --output erasures.txt erasures.txt.age
+```
+
+Follow steps 1 to 3 on the new server. Put your saved copies of the three settings files in `/etc/eventora` instead of running `create-env.sh`, and **first of all** put the record in place:
+`sudo install -m 600 erasures.txt /var/lib/eventora/erasures.txt`. Continue with steps 9 and 10, copy the `.dump` and its `.sha256` file over, run `deploy/restore.sh`, and go on at step 13.
+Erasures made after your last fetch are not in that record. Repeat them from your correspondence. Finally delete the decrypted files.
+
+**Take the site offline** without losing anything: `sudo docker compose stop app`. Visitors see Nginx's error page.
 
 ## Updating
 
@@ -214,31 +385,31 @@ sudo deploy/check.sh
 
 The site is away for a few seconds. If a migration fails, the new version does not start and the site stays down: roll back.
 
-## Going back
-
-**The new version is faulty and added no migration** (`git diff --stat OLD NEW -- backend/prisma/migrations` prints nothing). The old image is still on the server:
+## Closing and erasing accounts
 
 ```bash
-sudo git checkout --detach OLD_VERSION
-echo "EVENTORA_VERSION=OLD_VERSION" | sudo tee .env
-sudo docker compose up -d app
+sudo deploy/account.sh
 ```
 
-**It added a migration, or data was damaged.** Do the same, but before the last command restore the backup made before the update:
+You sign in with your administrator account, then choose:
 
-```bash
-sudo ls -l /var/backups/eventora
-sudo deploy/restore.sh /var/backups/eventora/eventora-DATE.dump
-```
+| Action | Effect |
+|---|---|
+| `review` | Shows what an account wrote, or every comment and event that contains a phrase |
+| `close` | Nobody can sign in from now on. The personal data is erased after 30 days. Until then **Reactivate** on the Users page calls it off |
+| `erase` | Erases the personal data now. For a verified request |
+| `redact` | Removes the text of one comment or event for good |
 
-The script asks for confirmation, restores into a new database, and only then swaps the two and starts the application. **Everything saved since that
-backup is missing afterwards**, and everyone has to sign in again. The previous database stays on the server under the name the script prints.
-Delete it when you no longer need it, because it counts as personal data: `sudo docker compose exec db dropdb -U postgres NAME`.
+**When somebody asks for erasure:**
 
-**The server is lost.** Follow steps 1 to 5 on a new one, but put your saved copies of the three settings files in `/etc/eventora` instead of running
-`create-env.sh`. Then copy the backup and its `.sha256` file over and run `deploy/restore.sh`, and continue at step 8.
+1. Check that the request comes from the owner: answer to the address of the account, and wait for a reply from it.
+2. Use `review` with their address, then with their name in quotes. Text by others may name them too. Note the IDs of what has to go.
+3. Use `erase`. It says how many events and tickets are affected and asks you to type the address again. An artist's upcoming events are cancelled, with simulated refunds.
+4. Use `redact` for each text you noted.
+5. Resend keeps its own record of sent emails. Look there too.
+6. Answer the person. Mention that backups keep the old data for up to 30 days.
 
-**Take the site offline** without losing anything: `sudo docker compose stop app`. Visitors see Nginx's error page.
+Deactivating on the Users page is something else: it can be undone and never leads to an erasure. Administrator accounts can't be closed here.
 
 ## Other tasks
 
@@ -252,7 +423,7 @@ sudoedit /etc/eventora/app.env
 sudo docker compose up -d app
 ```
 
-Use only letters and digits, at least 32. For a new Resend key, change `RESEND_API_KEY` in the same way and then revoke the old key.
+Use only letters and digits, at least 32. For a new Resend or Turnstile key, change it in `app.env` in the same way and then revoke the old key.
 
 ### Another port
 

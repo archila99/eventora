@@ -44,7 +44,7 @@ const onlyOwner = [401, 403, 403, 200, 403, 403, 401];
 const customers = [401, 200, 200, 403, 403, 403, 401];
 type Row = [route: string, expected: number[], path?: (w: World) => string, body?: (w: World) => object, note?: string];
 const ROWS: Row[] = [
-  ['GET /health', everyone(200)], ['GET /health/db', everyone(200)], ['GET /health/storage', everyone(200)],
+  ['GET /health', everyone(200)], ['GET /health/db', everyone(200)], ['GET /health/storage', everyone(200)], ['GET /config', everyone(200)],
 
   ['POST /auth/register', everyone(400)], ['GET /auth/register', everyone(200)], ['POST /auth/register/resend', everyone(410)], ['POST /auth/register/verify', everyone(400)],
   ['POST /auth/login', everyone(400)], ['POST /auth/password/forgot', everyone(400)], ['POST /auth/password/reset', everyone(400)], ['POST /auth/logout', everyone(200)],

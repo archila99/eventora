@@ -129,7 +129,7 @@ export function Comments({ eventId, open }: { eventId: string; open: boolean }) 
                     explanation: "Only its author and administrators will be able to read it. Replies stay. You can restore it later.",
                   }, (reason) => admin.hideComment(c.id, reason), "Comment hidden")}>Hide</Button>
                 )}
-                {user.role === "ADMIN" && c.state === "HIDDEN" && (
+                {user.role === "ADMIN" && c.state === "HIDDEN" && c.content !== null && (
                   <Button size="sm" variant="ghost" onClick={() => ask({
                     title: "Restore this comment?", confirmLabel: "Restore this comment", reasonLabel: "Reason, kept in the audit log",
                     explanation: "Everyone will be able to read it again.",

@@ -96,7 +96,7 @@ Nothing is ever deleted. The application's database role has no `DELETE` right o
 
 - The comment keeps its place, so replies always stay.
 - Authors can't undo moderation, and administrators can't restore a withdrawn comment.
-- Withdrawn text stays in the database but the API returns it to nobody. The audit log never contains comment text.
+- The API returns withdrawn text to nobody. Withdrawn and hidden text is deleted from the database after 90 days, and a hidden comment can't be restored after that. The audit log never contains comment text.
 - Replies need a visible parent in the same event. Conversations go five levels deep, and a comment has at most 500 characters.
 - Comments close when an event is cancelled or hidden. They stay open after it has taken place.
 
@@ -111,6 +111,17 @@ Deactivating an account ends its sessions and keeps its history:
 Reactivating needs a reason and a new login. It lifts only what the deactivation restricted: moderated events and comments stay
 hidden, and released reservations don't come back. Administrator accounts can't be changed through the application.
 
+**Closing an account for good** is a separate step that only an operator on the server can take, signed in as an administrator:
+
+| State | Set by | Can be undone |
+|---|---|---|
+| Active | | |
+| Deactivated | An administrator, on the Users page | Yes, at any time. Nothing else follows from it |
+| Closing (`closureDueAt`) | `account.sh`, action `close` | Yes, for 30 days, by reactivating |
+| Erased (`anonymisedAt`) | The nightly maintenance on that date, or `account.sh`, action `erase` | No |
+
+Erasing removes what identifies the person and keeps bookings, tickets and replies. An artist's upcoming events are cancelled, as if they had done it. [Deployment](../DEPLOYMENT.md#retention-and-erasure) has the details and limits.
+
 ## Limits
 
 | Limit | Default | Setting |
@@ -123,7 +134,7 @@ hidden, and released reservations don't come back. Administrator accounts can't 
 | Title, description, comment, reason | 100, 2,000, 500, 500 characters; most emoji count as two | Fixed |
 
 They are counted in PostgreSQL under a lock or in a single statement, so parallel requests can't pass them. They slow down abuse by one
-account. They don't stop someone who registers many accounts; that needs a bot check at sign-up.
+account. The [bot check](AUTHENTICATION.md#bot-check) makes many accounts expensive, not impossible.
 
 ## Lock order
 
@@ -157,6 +168,7 @@ What each operation locks, in this order:
 | Comment, reply | `SHARE` | `KEY SHARE` | Parent comment `SHARE` |
 | Withdraw, hide, restore a comment | `SHARE` | | Comment `NO KEY UPDATE` |
 | Deactivate, reactivate | Administrator `SHARE`, target `NO KEY UPDATE` | All affected, `UPDATE` | Active reservations `UPDATE` when deactivating |
+| Close or erase an account | Administrator `SHARE`, target `NO KEY UPDATE` | All affected, `UPDATE` | Active reservations `UPDATE`, then comments |
 | Log in, end all sessions, set a password | `NO KEY UPDATE` | | |
 
 Tickets need no lock of their own, because they change only while their event is locked. Audit records refer to an account, which takes a
@@ -174,11 +186,13 @@ waits.
 Each change is saved together with a record of who, what, when and why, or not at all. The application can only add records, not change or
 delete them. They contain reasons, counts and old and new values, but no passwords, tokens, codes or comment text.
 
+The `maintenance` service, which has its own rights, deletes records after 12 months. Erasing a person, or removing a text, empties the details of the records that could quote them. What happened, when and by whom stays.
+
 ## Known limits
 
 - An administrator can both hide and restore, without a second person. There is no appeal process.
 - Someone who opened an event before it was hidden keeps what their browser already loaded.
-- Withdrawn text and closed accounts are kept without a time limit. A [retention policy](../DEPLOYMENT.md#before-launch-retention-and-erasure) is needed before launch.
+- Erasing an account doesn't remove names from visible comments and event texts. An operator has to read them.
 - Reactivation makes an artist's upcoming events public again at once.
 - Venue names can't be corrected after first use. Add a new venue instead.
 - Lists for administrators are not paged, and the audit log shows the latest 200 records.

@@ -15,6 +15,7 @@ import Register from "./pages/Register";
 import ResetPassword from "./pages/ResetPassword";
 
 // Visitors look at events and sign up without downloading the pages for customers, artists and administrators.
+const Privacy = lazy(() => import("./pages/Privacy"));
 const Account = lazy(() => import("./pages/Account"));
 const MyReservations = lazy(() => import("./pages/MyReservations"));
 const MyTickets = lazy(() => import("./pages/MyTickets"));
@@ -81,6 +82,7 @@ export default function App() {
             <Route path="dashboard" element={<PrivateRoute requireVerified><Dashboard /></PrivateRoute>} />
             <Route element={<PageLayout />}>
               <Route path="events/:id" element={<EventDetail />} />
+              <Route path="privacy" element={<Privacy />} />
               <Route path="account" element={<PrivateRoute><Account /></PrivateRoute>} />
               <Route path="reservations" element={<PrivateRoute roles={["USER"]} requireVerified><MyReservations /></PrivateRoute>} />
               <Route path="tickets" element={<PrivateRoute roles={["USER"]} requireVerified><MyTickets /></PrivateRoute>} />

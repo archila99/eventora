@@ -6,10 +6,10 @@ administrators manage venues, capacity and refunds.
 The main engineering problem is selling a limited number of tickets correctly when many people act at once. The project
 focuses on transactional booking, database integrity, secure sign-in and role-based access.
 
-**Status: in development and not deployed.**
+**Status: ready to deploy, not deployed yet.**
 
 - Purchases are simulated. No payment is taken.
-- The production setup is ready but not in use. Sign-up has no bot protection yet, so it must not be opened to the public before that is decided.
+- The production setup is ready but not in use. The [runbook](deploy/RUNBOOK.md) has the remaining steps.
 
 **Contents:** [Features](#features) · [Technology](#technology) · [Architecture](#architecture) ·
 [Engineering highlights](#engineering-highlights) · [Local setup](#local-setup) · [Configuration](#configuration) ·
@@ -25,7 +25,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 | [API](docs/API.md) | Every endpoint and who can use it |
 | [Testing](docs/TESTING.md) | Running the tests and the latest results |
 | [Performance](docs/PERFORMANCE.md) | Measurements with much data, before and after paging |
-| [Deployment](DEPLOYMENT.md) | Production setup, and what is still undecided |
+| [Deployment](DEPLOYMENT.md) | Production setup, bot protection, retention, and what the owner has to confirm |
 | [Runbook](deploy/RUNBOOK.md) | The exact steps to deploy, update, back up and recover |
 
 ## Features
@@ -35,7 +35,7 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 | Visitors | Search events by title, description, artist, venue and date; see availability, read comments, register |
 | Attendees | Reserve one or two tickets per event, held for 10 minutes; confirm a simulated purchase; view reservations, tickets and simulated refunds; comment, reply and withdraw comments |
 | Artists | Create events in a form that searches venues and offers free times, published without prior approval; edit the text and image; cancel; see ticket totals; comment and reply |
-| Administrators | Search accounts, events, reservations and purchases; manage venues and time slots; change capacity; cancel events; hide and restore events and comments; refund tickets; deactivate and reactivate accounts; read the audit log |
+| Administrators | Search accounts, events, reservations and purchases; manage venues and time slots; change capacity; cancel events; hide and restore events and comments; refund tickets; deactivate and reactivate accounts; read the audit log; close or erase an account from the server |
 
 **Not available yet:** ticket prices, real payments or refunds, image uploads, and moving a published event to another date or venue.
 
@@ -48,7 +48,7 @@ Versions are the ones installed from the lockfiles.
 | Frontend | React 18.3, React Router 7.18, Vite 7.3, TypeScript 5.6, Tailwind CSS 3.4, Radix UI |
 | Backend | Express 4.22, TypeScript 5.9, Zod 4.6 |
 | Database | PostgreSQL, Prisma 5.22 |
-| Authentication and security | Server-side sessions in HttpOnly cookies, scrypt password hashes, [Resend](https://resend.com) for email |
+| Authentication and security | Server-side sessions in HttpOnly cookies, scrypt password hashes, [Resend](https://resend.com) for email, Cloudflare Turnstile against robots |
 | Testing | Node.js test runner, Playwright, k6 for load testing |
 | Deployment | Docker Compose behind Nginx, GitHub Actions for tests |
 
@@ -88,6 +88,8 @@ The expiry worker is a timer inside the API process. In production the same proc
 | Logs what happened without personal data or secrets | [`log.ts`](backend/src/lib/log.ts), [`requestLog.ts`](backend/src/lib/requestLog.ts) |
 | Refuses to start with missing, weak or unsafe settings | [`parseEnv.ts`](backend/src/config/parseEnv.ts) |
 | Creates the first administrator only from a terminal, never through the API | [`createAdmin.ts`](backend/src/cli/createAdmin.ts) |
+| Needs a solved challenge before it emails anybody, and sends nothing if it can't be checked | [`botCheck.ts`](backend/src/lib/botCheck.ts) |
+| Erases a person and keeps the bookings, and repeats erasures after restoring an older backup | [`closureService.ts`](backend/src/services/closureService.ts), [`restore.sh`](deploy/restore.sh) |
 | Runs as a database role that cannot change the schema, delete sales or rewrite the audit log | [`runtimeRole.ts`](backend/src/db/runtimeRole.ts) |
 
 PostgreSQL provides the locks, atomic commits and constraint checks, and Prisma provides the transaction API. Eventora's part is
@@ -191,12 +193,17 @@ test runner creates its own. The server stops at startup if a setting it uses is
 | `EMAIL_FROM` | Sender, such as `Name <address@example.com>` | With `resend` | |
 | `RESEND_API_KEY` | Key for [Resend](https://resend.com) | With `resend` | |
 | `SIGNUP_EMAILS_PER_DAY` | Daily limit on sign-up emails. Keep it below the provider's quota | No | `70` |
+| `RESET_EMAILS_PER_DAY` | The same for password resets | No | `20` |
+| `TURNSTILE_SITE_KEY` | Public key of the Turnstile widget. Reaches the page through `/api/config` | In production | No bot check |
+| `TURNSTILE_SECRET_KEY` | Its private key | In production | |
+| `TURNSTILE_HOSTNAME` | Host name a solved challenge must come from | No | That of `FRONTEND_URL` |
+| `PRIVACY_CONTACT_EMAIL` | Address shown in the privacy notice | In production | |
 
 **Commands, frontend and tests**
 
 | Variable | Purpose | Used by |
 |---|---|---|
-| `MIGRATION_DATABASE_URL` | Schema owner connection, as `eventora_migrator` | `npm run db:migrate` |
+| `MIGRATION_DATABASE_URL` | Schema owner connection, as `eventora_migrator` | `npm run db:migrate`, `account:manage`, `retention:run` |
 | `INSPECTION_DATABASE_URL` | Read-only connection, as `eventora_inspector` | `npm run db:studio`, development only |
 | `SEED_DEMO_PASSWORD` | Password for the demo accounts | `npm run db:seed`, development only |
 | `VITE_API_URL` | API address without `/api`, built into the frontend | Required by `npm run build`; optional in development |
@@ -226,6 +233,8 @@ Run these from the repository root.
 | `npm run db:migrate` | Apply migrations and set the application role's access |
 | `npm run db:seed -- --confirm eventora_dev` | Add demo data. Needs `NODE_ENV=development` |
 | `npm run admin:create` | Create the first administrator |
+| `npm --prefix backend run account:manage` | Close or erase an account, or remove a text |
+| `npm --prefix backend run retention:run` | Apply the retention periods once |
 | `deploy/test/acceptance.sh` | Test the production containers. Needs Docker |
 | `npm run email:test` | Send one real email through Resend, to check its settings |
 | `npm run db:inspect:setup` | Create or refresh the read-only inspection role |
@@ -235,9 +244,9 @@ Never use `prisma db push`. It skips constraints that protect bookings; see [Dat
 
 ## Testing
 
-The repository has 314 automated tests: 70 need no database, 158 run against real PostgreSQL, and 86 run in Chrome. They cover booking races,
+The repository has 341 automated tests: 74 need no database, 171 run against real PostgreSQL, and 96 run in Chrome. They cover booking races,
 rollback, permissions on every endpoint, moderation, cancellation, search, event creation, a lost database, long lists, the Phase 2 upgrade, sign-up, login limits, sessions, password reset, navigation, automatic accessibility checks, administrator creation, constraints and role permissions.
-A separate acceptance test runs the production containers, including a backup and its recovery.
+A separate acceptance test runs the production containers, including an encrypted backup and its recovery after an erasure.
 
 [Testing](docs/TESTING.md#latest-full-run) has the latest results. There is no coverage figure yet. See also [Performance](docs/PERFORMANCE.md).
 
@@ -249,7 +258,7 @@ backend/
   prisma/        Schema and migrations
   scripts/       Demo seed and database test runner
   src/
-    cli/         Migration and administrator commands
+    cli/         Migration, administrator, account and retention commands
     config/      Settings validation
     db/          Application role permissions
     email/       Templates and delivery
@@ -288,9 +297,9 @@ OVHcloud server running Ubuntu 24.04 LTS. `https://eventora.alibekkerimov.dev` i
 | 5 | Frontend architecture and usability | Completed locally |
 | 6 | Responsive desktop and mobile redesign | Completed locally |
 | 7 | Production Docker configuration | Completed locally |
-| 8 | Comprehensive quality assurance | Planned |
+| 8 | Bot protection, retention, erasure and privacy notice | Completed locally |
 | 9 | VPS deployment | Planned |
-| 10 | CI/CD, monitoring and maintenance | Tests, backups and health check prepared; not in use yet |
+| 10 | CI/CD, monitoring and maintenance | Tests run on GitHub; backups, retention and health check prepared, not in use yet |
 
 ## Author
 

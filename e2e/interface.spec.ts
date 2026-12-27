@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { card, expect, expectFits, expectSignedIn, logIn, logOut, openFilters, openSection, rows, test } from "./fixtures";
 
 const PAGES = {
-  VISITOR: ["/", "/?search=nothing+matches+this", "/login", "/register", "/forgot-password", "/reset-password"],
+  VISITOR: ["/", "/?search=nothing+matches+this", "/login", "/register", "/forgot-password", "/reset-password", "/privacy"],
   USER: ["/reservations", "/tickets", "/account"],
   ARTIST: ["/artist", "/artist/events", "/artist/events/new"],
   ADMIN: ["/admin", "/admin/events", "/admin/reservations", "/admin/purchases", "/admin/users", "/admin/venues", "/admin/time-slots", "/admin/audit"],

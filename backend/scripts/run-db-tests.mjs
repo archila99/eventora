@@ -45,24 +45,27 @@ const env = { ...process.env, DATABASE_URL: raw, EVENTORA_TEST_DATABASE_VERIFIED
 for (const name of ['HOST', 'PORT', 'FRONTEND_URL', 'RESERVATION_EXPIRY_MINUTES', 'MAX_UPCOMING_EVENTS_PER_ARTIST',
   'MAX_UPCOMING_EVENTS_PER_VENUE', 'MAX_NEW_EVENTS_PER_DAY', 'MAX_DAYS_AHEAD', 'MAX_COMMENTS_PER_10_MINUTES', 'MIGRATION_DATABASE_URL', 'INSPECTION_DATABASE_URL',
   // Tests keep emails in memory and must not even hold a key that could send one.
-  'EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES', 'SEED_DEMO_PASSWORD']) env[name] = '';
+  'EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'RESET_EMAILS_PER_DAY', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_HOSTNAME', 'PRIVACY_CONTACT_EMAIL', 'TRUSTED_PROXIES', 'SEED_DEMO_PASSWORD']) env[name] = '';
 function run(args, options = {}) {
   const result = spawnSync(process.execPath, args, { env, stdio: 'inherit', timeout: 600000, ...options });
   if (result.status !== 0) process.exit(result.status || 1);
 }
 run(['node_modules/prisma/build/index.js', 'migrate', 'deploy']);
 if (process.argv[2] === 'browser') {
-  const origin = 'http://127.0.0.1:3997';
+  // Another port lets two parts run side by side, each with its own database.
+  const origin = `http://127.0.0.1:${Number(process.env.E2E_PORT) || 3997}`;
   const dist = mkdtempSync(path.join(tmpdir(), 'eventora-browser-tests-'));
   process.on('exit', () => rmSync(dist, { recursive: true, force: true }));
   run(['node_modules/vite/bin/vite.js', 'build', '--outDir', dist, '--logLevel', 'warn'], { cwd: '../frontend', env: { ...env, NODE_ENV: 'production', VITE_API_URL: origin } });
+  // Made-up keys turn the bot check on. The browser and the server both use a stand-in for Cloudflare.
+  Object.assign(env, { TURNSTILE_SITE_KEY: '0x' + 'a'.repeat(22), TURNSTILE_SECRET_KEY: '0x' + 'b'.repeat(33), PRIVACY_CONTACT_EMAIL: 'privacy@eventora.test' });
   Object.assign(env, { FRONTEND_URL: origin, E2E_BASE_URL: origin, E2E_FRONTEND_DIR: dist });
   run(['node_modules/@playwright/test/cli.js', 'test', '--config', 'e2e/playwright.config.ts', ...process.argv.slice(3)], { cwd: '..' });
   process.exit(0);
 }
 // Optional suite names narrow the run, e.g. `run-db-tests.mjs concurrency`.
 const suites = { concurrency: 'tests/concurrency.test.ts', admin: 'tests/admin.test.ts', database: 'tests/database.test.ts', auth: 'tests/auth.test.ts',
-  authorization: 'tests/authorization.test.ts', lifecycle: 'tests/lifecycle.test.ts', moderation: 'tests/moderation.test.ts', accounts: 'tests/accounts.test.ts', integrity: 'tests/integrity.test.ts', permissions: 'tests/permissions.test.ts', paging: 'tests/paging.test.ts', scale: 'tests/scale.test.ts', resilience: 'tests/resilience.test.ts', search: 'tests/search.test.ts', slots: 'tests/slots.test.ts', upgrade: 'tests/upgrade.test.ts', signup: 'tests/signup.test.ts', password: 'tests/passwordReset.test.ts' };
+  authorization: 'tests/authorization.test.ts', lifecycle: 'tests/lifecycle.test.ts', moderation: 'tests/moderation.test.ts', accounts: 'tests/accounts.test.ts', integrity: 'tests/integrity.test.ts', permissions: 'tests/permissions.test.ts', paging: 'tests/paging.test.ts', scale: 'tests/scale.test.ts', resilience: 'tests/resilience.test.ts', search: 'tests/search.test.ts', slots: 'tests/slots.test.ts', upgrade: 'tests/upgrade.test.ts', signup: 'tests/signup.test.ts', password: 'tests/passwordReset.test.ts', botcheck: 'tests/botCheck.test.ts', retention: 'tests/retention.test.ts' };
 const selected = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(suites);
 if (selected.some(name => !suites[name])) throw new Error(`Unknown suite. Choose from: ${Object.keys(suites).join(', ')}.`);
 run(['--import', 'tsx', '--test', '--test-concurrency=1', ...selected.map(name => suites[name])]);

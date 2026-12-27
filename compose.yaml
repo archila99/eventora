@@ -13,6 +13,8 @@ services:
     env_file: ["${EVENTORA_ENV_DIR:-/etc/eventora}/db.env"]
     environment:
       POSTGRES_INITDB_ARGS: --data-checksums
+    # Without the DETAIL lines, which quote rows and so could put a name or an address into the log.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     volumes:
       - db-data:/var/lib/postgresql/data
       # Run by the image once, while the volume is still empty.
@@ -54,6 +56,28 @@ services:
     security_opt: ["no-new-privileges:true"]
     logging: *logging
 
+  # Not started with the others. deploy/retention.sh runs it every night and deploy/account.sh when an account is closed. It
+  # connects as the owner, because the application itself can't change or delete audit records.
+  maintenance:
+    image: *image
+    profiles: [maintenance]
+    command: ["node", "dist/cli/maintain.js"]
+    # The later file wins, so DATABASE_URL has no password here until the command uses MIGRATION_DATABASE_URL.
+    env_file: ["${EVENTORA_ENV_DIR:-/etc/eventora}/app.env", "${EVENTORA_ENV_DIR:-/etc/eventora}/migrate.env"]
+    environment: { NODE_ENV: production }
+    depends_on:
+      db: { condition: service_healthy }
+    # No way to the internet.
+    networks: [database]
+    healthcheck: { disable: true }
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
   app:
     image: *image
     build: .
@@ -83,7 +107,7 @@ services:
 networks:
   # No way in or out of the server.
   database: { internal: true }
-  # Lets the application reach the email provider and Have I Been Pwned.
+  # Lets the application reach Resend, Have I Been Pwned and Cloudflare Turnstile.
   web:
 
 volumes:

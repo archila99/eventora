@@ -18,6 +18,7 @@ export function Footer() {
         <nav aria-label="Footer" className="flex flex-col gap-1 sm:flex-row sm:gap-8 md:flex-col md:gap-1">
           <Link to="/" className={link}>Discover</Link>
           {user ? <Link to="/account" className={link}>Account settings</Link> : <Link to="/register" className={link}>Create an account</Link>}
+          <Link to="/privacy" className={link}>Privacy notice</Link>
           <a href="https://github.com/archila99/eventora" className={link}>Source code on GitHub</a>
         </nav>
       </div>

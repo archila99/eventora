@@ -76,9 +76,10 @@ test('authors withdraw, administrators moderate, and neither can undo the other'
   const [withdrawn, hiddenOne, both] = [{ ...comment, withdrawnAt: now }, { ...comment, hiddenAt: now }, { ...comment, withdrawnAt: now, hiddenAt: now }];
   assert.deepEqual(codes(a => policy.canWithdrawComment(a, comment)), [200, 403, 403]);
   assert.deepEqual(codes(a => policy.canHideComment(a, comment)), [403, 403, 200]);
-  assert.deepEqual(codes(a => policy.canRestoreComment(a, hiddenOne)), [403, 403, 200]);
+  assert.deepEqual(codes(a => policy.canRestoreComment(a, { ...hiddenOne, textDeleted: false })), [403, 403, 200]);
   assert.equal(policy.canWithdrawComment(customer, hiddenOne), null); assert.equal(policy.canWithdrawComment(customer, withdrawn)?.status, 409);
-  for (const c of [withdrawn, both]) { assert.equal(policy.canHideComment(admin, c)?.status, 409); assert.equal(policy.canRestoreComment(admin, c)?.status, 409); }
+  for (const c of [withdrawn, both]) { assert.equal(policy.canHideComment(admin, c)?.status, 409); assert.equal(policy.canRestoreComment(admin, { ...c, textDeleted: false })?.status, 409); }
+  assert.equal(policy.canRestoreComment(admin, { ...hiddenOne, textDeleted: true })?.status, 409, 'nothing is left to show');
   assert.equal(policy.canReply(artist, comment), null); assert.equal(policy.canReply(customer, comment)?.status, 403);
   for (const c of [withdrawn, hiddenOne, both]) assert.equal(policy.canReply(artist, c)?.status, 409);
 });

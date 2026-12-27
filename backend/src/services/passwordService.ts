@@ -4,6 +4,8 @@ import { config } from "../config/env.js";
 import { emailSender } from "../email/index.js";
 import { auditLog } from "../lib/audit.js";
 import { inBackground } from "../lib/background.js";
+import { requireHuman } from "../lib/botCheck.js";
+import { log } from "../lib/log.js";
 import { RequestError } from "../lib/requestError.js";
 import { newPasswordProblem } from "../lib/breachCheck.js";
 import { hashPassword, passwordProblem, verifyPassword } from "../lib/password.js";
@@ -21,9 +23,11 @@ const invalidLink = () => new RequestError(400, "This link has expired or was al
  * Accepts every address with the same reply. The work happens after the reply, because sending an
  * email takes long enough to reveal that the account exists.
  */
-export async function requestPasswordReset(email: string, clientAddress: string): Promise<void> {
+export async function requestPasswordReset(email: string, clientAddress: string, botToken?: string): Promise<void> {
   await enforce(LIMITS.resetPerAddress, clientAddress);
+  await requireHuman(botToken, "password_reset");
   await enforce(LIMITS.resetPerEmail, email);
+  await enforce(LIMITS.resetPerEmailDay, email);
   inBackground("sendResetLink", () => sendResetLink(email));
 }
 
@@ -31,6 +35,8 @@ async function sendResetLink(email: string): Promise<void> {
   const user = await prisma.user.findUnique({ where: { email }, select: { id: true, role: true, deletedAt: true } });
   // Administrators can't reset by email: whoever got into their mailbox would control Eventora.
   if (!user || user.deletedAt || user.role === Role.ADMIN) return;
+  // Only real emails count. The reply was sent already, so reaching the limit reveals nothing.
+  if (!(await countUse(LIMITS.resetEmails, "all")).allowed) return log("error", "reset_email_limit_reached");
   const token = randomBytes(32).toString("base64url");
   const row = await prisma.$transaction(async (tx) => {
     await auditLog("PASSWORD_RESET_REQUESTED", "User", user.id, user.id, undefined, tx);

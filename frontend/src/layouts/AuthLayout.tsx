@@ -18,7 +18,9 @@ export default function AuthLayout() {
           </div>
         </div>
       </aside>
-      <main id="main" className="flex flex-1 flex-col items-center px-4 py-8 sm:justify-center sm:px-6 sm:py-12"><div className="w-full max-w-md"><Outlet /></div></main>
+      <main id="main" className="flex flex-1 flex-col items-center px-4 py-8 sm:justify-center sm:px-6 sm:py-12"><div className="w-full max-w-md"><Outlet /></div>
+        <Link to="/privacy" className="link mt-10 inline-flex min-h-9 items-center text-sm coarse:min-h-11">Privacy notice</Link>
+      </main>
     </div>
   );
 }

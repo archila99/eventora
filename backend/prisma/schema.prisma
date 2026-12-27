@@ -15,7 +15,9 @@ model User {
   name            String
   role            String    // ADMIN | ARTIST | USER
   emailVerifiedAt DateTime? // set when user verifies email at registration
-  deletedAt       DateTime?
+  deletedAt       DateTime? // deactivated; can be taken back unless one of the next two is set
+  closureDueAt    DateTime? // closed for good: anonymised after this moment
+  anonymisedAt    DateTime? // everything that identified the person was removed, which is final
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -30,6 +32,8 @@ model User {
   verificationCodes     VerificationCode[]
   sessions              Session[]
   passwordResetTokens   PasswordResetToken[]
+
+  @@index([closureDueAt])
 }
 
 /// One attempt to sign up, tied to the browser that started it. Deleted once used or an hour old.
@@ -159,7 +163,7 @@ model EventComment {
   parentId  String?
   content   String
   createdAt DateTime @default(now())
-  // Taken back by its author, which is final. The text stays in the database but is never shown.
+  // Taken back by its author, which is final. The text is never shown again, and emptied after 90 days.
   withdrawnAt  DateTime?
   // Hidden by an administrator: all three set, or none.
   hiddenAt     DateTime?

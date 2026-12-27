@@ -23,7 +23,25 @@ export async function createVerifiedUser(
 }
 
 /**
- * Closes an account without deleting anything. Its sessions end, its holds are released, and an artist's
+ * With the account locked, it can't publish or reserve anything new. All its events are locked in one go, because
+ * the lock order puts every event before any reservation.
+ */
+export const lockEventsOf = (tx: Prisma.TransactionClient, userId: string) => tx.$queryRaw`
+  SELECT id FROM "Event" WHERE "artistId" = ${userId}
+    OR id IN (SELECT "eventId" FROM "Reservation" WHERE "userId" = ${userId} AND status = 'ACTIVE') ORDER BY id FOR UPDATE`;
+
+/** Takes an account out of use. The caller holds the locks on it and its events. */
+export async function suspend(tx: Prisma.TransactionClient, userId: string, now: Date) {
+  const released = await releaseHoldsOf(tx, userId, now);
+  const hidden = await tx.event.updateMany({ where: { artistId: userId, startsAt: { gt: now }, accountRestrictedAt: null }, data: { accountRestrictedAt: now } });
+  await tx.user.update({ where: { id: userId }, data: { deletedAt: now } });
+  await tx.session.deleteMany({ where: { userId } });
+  await tx.passwordResetToken.deleteMany({ where: { userId } });
+  return { reservationsReleased: released.reservations, eventsHidden: hidden.count };
+}
+
+/**
+ * Suspends an account without deleting anything; closureService closes one for good. Its sessions end, its holds are released, and an artist's
  * upcoming events disappear from public view. Those are not cancelled: sold tickets stay valid and the
  * venue stays taken until an administrator decides. Comments and purchases stay as they are.
  *
@@ -36,17 +54,9 @@ export async function deactivateUser(userId: string, adminId: string, reason?: s
     authorize(canDeactivateAccount(actor, target));
     if (target.deletedAt) return { changed: false };
 
-    // With the account locked, it can't publish or reserve anything new. All its events are locked in
-    // one go, because the lock order puts every event before any reservation.
-    await tx.$queryRaw`
-      SELECT id FROM "Event" WHERE "artistId" = ${userId}
-        OR id IN (SELECT "eventId" FROM "Reservation" WHERE "userId" = ${userId} AND status = 'ACTIVE') ORDER BY id FOR UPDATE`;
-    const now = await databaseNow(tx);
-    const released = await releaseHoldsOf(tx, userId, now);
-    const hidden = await tx.event.updateMany({ where: { artistId: userId, startsAt: { gt: now } }, data: { accountRestrictedAt: now } });
-    await tx.user.update({ where: { id: userId }, data: { deletedAt: now } });
-    await tx.session.deleteMany({ where: { userId } });
-    await auditLog("USER_DEACTIVATED", "User", userId, adminId, { reason, reservationsReleased: released.reservations, eventsHidden: hidden.count }, tx);
+    await lockEventsOf(tx, userId);
+    const effects = await suspend(tx, userId, await databaseNow(tx));
+    await auditLog("USER_DEACTIVATED", "User", userId, adminId, { reason, ...effects }, tx);
     return { changed: true };
   });
 }
@@ -54,6 +64,7 @@ export async function deactivateUser(userId: string, adminId: string, reason?: s
 /**
  * Opens an account again. The person has to log in anew, and released holds are not brought back. Only
  * the restriction that came with the deactivation is lifted: moderated events and comments stay hidden.
+ * A permanent closure that is still pending is called off.
  */
 export async function reactivateUser(userId: string, adminId: string, reason: string): Promise<void> {
   await bookingTransaction(async (tx) => {
@@ -62,9 +73,9 @@ export async function reactivateUser(userId: string, adminId: string, reason: st
     authorize(canReactivateAccount(actor, target));
     await tx.$queryRaw`SELECT id FROM "Event" WHERE "artistId" = ${userId} AND "accountRestrictedAt" IS NOT NULL ORDER BY id FOR UPDATE`;
     const lifted = await tx.event.updateMany({ where: { artistId: userId, accountRestrictedAt: { not: null } }, data: { accountRestrictedAt: null } });
-    await tx.user.update({ where: { id: userId }, data: { deletedAt: null } });
+    await tx.user.update({ where: { id: userId }, data: { deletedAt: null, closureDueAt: null } });
     // There should be none. An old one must never work again.
     await tx.session.deleteMany({ where: { userId } });
-    await auditLog("USER_REACTIVATED", "User", userId, adminId, { reason, restrictionsLifted: lifted.count }, tx);
+    await auditLog("USER_REACTIVATED", "User", userId, adminId, { reason, restrictionsLifted: lifted.count, ...(target.closureDueAt && { closureCalledOff: true }) }, tx);
   });
 }

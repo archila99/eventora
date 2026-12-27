@@ -1,5 +1,5 @@
 # Added to compose.yaml by deploy/test/acceptance.sh. Never used on the server.
-# The production image runs unchanged: a stand-in takes the network names of Resend and Have I Been Pwned.
+# The production image runs unchanged: a stand-in takes the network names of Resend, Have I Been Pwned and Cloudflare Turnstile.
 services:
   app:
     environment:
@@ -14,7 +14,7 @@ services:
     volumes: ["./deploy/test/providers.mjs:/providers.mjs:ro", "${ACCEPTANCE_DIR}/tls:/test:ro"]
     ports: ["127.0.0.1:${ACCEPTANCE_MAIL_PORT}:8025"]
     networks:
-      web: { aliases: [api.resend.com, api.pwnedpasswords.com] }
+      web: { aliases: [api.resend.com, api.pwnedpasswords.com, challenges.cloudflare.com] }
 
   nginx:
     # The version that Ubuntu 24.04 ships.

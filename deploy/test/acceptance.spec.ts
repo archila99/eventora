@@ -1,5 +1,6 @@
 /** The main journeys through the production containers and the production Nginx configuration. The rest is covered by e2e/. */
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { fakeTurnstile } from "../../e2e/bot-check";
 
 const PASSWORD = process.env.ACCEPTANCE_PASSWORD!;
 const run = crypto.randomUUID().slice(0, 8);
@@ -14,7 +15,9 @@ const call = (page: Page, method: string, path: string, body?: unknown, headers:
   }, [method, path, body, headers] as const);
 
 async function newPage(browser: Browser) {
-  const page = await (await browser.newContext()).newPage();
+  const context = await browser.newContext();
+  await fakeTurnstile(context);
+  const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));
   page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) problems.push(m.text()); });
@@ -54,7 +57,8 @@ test("the frontend, its files and direct links are served with security headers"
   expect(headers["x-powered-by"]).toBeUndefined();
   const image = await page.goto("/images/city-1.webp");
   expect(image!.headers()["content-type"]).toBe("image/webp");
-  const direct: Array<[string, string | RegExp]> = [["/login", "Sign in"], ["/register", "Create account"], ["/forgot-password", "Forgot password"], ["/events/none", /not found/i]];
+  expect(headers["content-security-policy"]).toContain("script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com;");
+  const direct: Array<[string, string | RegExp]> = [["/login", "Sign in"], ["/register", "Create account"], ["/forgot-password", "Forgot password"], ["/privacy", "privacy@acceptance.test"], ["/events/none", /not found/i]];
   for (const [path, words] of direct) {
     expect((await page.goto(path))!.status(), path).toBe(200);
     await page.reload();
@@ -125,6 +129,17 @@ test("an administrator, an artist and a customer take an event from venue to tic
   expect((await call(customer.page, "GET", "/tickets/my")).status).toBe(401);
   expect((await call(customer.page, "POST", "/auth/login", { email, password: PASSWORD })).status).toBe(200);
   for (const who of [admin, artist, customer]) expect(who.problems).toEqual([]);
+});
+
+test("nobody gets an email without the bot check", async ({ page }) => {
+  await page.goto("/login");
+  const person = { email: `robot-${run}@example.invalid`, password: PASSWORD, name: "Robot", role: "USER" };
+  for (const botToken of [undefined, "ok|register|elsewhere.test|1", "ok|password_reset|eventora.alibekkerimov.dev|2", "bad|register|eventora.alibekkerimov.dev|3"]) {
+    expect((await call(page, "POST", "/auth/register", { ...person, botToken })).status).toBe(400);
+    if (!botToken?.includes("password_reset")) expect((await call(page, "POST", "/auth/password/forgot", { email: person.email, botToken })).status).toBe(400);
+  }
+  const emails = (await (await fetch(`http://127.0.0.1:${process.env.ACCEPTANCE_MAIL_PORT}`)).json()) as Array<{ to: string[] }>;
+  expect(emails.filter((m) => m.to[0] === person.email)).toEqual([]);
 });
 
 test("a visitor can't get around the limits with invented addresses", async ({ page }) => {

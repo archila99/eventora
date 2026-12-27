@@ -1,4 +1,5 @@
 import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
+import { fakeTurnstile } from "./bot-check";
 
 export { expect };
 type Account = { email: string; password: string };
@@ -6,6 +7,7 @@ type Email = { template: string; data: { code?: string; url?: string } };
 
 /** Fails the test on script errors and on anything the content security policy blocks. */
 async function watch(context: BrowserContext, problems: string[]) {
+  await fakeTurnstile(context);
   context.on("page", (page) => {
     page.on("pageerror", (error) => problems.push(error.message));
     // Chrome and api.ts also log refused requests, such as a wrong password. Each test checks those itself.

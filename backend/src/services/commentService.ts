@@ -10,7 +10,7 @@ import { RequestError } from "../lib/requestError.js";
 import { Role } from "../types.js";
 import { enforce, LIMITS } from "./throttleService.js";
 
-type CommentRow = { id: string; eventId: string; userId: string; withdrawnAt: Date | null; hiddenAt: Date | null };
+type CommentRow = { id: string; eventId: string; userId: string; withdrawnAt: Date | null; hiddenAt: Date | null; textDeleted: boolean };
 
 const shown = {
   id: true, eventId: true, parentId: true, content: true, createdAt: true, withdrawnAt: true, hiddenAt: true, hiddenReason: true,
@@ -20,7 +20,7 @@ const shown = {
 /**
  * A comment as one person may see it. Withdrawn text goes to nobody, not even administrators. Hidden text
  * goes to its author, with the reason, and to administrators. Everyone else gets an empty place in the
- * conversation, so that the replies still make sense.
+ * conversation, so that the replies still make sense. The text of both is emptied after 90 days: see retentionService.
  */
 function present(comment: Prisma.EventCommentGetPayload<{ select: typeof shown }>, viewer: Actor | null) {
   const { id, eventId, parentId, createdAt, content, user, hiddenReason } = comment;
@@ -29,7 +29,7 @@ function present(comment: Prisma.EventCommentGetPayload<{ select: typeof shown }
   if (comment.withdrawnAt) return { ...place, state: "WITHDRAWN" as const, content: null, user: null };
   if (!comment.hiddenAt) return { ...place, state: "VISIBLE" as const, content, user };
   return mine || viewer?.role === Role.ADMIN
-    ? { ...place, state: "HIDDEN" as const, content, user, hiddenReason }
+    ? { ...place, state: "HIDDEN" as const, content: content || null, user, hiddenReason }
     : { ...place, state: "HIDDEN" as const, content: null, user: null };
 }
 
@@ -46,7 +46,7 @@ export async function commentsFor(viewer: Actor | null, eventId: string, { limit
 
 async function lockComment(tx: Prisma.TransactionClient, id: string): Promise<CommentRow> {
   const [comment] = await tx.$queryRaw<CommentRow[]>`
-    SELECT id, "eventId", "userId", "withdrawnAt", "hiddenAt" FROM "EventComment" WHERE id = ${id} FOR NO KEY UPDATE`;
+    SELECT id, "eventId", "userId", "withdrawnAt", "hiddenAt", content = '' AS "textDeleted" FROM "EventComment" WHERE id = ${id} FOR NO KEY UPDATE`;
   if (!comment) throw new RequestError(404, "Comment not found");
   return comment;
 }
@@ -73,7 +73,7 @@ export async function createComment(eventId: string, userId: string, input: { co
     authorize(canComment(actor, event));
     if (input.parentId) {
       // SHARE: others can reply too, but the comment can't be withdrawn or hidden until this one is saved.
-      const [parent] = await tx.$queryRaw<CommentRow[]>`
+      const [parent] = await tx.$queryRaw<Array<Omit<CommentRow, "textDeleted">>>`
         SELECT id, "eventId", "userId", "withdrawnAt", "hiddenAt" FROM "EventComment" WHERE id = ${input.parentId} FOR SHARE`;
       if (parent?.eventId !== eventId) throw new RequestError(400, "Invalid parent comment");
       authorize(canReply(actor, parent));

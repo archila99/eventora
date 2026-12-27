@@ -44,6 +44,8 @@ Run one suite by name:
 | `npm run test:integration -- upgrade` | 1 | A filled Phase 2 database: refused upgrade, recovery, comparison of every old value, then the real server with its restricted role |
 | `npm run test:integration -- signup` | 15 | Codes, takeover attempts, parallel guesses, limits, failed emails, cleanup |
 | `npm run test:integration -- password` | 11 | Reset links, changing a password, leaked passwords, hash upgrades |
+| `npm run test:integration -- botcheck` | 6 | Missing, wrong, expired and used tokens, another purpose or website, Cloudflare slow or broken, limits, and that nothing is sent or logged |
+| `npm run test:integration -- retention` | 7 | Suspending, closing and erasing accounts, exact periods, repeated and failing runs, and repeating erasures after a restore |
 | `npm run test:integration -- admin` | 8 | First administrator, concurrent runs, rollback, no administrator through registration |
 | `npm run test:integration -- database` | 10 | Migrations, constraints, indexes, role permissions, and that the Prisma schema matches the migrations |
 | `npm run test:integration -- resilience` | 4 | The real server while its database is cut off or frozen, shutdown during a booking, time limits, readiness, and no secrets in the log |
@@ -65,10 +67,10 @@ With `TEST_DATABASE_URL` set as above and Google Chrome installed:
 npm run test:browser
 ```
 
-This builds the frontend, serves it with the API on port 3997, and runs 43 [Playwright](https://playwright.dev) tests, each at desktop
+This builds the frontend, serves it with the API on port 3997, and runs 48 [Playwright](https://playwright.dev) tests, each at desktop
 size and at a phone width of 320 pixels. They cover where every address leads each kind of person, back and forward, browsing, searching, long lists, reserving and buying, lost replies, creating events with the keyboard and with values that are refused, editing and cancelling events, refund history, moderation of events and comments,
-account deactivation and reactivation, sign-up, password reset and change, several tabs, logout, the session list, role-based navigation, the mobile menu, focus, dialogs, expired reservations, sold-out events and missing images.
-Every page is checked for sideways scrolling at 320, 375, 390, 768, 1024 and 1440 pixels, and with the accessibility rules of axe. Any script error, or anything blocked by the content security policy, fails the test. Emails stay in memory.
+account deactivation and reactivation, sign-up, the bot check and its failures, the privacy notice, password reset and change, several tabs, logout, the session list, role-based navigation, the mobile menu, focus, dialogs, expired reservations, sold-out events and missing images.
+Every page is checked for sideways scrolling at 320, 375, 390, 768, 1024 and 1440 pixels, and with the accessibility rules of axe. Any script error, or anything blocked by the content security policy, fails the test. Emails stay in memory, and a stand-in replaces Cloudflare's script and server.
 
 To repeat them in Firefox and WebKit, the engine of Safari:
 
@@ -79,11 +81,11 @@ OTHER_BROWSERS=1 npm run test:browser -- --project=firefox --project=webkit --pr
 
 Phones are simulated by size and touch. No physical phone has been tested.
 
-All tests share one network address, so repeating them more than twice in one run reaches the limit on sign-ups.
+To run two parts side by side, give each its own database and port: `E2E_PORT=3996 npm run test:browser -- --project phone`.
 
 ## The production containers
 
-With Docker, Google Chrome, Python 3 and `npm ci` done:
+With Docker, Google Chrome, Python 3, [age](https://github.com/FiloSottile/age), rsync and `npm ci` done:
 
 ```bash
 deploy/test/acceptance.sh                # this computer's architecture
@@ -92,8 +94,9 @@ deploy/test/acceptance.sh linux/amd64    # the server's, emulated if necessary
 
 It builds the production image and starts `compose.yaml` with the real Nginx configuration, new secrets and an empty database. Then it checks the
 migrations, the rights of each database role, creating the administrator in a terminal, the journey from venue to ticket in a browser, invented visitor
-addresses, a backup and its restore, a damaged backup, orderly shutdown, automatic restart, data that outlives its containers, recovery and the health check.
-The image is not changed for this: a stand-in answers under the names of Resend and Have I Been Pwned, so no email leaves the computer.
+addresses, requests without a bot check, wrong or missing settings, a backup and its restore, a damaged backup, an encrypted copy fetched and opened with the right and a wrong key, orderly shutdown, automatic restart, data that outlives its containers, the content and replacement of logs, and the health check.
+It also erases a customer, restores the older encrypted copy, and checks that the customer stays erased, that old sessions are gone, and that the site stays closed when the erasure record is missing or damaged.
+The image is not changed for this: a stand-in answers under the names of Resend, Have I Been Pwned and Turnstile, so no email leaves the computer.
 
 ## Continuous integration
 
@@ -102,24 +105,29 @@ acceptance test for each pull request and each push to `main`. It has no product
 
 ## Latest full run
 
-Commit `b9e15a1`, 27 December 2026, on an Apple Silicon Mac with Node.js 22.21.0 and PostgreSQL 16.16 in Docker. This is the last commit that changed
+Commit `8df42ff`, 27 December 2026, on an Apple Silicon Mac with Node.js 22.21.0 and PostgreSQL 16.16 in Docker. This is the last commit that changed
 code; the commits that follow it only update documentation or merge.
 
-- 70 of 70 tests without a database passed.
-- 158 of 158 database tests passed.
-- 86 of 86 browser tests passed in Chrome.
+- 74 of 74 tests without a database passed.
+- 171 of 171 database tests passed.
+- 96 of 96 browser tests passed in Chrome.
 - Type checks and both production builds passed.
-- The acceptance test of the production containers passed on arm64, and on amd64 through emulation. No real amd64 machine has been used yet.
+- The acceptance test of the production containers passed on arm64, and on amd64 through emulation.
 - `npm audit` found no known vulnerabilities in the root project, the backend or the frontend. That says nothing about mistakes
   in our own code.
 
-Firefox and WebKit were not repeated. All 129 of their tests passed on commit `b14cf2b` on 25 December 2026, and the frontend has not changed since. The database
-tests passed on PostgreSQL 14.24 that day too.
+**On GitHub,** the [first run](https://github.com/archila99/eventora/actions/runs/52129120894) of the workflow passed all seven jobs for commit `5f0a7c8`, including the acceptance test on
+a native amd64 machine. The commits since then have not run there yet.
+
+Firefox and WebKit were not repeated. All 129 of their tests passed on commit `b14cf2b` on 25 December 2026, before the bot check and the privacy notice existed.
+
+**Not tested against the real service:** Turnstile. Every automated test uses a stand-in, and Cloudflare's own test keys can't check the host name or purpose. Step 16 of the [runbook](../deploy/RUNBOOK.md) does it with
+the real keys. The same is true for an encrypted copy that really leaves a server, which is step 19.
 
 **Emails** are captured by a simulated provider in all automated tests. Real delivery through Resend was checked by hand on
 25 December 2026: sign-up code, reset link and password-change notice.
 
-**Not measured:** code coverage. The continuous integration workflow has not run on GitHub yet.
+**Not measured:** code coverage.
 
 ## Load testing
 

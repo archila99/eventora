@@ -98,7 +98,7 @@ test('only administrators manage accounts, never those of administrators, and no
   const has = async (status: string, id: string) => (await list(status)).some(u => u.id === id);
   assert.deepEqual([await has('', customer.id), await has('active', customer.id), await has('deactivated', customer.id), await has('all', customer.id)], [false, false, true, true]);
   assert.deepEqual([await has('active', second.id), await has('deactivated', second.id)], [true, false]);
-  assert.deepEqual(Object.keys((await list('all'))[0]).sort(), ['createdAt', 'deactivatedAt', 'email', 'emailVerifiedAt', 'id', 'name', 'role']);
+  assert.deepEqual(Object.keys((await list('all'))[0]).sort(), ['anonymisedAt', 'closureDueAt', 'createdAt', 'deactivatedAt', 'email', 'emailVerifiedAt', 'id', 'name', 'role']);
   assert.equal((await send(f.admin, 'GET', '/users?status=x')).status, 400); assert.equal((await send(second, 'GET', '/users')).status, 403);
 });
 

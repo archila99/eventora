@@ -23,7 +23,7 @@ usersRouter.get("/", authMiddleware, requireRole(Role.ADMIN), asyncHandler(async
   const where = { ...(status !== "all" && { deletedAt: status === "active" ? null : { not: null } }), ...matching(search, (text, id): Prisma.UserWhereInput[] => [{ name: text }, { email: text }, { id }]) };
   const list = await prisma.user.findMany({
     where: beyond(where, "createdAt", "desc", cursor),
-    select: { id: true, email: true, name: true, role: true, createdAt: true, emailVerifiedAt: true, deletedAt: true },
+    select: { id: true, email: true, name: true, role: true, createdAt: true, emailVerifiedAt: true, deletedAt: true, closureDueAt: true, anonymisedAt: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1,
   });
   return res.json(toPage(list, limit, (u) => u.createdAt, ({ deletedAt, ...user }) => ({ ...user, deactivatedAt: deletedAt }), of));
