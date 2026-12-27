@@ -1,6 +1,6 @@
 import { SearchX } from "lucide-react";
 import { useCallback, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import type { usePager } from "../../hooks/usePager";
 import { cn } from "../../lib/utils";
 import { HistoryDialog } from "../AuditList";
@@ -13,13 +13,16 @@ import { control, Field } from "../ui/field";
 import { Skeleton } from "../ui/skeleton";
 import { useToast } from "../ui/toast";
 
-/** The search and one filter of a list. Kept in the address, so that Back and the side menu find them again. */
+/**
+ * The search and one filter of a list. Back and the side menu find them again. The filter is in the address. The search can be a name or an
+ * email address, so it is only in the browser's history entry, where neither the server nor its log sees it.
+ */
 export function useFilters<F extends string>(name: string, values: readonly F[]) {
   const [params, setParams] = useSearchParams();
-  const change = (key: string, value: string) => setParams((now) => { const next = new URLSearchParams(now); if (value) next.set(key, value); else next.delete(key); return next; }, { replace: true });
+  const search = (useLocation().state as { search?: string } | null)?.search ?? "";
   return {
-    search: params.get("search") ?? "", setSearch: (text: string) => change("search", text),
-    filter: values.find((v) => v === params.get(name)) ?? values[0], setFilter: (value: string) => change(name, value === values[0] ? "" : value),
+    search, setSearch: (text: string) => setParams((now) => now, { replace: true, state: { search: text } }),
+    filter: values.find((v) => v === params.get(name)) ?? values[0], setFilter: (value: string) => setParams(value === values[0] ? {} : { [name]: value }, { replace: true, state: { search } }),
   };
 }
 

@@ -78,6 +78,9 @@ const query = (params: Record<string, string | null | undefined>) => {
   return q && "?" + q;
 };
 
+/** An administrator's search can be a name or an email address. In a header it stays out of the web server's log, unlike in the address. */
+const privateSearch = (search?: string, signal?: AbortSignal): RequestInit => ({ signal, headers: search ? { "X-Search": encodeURIComponent(search) } : {} });
+
 /** A sign-up waiting for its emailed code. */
 export interface PendingSignup {
   email: string;
@@ -320,7 +323,8 @@ export interface AdminPurchase {
 }
 
 export const admin = {
-  events: (params: { when: "upcoming" | "past" | "all"; search?: string; cursor?: string }, signal?: AbortSignal) => api<Page<AdminEvent>>("/admin/events" + query(params), signal ? { signal } : {}),
+  events: ({ search, ...params }: { when: "upcoming" | "past" | "all"; search?: string; cursor?: string }, signal?: AbortSignal) =>
+    api<Page<AdminEvent>>("/admin/events" + query(params), privateSearch(search, signal)),
   cancelEvent: (id: string, reason: string) =>
     api<{ message: string }>("/admin/events/" + id + "/cancel", { method: "POST", body: JSON.stringify({ reason }) }),
   hideEvent: (id: string, reason: string) => api<{ message: string }>("/admin/events/" + id + "/hide", { method: "POST", body: JSON.stringify({ reason }) }),
@@ -335,10 +339,10 @@ export const admin = {
       method: "PATCH",
       body: JSON.stringify({ capacity }),
     }),
-  reservations: (params: { eventId?: string; search?: string; cursor?: string }, signal?: AbortSignal) =>
-    api<Page<AdminReservation>>("/admin/reservations" + query(params), signal ? { signal } : {}),
-  purchases: (params: { eventId?: string; search?: string; cursor?: string }, signal?: AbortSignal) =>
-    api<Page<AdminPurchase>>("/admin/purchases" + query(params), signal ? { signal } : {}),
+  reservations: ({ search, ...params }: { eventId?: string; search?: string; cursor?: string }, signal?: AbortSignal) =>
+    api<Page<AdminReservation>>("/admin/reservations" + query(params), privateSearch(search, signal)),
+  purchases: ({ search, ...params }: { eventId?: string; search?: string; cursor?: string }, signal?: AbortSignal) =>
+    api<Page<AdminPurchase>>("/admin/purchases" + query(params), privateSearch(search, signal)),
   refundTicket: (ticketId: string) =>
     api<{ message: string }>("/admin/tickets/" + ticketId + "/refund", { method: "POST" }),
   audit: (params: { entityType?: string; entityId?: string; cursor?: string }, signal?: AbortSignal) =>
@@ -364,5 +368,5 @@ export interface Account {
 }
 
 export const users = {
-  list: (params: { status: "active" | "deactivated" | "all"; search?: string; cursor?: string }, signal?: AbortSignal) => api<Page<Account>>("/users" + query(params), signal ? { signal } : {}),
+  list: ({ search, ...params }: { status: "active" | "deactivated" | "all"; search?: string; cursor?: string }, signal?: AbortSignal) => api<Page<Account>>("/users" + query(params), privateSearch(search, signal)),
 };

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { RECORDS_PER_PAGE } from "../constants.js";
 import { beyond, paging, sameList, toPage } from "../lib/paging.js";
-import { matching, searchWords } from "../lib/search.js";
+import { matching, privateSearch, searchWords } from "../lib/search.js";
 import { problem } from "../lib/validation.js";
 import { authMiddleware, requireRole, type AuthRequest } from "../middleware/auth.js";
 import { RequestError } from "../lib/requestError.js";
@@ -34,7 +34,7 @@ const filterSchema = z.object({ eventId: z.string(), entityType: z.string(), ent
   .extend({ search: searchWords }).extend(paging(RECORDS_PER_PAGE));
 /** The page and optional filters. A repeated one arrives as a list, which is not a valid filter. */
 function filters(req: express.Request) {
-  const parsed = filterSchema.safeParse(req.query);
+  const parsed = filterSchema.safeParse({ ...req.query, search: privateSearch(req) });
   if (!parsed.success) throw new RequestError(400, problem(parsed.error));
   return parsed.data;
 }
