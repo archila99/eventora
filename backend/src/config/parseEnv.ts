@@ -86,7 +86,18 @@ const schema = z
     EMAIL_FROM: z.string().regex(/^(?:[^<>"\r\n]+ <[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)$/,
       "must look like: Name <address@example.com>").optional(),
     RESEND_API_KEY: z.string().optional(),
+    RESET_EMAILS_PER_DAY: integer(1, 1_000_000, 20),
+    TURNSTILE_SITE_KEY: z.string().optional(),
+    TURNSTILE_SECRET_KEY: z.string().optional(),
+    TURNSTILE_HOSTNAME: z.string().optional(),
+    PRIVACY_CONTACT_EMAIL: z.string().optional(),
   });
+
+/** Cloudflare publishes these keys for tests: 1x000..., 2x000... and 3x000.... They accept or refuse everybody. */
+const TURNSTILE_TEST_KEY = /^[123]x0{8}/;
+const TURNSTILE_KEY = /^\dx[\w-]{16,120}$/;
+/** Addresses that can't receive an answer: reserved for documentation or tests, or not read by anyone. */
+const NO_MAILBOX = /^(no-?reply|do-?not-?reply)@|[@.](example|invalid|localhost)$|[@.]example\.(com|net|org)$/i;
 
 export type AppConfig = Readonly<{
   nodeEnv: "development" | "test" | "production";
@@ -104,6 +115,12 @@ export type AppConfig = Readonly<{
   trustedProxies: number;
   otpHmacSecret: string;
   signupEmailsPerDay: number;
+  /** Password reset emails for everybody together. */
+  resetEmailsPerDay: number;
+  /** Cloudflare Turnstile. Null means no bot check, which production refuses. Only the site key may be shown to visitors. */
+  turnstile: Readonly<{ siteKey: string; secretKey: string; hostname: string; testKeys: boolean }> | null;
+  /** Shown in the privacy notice. Always set in production. */
+  privacyContact: string | null;
   email: Readonly<{ provider: "file" | "memory" } | { provider: "resend"; apiKey: string; from: string }>;
 }>;
 
@@ -160,6 +177,30 @@ export function parseEnv(source: Record<string, string | undefined>): AppConfig 
     if (!/^re_\w{16,}$/.test(apiKey)) problems.push("RESEND_API_KEY must be a Resend API key when EMAIL_PROVIDER=resend");
   }
 
+  const siteKey = source.TURNSTILE_SITE_KEY?.trim() ?? "";
+  const secretKey = source.TURNSTILE_SECRET_KEY?.trim() ?? "";
+  const testKeys = TURNSTILE_TEST_KEY.test(siteKey) || TURNSTILE_TEST_KEY.test(secretKey);
+  const siteHostname = parseUrl(origin ?? "http://localhost:5173")?.hostname ?? "";
+  const hostname = source.TURNSTILE_HOSTNAME?.trim() || siteHostname;
+  // Without these, robots could make the server send emails. Production never starts unprotected.
+  if (production || siteKey || secretKey) {
+    for (const [name, value] of [["TURNSTILE_SITE_KEY", siteKey], ["TURNSTILE_SECRET_KEY", secretKey]]) {
+      if (!value) problems.push(`${name} is required ${production ? "in production" : "together with the other Turnstile key"}`);
+      else if (!TURNSTILE_KEY.test(value)) problems.push(`${name} must be a Cloudflare Turnstile key`);
+      else if (production && TURNSTILE_TEST_KEY.test(value)) problems.push(`${name} must not be one of Cloudflare's test keys in production`);
+    }
+    if (siteKey && siteKey === secretKey) problems.push("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY must be different; the site key is public");
+  }
+  if (production && hostname !== siteHostname) problems.push("TURNSTILE_HOSTNAME must be the hostname of FRONTEND_URL in production");
+
+  const privacyContact = source.PRIVACY_CONTACT_EMAIL?.trim() ?? "";
+  if (production && !privacyContact) problems.push("PRIVACY_CONTACT_EMAIL is required in production; the privacy notice shows it");
+  if (privacyContact) {
+    const sender = /<([^>]+)>/.exec(source.EMAIL_FROM ?? "")?.[1] ?? source.EMAIL_FROM?.trim();
+    if (!/^[^\s<>@"]+@[^\s<>@"]+\.[^\s<>@"]+$/.test(privacyContact)) problems.push("PRIVACY_CONTACT_EMAIL must be a plain email address");
+    else if (NO_MAILBOX.test(privacyContact) || privacyContact.toLowerCase() === sender?.toLowerCase()) problems.push("PRIVACY_CONTACT_EMAIL must be a mailbox that somebody reads");
+  }
+
   if (!parsed.success || problems.length) throw new ConfigError(problems);
   const env = parsed.data;
 
@@ -181,6 +222,9 @@ export function parseEnv(source: Record<string, string | undefined>): AppConfig 
     trustedProxies: env.TRUSTED_PROXIES,
     otpHmacSecret: env.OTP_HMAC_SECRET.trim(),
     signupEmailsPerDay: env.SIGNUP_EMAILS_PER_DAY,
+    resetEmailsPerDay: env.RESET_EMAILS_PER_DAY,
+    turnstile: siteKey ? Object.freeze({ siteKey, secretKey, hostname, testKeys }) : null,
+    privacyContact: privacyContact || null,
     email: Object.freeze(provider === "resend"
       ? { provider, apiKey, from: env.EMAIL_FROM! }
       : { provider: provider as "file" | "memory" }),

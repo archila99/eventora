@@ -31,17 +31,19 @@ export default function AdminUsers() {
             { header: "Joined", cell: (u) => moment(u.createdAt) },
             { header: "Status", cell: (u) => (
               <div className="space-y-1">
-                {u.deactivatedAt ? <><Badge tone="danger">Deactivated</Badge><p className="text-xs text-muted-foreground">on {moment(u.deactivatedAt)}</p></> : <Badge tone="success">Active</Badge>}
-                {!u.emailVerifiedAt && <p className="text-xs text-muted-foreground">Email not verified</p>}
+                {u.anonymisedAt ? <><Badge tone="neutral">Erased</Badge><p className="text-xs text-muted-foreground">on {moment(u.anonymisedAt)}</p></>
+                  : u.closureDueAt ? <><Badge tone="danger">Closing</Badge><p className="text-xs text-muted-foreground">erased on {moment(u.closureDueAt)}</p></>
+                  : u.deactivatedAt ? <><Badge tone="danger">Deactivated</Badge><p className="text-xs text-muted-foreground">on {moment(u.deactivatedAt)}</p></> : <Badge tone="success">Active</Badge>}
+                {!u.emailVerifiedAt && !u.anonymisedAt && <p className="text-xs text-muted-foreground">Email not verified</p>}
               </div>
             ) },
             { header: "Actions", cell: (u) => (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" onClick={() => showHistory({ title: `History of ${u.name}'s account`, entityType: "User", entityId: u.id })}>History</Button>
-                {u.role !== "ADMIN" && (u.deactivatedAt ? (
+                {u.role !== "ADMIN" && !u.anonymisedAt && (u.deactivatedAt ? (
                   <Button size="sm" variant="secondary" onClick={() => ask({
                     title: `Reactivate ${u.name}'s account?`, confirmLabel: "Reactivate this account", reasonLabel: "Reason, kept in the audit log",
-                    explanation: "The person can log in again. " + (u.role === "ARTIST" ? "Events that were hidden with the account become public again, except those hidden by a moderator." : "Released reservations do not come back."),
+                    explanation: (u.closureDueAt ? "This account is being closed for good, perhaps at its owner's request. Reactivating it calls that off. " : "") + "The person can log in again. " + (u.role === "ARTIST" ? "Events that were hidden with the account become public again, except those hidden by a moderator." : "Released reservations do not come back."),
                   }, (reason) => admin.reactivateUser(u.id, reason), "Account reactivated")}>Reactivate</Button>
                 ) : (
                   <Button size="sm" variant="dangerQuiet" onClick={() => ask({

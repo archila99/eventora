@@ -2,9 +2,13 @@ import type { NextFunction, Request, Response } from "express";
 import { config } from "../config/env.js";
 import { RequestError } from "./requestError.js";
 
+// The bot check on the sign-up and password pages is a script and a frame from this one address.
+const TURNSTILE = config.turnstile ? " https://challenges.cloudflare.com" : "";
+
 const CONTENT_POLICY = [
   "default-src 'self'",
-  "script-src 'self'",
+  `script-src 'self'${TURNSTILE}`,
+  `frame-src ${TURNSTILE.trim() || "'none'"}`,
   // Radix menus insert a <style> element.
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",

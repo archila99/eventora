@@ -1,5 +1,7 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { Router } from "express";
+import { config } from "../config/env.js";
+import { botCheck } from "../lib/botCheck.js";
 import { runtimeAccessProblem } from "../db/runtimeRole.js";
 import { describe, log } from "../lib/log.js";
 import { prisma } from "../lib/prisma.js";
@@ -23,6 +25,9 @@ apiRouter.use("/events", eventsRouter);
 apiRouter.use("/reservations", reservationsRouter);
 apiRouter.use("/tickets", ticketsRouter);
 apiRouter.use("/admin", adminRouter);
+
+/** Public settings that the pages need. Read while running, so one image works with any keys. Never add a secret. */
+apiRouter.get("/config", (_req, res) => res.json({ turnstileSiteKey: botCheck.settings?.siteKey ?? null, privacyContact: config.privacyContact }));
 
 /** Liveness. A failing database must not make anyone restart a healthy process. */
 apiRouter.get("/health", (_req, res) => res.json({ ok: true }));

@@ -86,8 +86,11 @@ export interface PendingSignup {
   canResend: boolean;
 }
 
+/** Public settings of the server that is running. `turnstileSiteKey` is null where there is no bot check, as in development. */
+export const siteConfig = (signal?: AbortSignal) => api<{ turnstileSiteKey: string | null; privacyContact: string | null }>("/config", { signal });
+
 export const auth = {
-  register: (body: { email: string; password: string; name: string; role: Role }) =>
+  register: (body: { email: string; password: string; name: string; role: Role; botToken?: string }) =>
     api<{ emailSent: boolean; pending: PendingSignup | null }>("/auth/register", { method: "POST", body: JSON.stringify(body) }),
   pendingSignup: () => api<{ pending: PendingSignup | null }>("/auth/register"),
   resendCode: () => api<{ emailSent: boolean; pending: PendingSignup | null }>("/auth/register/resend", { method: "POST" }),
@@ -95,7 +98,7 @@ export const auth = {
   login: (email: string, password: string) =>
     api<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   me: (signal?: AbortSignal) => api<User>("/auth/me", signal ? { signal } : {}),
-  forgotPassword: (email: string) => api<{ ok: boolean }>("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) }),
+  forgotPassword: (email: string, botToken?: string) => api<{ ok: boolean }>("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email, botToken }) }),
   resetPassword: (token: string, password: string) =>
     api<{ ok: boolean }>("/auth/password/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
   changePassword: (currentPassword: string, newPassword: string) =>
@@ -355,6 +358,9 @@ export interface Account {
   createdAt: string;
   emailVerifiedAt: string | null;
   deactivatedAt: string | null;
+  /** The account is being closed for good, and its personal data goes on this day. */
+  closureDueAt: string | null;
+  anonymisedAt: string | null;
 }
 
 export const users = {

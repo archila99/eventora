@@ -16,14 +16,15 @@ const valid = (overrides: Record<string, string | undefined> = {}) => ({
 const production = (overrides: Record<string, string | undefined> = {}) => valid({
   NODE_ENV: 'production', FRONTEND_URL: 'https://tickets.test', TRUSTED_PROXIES: '1',
   DATABASE_URL: `postgresql://app:${random()}@db:5432/eventora`,
-  EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'Eventora <noreply@tickets.test>', RESEND_API_KEY: `re_${random()}`, ...overrides,
+  EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'Eventora <noreply@tickets.test>', RESEND_API_KEY: `re_${random()}`,
+  TURNSTILE_SITE_KEY: `0x${random().slice(0, 22)}`, TURNSTILE_SECRET_KEY: `0x${random().slice(0, 32)}`, PRIVACY_CONTACT_EMAIL: 'privacy@tickets.test', ...overrides,
 });
 /** Asserts rejection names the variable and never echoes any supplied value. */
 function rejects(env: Record<string, string | undefined>, expected: RegExp) {
   assert.throws(() => parseEnv(env), (error: unknown) => {
     assert.ok(error instanceof ConfigError);
     assert.match(error.message, expected);
-    for (const name of ['DATABASE_URL', 'RESEND_API_KEY', 'OTP_HMAC_SECRET']) {
+    for (const name of ['DATABASE_URL', 'RESEND_API_KEY', 'OTP_HMAC_SECRET', 'TURNSTILE_SECRET_KEY']) {
       const value = env[name]?.trim();
       if (value) assert.ok(!`${error.message}${error.stack}${JSON.stringify(error)}`.includes(value), `${name} value leaked`);
     }
@@ -43,6 +44,25 @@ test('valid configuration keeps the documented defaults', () => {
   assert.equal(parseEnv(valid({ MAX_COMMENTS_PER_10_MINUTES: '3' })).limits.commentsPer10Minutes, 3); rejects(valid({ MAX_DAYS_AHEAD: '0' }), /MAX_DAYS_AHEAD must be/);
   assert.ok(Object.isFrozen(config));
   assert.equal(parseEnv(production()).isProduction, true);
+});
+
+test('production needs real Turnstile keys for its own hostname, and tests may use the published ones', () => {
+  const config = parseEnv(production()); assert.equal(config.turnstile?.hostname, 'tickets.test'); assert.equal(config.turnstile?.testKeys, false); assert.equal(config.resetEmailsPerDay, 20);
+  const testSite = '1x' + '0'.repeat(20) + 'AA'; const testSecret = '1x' + '0'.repeat(31) + 'AA';
+  for (const name of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY']) {
+    for (const value of [undefined, '', ' ']) rejects(production({ [name]: value }), new RegExp(`${name} is required in production`));
+    rejects(production({ [name]: name.endsWith('SITE_KEY') ? testSite : testSecret }), new RegExp(`${name} must not be one of Cloudflare's test keys`));
+    rejects(production({ [name]: 'not a key' }), new RegExp(`${name} must be a Cloudflare Turnstile key`)); rejects(valid({ [name]: `0x${random().slice(0, 32)}` }), /together with the other Turnstile key/);
+  }
+  const same = `0x${random().slice(0, 32)}`; rejects(production({ TURNSTILE_SITE_KEY: same, TURNSTILE_SECRET_KEY: same }), /must be different/);
+  rejects(production({ TURNSTILE_HOSTNAME: 'other.test' }), /TURNSTILE_HOSTNAME must be the hostname of FRONTEND_URL/);
+  assert.equal(parseEnv(valid()).turnstile, null); assert.equal(parseEnv(valid({ TURNSTILE_SITE_KEY: testSite, TURNSTILE_SECRET_KEY: testSecret })).turnstile?.testKeys, true);
+});
+
+test('production needs a privacy contact that can receive an answer', () => {
+  assert.equal(parseEnv(production()).privacyContact, 'privacy@tickets.test'); assert.equal(parseEnv(valid()).privacyContact, null); rejects(production({ PRIVACY_CONTACT_EMAIL: '' }), /PRIVACY_CONTACT_EMAIL is required/);
+  for (const value of ['nobody', 'Name <a@b.test>']) rejects(production({ PRIVACY_CONTACT_EMAIL: value }), /must be a plain email address/);
+  for (const value of ['noreply@tickets.test', 'NoReply@other.test', 'privacy@example.com', 'a@mail.example.org', 'a@b.invalid']) rejects(production({ PRIVACY_CONTACT_EMAIL: value }), /must be a mailbox that somebody reads/);
 });
 
 test('missing configuration is reported by name', () => {

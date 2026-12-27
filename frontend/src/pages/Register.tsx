@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, auth, type PendingSignup, type Role } from "../api";
 import { useAuth } from "../AuthContext";
+import { useBotCheck } from "../components/BotCheck";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { control, Field, PasswordField, TextField } from "../components/ui/field";
@@ -154,16 +155,20 @@ function SignupForm({ onStarted }: { onStarted: (pending: PendingSignup | null, 
   const [role, setRole] = useState<Role>("USER");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const bot = useBotCheck("register");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!bot.ready) return;
     setError("");
     setLoading(true);
     try {
-      const r = await auth.register({ email: email.trim(), password, name, role });
+      const r = await auth.register({ email: email.trim(), password, name, role, botToken: bot.token });
       onStarted(r.pending, r.emailSent);
     } catch (err: unknown) {
       setError(messageOf(err, "Registration failed"));
+      // A token works once. What was typed stays.
+      bot.renew();
       setLoading(false);
     }
   };
@@ -189,9 +194,11 @@ function SignupForm({ onStarted }: { onStarted: (pending: PendingSignup | null, 
         <TextField id="name" label="Name" value={name} onChange={setName} maxLength={100} autoComplete="name" hint="Shown with your comments and events" />
         <TextField id="email" label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
         <PasswordField id="password" label="Password" value={password} onChange={setPassword} minLength={MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" hint={PASSWORD_HINT} />
-        <Button type="submit" className="w-full" loading={loading}>{loading ? "Sending code…" : "Register"}</Button>
+        {bot.widget}
+        <Button type="submit" className="w-full" loading={loading} disabled={!bot.ready}>{loading ? "Sending code…" : "Register"}</Button>
       </form>
-      <p className="mt-6 text-center text-sm text-muted-foreground">Already have an account? <Link to="/login" className="link">Log in</Link></p>
+      <p className="mt-4 text-center text-sm text-muted-foreground">The <Link to="/privacy" className="link">privacy notice</Link> says what we keep and for how long.</p>
+      <p className="mt-4 text-center text-sm text-muted-foreground">Already have an account? <Link to="/login" className="link">Log in</Link></p>
     </>
   );
 }

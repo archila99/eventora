@@ -11,8 +11,10 @@ import type { Server } from 'node:http';
 Object.assign(process.env, {
   NODE_ENV: 'test', OTP_HMAC_SECRET: randomBytes(48).toString('hex'), DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/eventora_test_unreachable', FRONTEND_URL: 'http://localhost:5173',
 });
-for (const name of ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES']) process.env[name] = ''; // Prisma would fill in missing ones from backend/.env
+for (const name of ['EMAIL_PROVIDER', 'EMAIL_FROM', 'RESEND_API_KEY', 'SIGNUP_EMAILS_PER_DAY', 'TRUSTED_PROXIES', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_HOSTNAME', 'PRIVACY_CONTACT_EMAIL']) process.env[name] = ''; // Prisma would fill in missing ones from backend/.env
 const ORIGIN = 'http://localhost:5173';
+/** Made-up settings that production insists on. */
+const PROTECTED = { TURNSTILE_SITE_KEY: '0x' + 'a'.repeat(22), TURNSTILE_SECRET_KEY: '0x' + 'b'.repeat(33), PRIVACY_CONTACT_EMAIL: 'privacy@tickets.test' };
 const MARKER = 'Zebra7Marker';
 const logged: string[] = [];
 const originalError = console.error;
@@ -80,9 +82,18 @@ test('the production session cookie is bound to this host and to HTTPS', () => {
     setSessionCookie({ cookie: (name, value, options) => console.log(JSON.stringify({ name, ...options })) }, 'x');`;
   const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 15000, env: {
     PATH: process.env.PATH, NODE_ENV: 'production', FRONTEND_URL: 'https://tickets.test', DATABASE_URL: 'postgresql://app:x7Kq@127.0.0.1:1/eventora',
-    OTP_HMAC_SECRET: randomBytes(48).toString('hex'), TRUSTED_PROXIES: '1', EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'noreply@tickets.test', RESEND_API_KEY: 're_' + 'x'.repeat(24) } });
+    OTP_HMAC_SECRET: randomBytes(48).toString('hex'), TRUSTED_PROXIES: '1', EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'noreply@tickets.test', RESEND_API_KEY: 're_' + 'x'.repeat(24), ...PROTECTED } });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), { name: '__Host-session', httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 30 * 86_400_000 });
+});
+
+test('with the bot check on, the page may load Cloudflare as a script and a frame, and nothing else', () => {
+  const script = `const { securityHeaders } = await import('./src/lib/httpSecurity.ts');
+    securityHeaders({}, { setHeader: (name, value) => { if (name === 'Content-Security-Policy') console.log(value); } }, () => {});`;
+  const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 15000, env: { ...process.env, ...PROTECTED } });
+  assert.equal(run.status, 0, run.stderr); const policy = new Map(run.stdout.trim().split('; ').map(d => [d.split(' ')[0], d.split(' ').slice(1).join(' ')]));
+  assert.equal(policy.get('script-src'), "'self' https://challenges.cloudflare.com"); assert.equal(policy.get('frame-src'), 'https://challenges.cloudflare.com');
+  assert.deepEqual([...policy].filter(([name, value]) => value.includes('cloudflare') && !['script-src', 'frame-src'].includes(name)), []); assert.equal(policy.get('connect-src'), "'self'");
 });
 
 test('limits treat an IPv6 network as one client', () => {

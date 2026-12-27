@@ -4,6 +4,7 @@ import { config } from "../config/env.js";
 import { emailSender } from "../email/index.js";
 import { auditLog } from "../lib/audit.js";
 import { authHmac, sameHash } from "../lib/authHmac.js";
+import { requireHuman } from "../lib/botCheck.js";
 import { RequestError } from "../lib/requestError.js";
 import { newPasswordProblem } from "../lib/breachCheck.js";
 import { hashPassword, passwordProblem } from "../lib/password.js";
@@ -64,12 +65,14 @@ async function deliver(challenge: Challenge, code: string): Promise<boolean> {
  * someone else registering the same address cannot change this one's password, name or role.
  */
 export async function startSignup(
-  input: { email: string; password: string; name: string; role: string }, clientAddress: string, previousSecret?: string,
+  input: { email: string; password: string; name: string; role: string }, clientAddress: string, previousSecret?: string, botToken?: string,
 ): Promise<{ secret: string; emailSent: boolean }> {
   const simple = passwordProblem(input.password, input.email);
   if (simple) throw new RequestError(400, simple);
   // Limits come before the expensive work: asking another service, hashing and sending.
   await enforce(LIMITS.signupPerAddressHour, clientAddress);
+  // Before the limits per email address, so that a robot can't use up somebody else's.
+  await requireHuman(botToken, "register");
   await enforce(LIMITS.signupPerEmailHour, input.email);
   await enforce(LIMITS.signupPerEmailDay, input.email);
   const problem = await newPasswordProblem(input.password, input.email);
@@ -96,7 +99,10 @@ export async function findSignup(secret: string): Promise<PendingSignup | null> 
   return challenge && describe(challenge);
 }
 
-/** Replaces the code, so older codes stop working, and allows five new attempts. */
+/**
+ * Needs no new bot check: the secret exists only in a browser that passed one, and allows three codes in all.
+ * Replaces the code, so older codes stop working, and allows five new attempts.
+ */
 export async function resendCode(secret: string): Promise<{ emailSent: boolean }> {
   const current = await prisma.signupChallenge.findFirst({ where: bySecret(secret) });
   if (!current) throw new RequestError(410, "This sign-up has expired. Please register again.");

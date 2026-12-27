@@ -3,6 +3,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { authMiddleware, type AuthRequest } from "../middleware/auth.js";
 import { emailAddress } from "../lib/emailAddress.js";
+import { MAX_BOT_TOKEN } from "../lib/botCheck.js";
 import { characters } from "../lib/validation.js";
 import { clientAddress } from "../lib/clientAddress.js";
 import { deviceName } from "../lib/deviceName.js";
@@ -15,7 +16,10 @@ import { findSignup, resendCode, startSignup, verifySignup } from "../services/s
 // The real rules are in passwordProblem; this only refuses absurd sizes early.
 const newPassword = z.string().check(characters(0, 1000));
 
+const botToken = z.string().check(characters(0, MAX_BOT_TOKEN)).optional();
+
 const registerSchema = z.object({
+  botToken,
   email: emailAddress,
   password: newPassword,
   name: z.string().trim().check(characters(1, 100)),
@@ -48,7 +52,7 @@ authRouter.post("/logout", asyncHandler(async (req, res) => {
 authRouter.post("/register", asyncHandler(async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: z.flattenError(parsed.error) });
-  const { secret, emailSent } = await startSignup(parsed.data, clientAddress(req), signupSecret(req));
+  const { secret, emailSent } = await startSignup(parsed.data, clientAddress(req), signupSecret(req), parsed.data.botToken);
   setSignupCookie(res, secret);
   return res.status(201).json({ emailSent, pending: await findSignup(secret) });
 }));
@@ -90,9 +94,9 @@ authRouter.post("/login", asyncHandler(async (req, res) => {
 }));
 
 authRouter.post("/password/forgot", asyncHandler(async (req, res) => {
-  const parsed = z.object({ email: emailAddress }).safeParse(req.body);
+  const parsed = z.object({ email: emailAddress, botToken }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Enter a valid email address" });
-  await requestPasswordReset(parsed.data.email, clientAddress(req));
+  await requestPasswordReset(parsed.data.email, clientAddress(req), parsed.data.botToken);
   return res.status(202).json({ ok: true });
 }));
 

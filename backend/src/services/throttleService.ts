@@ -20,6 +20,9 @@ export const LIMITS = {
   loginPerAddress: { name: "login-ip", max: 100, windowMs: 15 * MINUTE },
   resetPerAddress: { name: "reset-ip", max: 10, windowMs: HOUR },
   resetPerEmail: { name: "reset-email", max: 3, windowMs: HOUR },
+  resetPerEmailDay: { name: "reset-email-day", max: 6, windowMs: DAY },
+  /** For everybody together. Whoever reaches it is not told. */
+  resetEmails: { name: "reset-emails", max: config.resetEmailsPerDay, windowMs: DAY },
   passwordCheck: { name: "password-check", max: 5, windowMs: 15 * MINUTE },
   comments: { name: "comments", max: config.limits.commentsPer10Minutes, windowMs: 10 * MINUTE },
 } satisfies Record<string, Limit>;
