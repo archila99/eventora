@@ -165,15 +165,24 @@ export async function cancelEvent(eventId: string, actorId: string, reason: stri
     const event = await lockEvent(tx, eventId);
     const now = await databaseNow(tx);
     authorize(canCancelEvent(actor, event, now));
-    const held = await tx.$queryRaw<Hold[]>`
-      SELECT id, "userId", "expiresAt" FROM "Reservation" WHERE "eventId" = ${eventId} AND status = 'ACTIVE' ORDER BY id FOR UPDATE`;
-    const released = await releaseLocked(tx, held, now, "EVENT_CANCELLED");
+    return cancelLocked(tx, [eventId], actorId, reason, now);
+  });
+}
+
+/** Cancels events that are already locked. Every reservation is locked before any ticket changes, in id order. */
+export async function cancelLocked(tx: Prisma.TransactionClient, eventIds: string[], actorId: string, reason: string, now: Date) {
+  const total = { reservationsReleased: 0, ticketsReleased: 0, ticketsRefunded: 0 };
+  const held = await tx.$queryRaw<Array<Hold & { eventId: string }>>`
+    SELECT id, "userId", "expiresAt", "eventId" FROM "Reservation" WHERE "eventId" = ANY(${eventIds}) AND status = 'ACTIVE' ORDER BY id FOR UPDATE`;
+  for (const eventId of [...eventIds].sort()) {
+    const released = await releaseLocked(tx, held.filter((r) => r.eventId === eventId), now, "EVENT_CANCELLED");
     const refunded = await tx.ticket.updateMany({ where: { eventId, status: "SOLD" }, data: { status: "REFUNDED", refundedAt: now, refundReason: "EVENT_CANCELLED" } });
     await tx.event.update({ where: { id: eventId }, data: { status: "CANCELLED", cancelledAt: now, cancelledById: actorId, cancellationReason: reason } });
     const result = { reservationsReleased: released.reservations, ticketsReleased: released.tickets, ticketsRefunded: refunded.count };
     await auditLog("EVENT_CANCELLED", "Event", eventId, actorId, { reason, ...result }, tx);
-    return result;
-  });
+    total.reservationsReleased += result.reservationsReleased; total.ticketsReleased += result.ticketsReleased; total.ticketsRefunded += result.ticketsRefunded;
+  }
+  return total;
 }
 
 type Hold = { id: string; userId: string; expiresAt: Date };

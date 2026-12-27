@@ -122,8 +122,9 @@ export function canHideComment(actor: Actor, comment: CommentFacts): Refusal {
   return needs(actor, Role.ADMIN) ?? isWithdrawn(comment) ?? (comment.hiddenAt ? conflict("This comment is already hidden") : null);
 }
 
-export function canRestoreComment(actor: Actor, comment: CommentFacts): Refusal {
-  return needs(actor, Role.ADMIN) ?? isWithdrawn(comment) ?? (comment.hiddenAt ? null : conflict("This comment is not hidden"));
+export function canRestoreComment(actor: Actor, comment: CommentFacts & { textDeleted: boolean }): Refusal {
+  return needs(actor, Role.ADMIN) ?? isWithdrawn(comment) ?? (comment.hiddenAt ? null : conflict("This comment is not hidden")) ??
+    (comment.textDeleted ? conflict("The text of this comment was deleted, so it can't be shown again") : null);
 }
 
 const isWithdrawn = (comment: CommentFacts): Refusal => (comment.withdrawnAt ? conflict("Its author has withdrawn this comment") : null);
@@ -134,6 +135,7 @@ export function canDeactivateAccount(actor: Actor, target: { role: string }): Re
     (target.role === Role.ADMIN ? { status: 403, message: "Administrator accounts can't be changed here" } : null);
 }
 
-export function canReactivateAccount(actor: Actor, target: { role: string; deletedAt: Date | null }): Refusal {
-  return canDeactivateAccount(actor, target) ?? (target.deletedAt ? null : conflict("This account is already active"));
+/** Also while a closure is pending, which ends with it. Not once the person's data was erased. */
+export function canReactivateAccount(actor: Actor, target: { role: string; deletedAt: Date | null; anonymisedAt: Date | null }): Refusal {
+  return canDeactivateAccount(actor, target) ?? (target.anonymisedAt ? conflict("This account was permanently closed") : null) ?? (target.deletedAt ? null : conflict("This account is already active"));
 }

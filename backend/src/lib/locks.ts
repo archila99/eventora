@@ -11,7 +11,7 @@ import type { Role } from "../types.js";
  * Several rows of one kind are locked in id order. docs/AUTHORIZATION.md explains the lock modes.
  */
 
-type AccountRow = { id: string; role: string; password: string; deletedAt: Date | null; emailVerifiedAt: Date | null };
+type AccountRow = { id: string; role: string; password: string; deletedAt: Date | null; emailVerifiedAt: Date | null; closureDueAt: Date | null; anonymisedAt: Date | null };
 
 const toActor = (row: AccountRow): Actor =>
   ({ id: row.id, role: row.role as Role, active: !row.deletedAt, verified: !!row.emailVerifiedAt });
@@ -22,7 +22,7 @@ const toActor = (row: AccountRow): Actor =>
  */
 export async function lockUser(tx: Prisma.TransactionClient, userId: string): Promise<AccountRow | undefined> {
   const [user] = await tx.$queryRaw<AccountRow[]>`
-    SELECT id, role, password, "deletedAt", "emailVerifiedAt" FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`;
+    SELECT id, role, password, "deletedAt", "emailVerifiedAt", "closureDueAt", "anonymisedAt" FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`;
   return user;
 }
 
@@ -32,7 +32,7 @@ export async function lockUser(tx: Prisma.TransactionClient, userId: string): Pr
  */
 export async function lockActor(tx: Prisma.TransactionClient, userId: string): Promise<Actor> {
   const [user] = await tx.$queryRaw<AccountRow[]>`
-    SELECT id, role, password, "deletedAt", "emailVerifiedAt" FROM "User" WHERE id = ${userId} FOR SHARE`;
+    SELECT id, role, password, "deletedAt", "emailVerifiedAt", "closureDueAt", "anonymisedAt" FROM "User" WHERE id = ${userId} FOR SHARE`;
   return signedIn(user && toActor(user));
 }
 

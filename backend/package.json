@@ -13,6 +13,8 @@
     "db:migrate": "tsx src/cli/migrate.ts",
     "db:seed": "tsx scripts/seed-dev.ts",
     "admin:create": "tsx src/cli/createAdmin.ts",
+    "account:manage": "tsx src/cli/account.ts",
+    "retention:run": "tsx src/cli/maintain.ts",
     "email:test": "tsx src/cli/testEmail.ts",
     "db:studio": "prisma studio --schema db/inspection.prisma --hostname 127.0.0.1 --port 5556",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
