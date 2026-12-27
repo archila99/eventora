@@ -1,17 +1,22 @@
 /**
- * Closes an account for good, erases it at once, or finds and removes text that names somebody. For a trusted operator with
+ * Answers requests about personal data: closes or erases an account, saves a copy of what is stored, corrects a name or an email
+ * address, or finds and removes text that names somebody. For a trusted operator with
  * shell access, who also has to sign in as an administrator, so that the audit log says who decided:
  *   development: npm run account:manage      production: deploy/account.sh
  * Everything is typed into the terminal, because command lines are kept in the shell's history.
  */
-import { connectAsOwner, reportFailure } from "./asOwner.js";
+import { writeFileSync } from "fs";
+import path from "path";
+import { connectAsOwner, exportFolder, reportFailure } from "./asOwner.js";
 import { createPrompter, OperatorMessage } from "./terminalPrompt.js";
 
 const HELP = `What do you want to do?
   review   show what an account wrote, or every text that contains a phrase
   close    close an account for good: nobody can sign in, and its personal data is erased in 30 days
   erase    the same, but erase the personal data now, after a verified request
-  redact   remove the text of one comment or event`;
+  redact   remove the text of one comment or event
+  export   save a copy of everything stored about a person to a file, after a verified request
+  correct  change the name or email address of an account, after a verified request`;
 
 async function main() {
   if (process.argv.length > 2) throw new OperatorMessage("This command takes no arguments.");
@@ -23,6 +28,7 @@ async function main() {
   const { verifyPassword } = await import("../lib/password.js");
   const { RequestError } = await import("../lib/requestError.js");
   const { eraseAccount, redact, scheduleClosure, textOf } = await import("../services/closureService.js");
+  const { correctAccount, personalDataOf } = await import("../services/personalDataService.js");
   const ask = createPrompter(process.stdin, process.stdout);
   // Comments may contain control characters, which could rewrite what the terminal shows.
   const show = (text: string) => console.log(text.replace(/[\p{Cc}\p{Cf}]/gu, " "));
@@ -54,6 +60,24 @@ async function main() {
       if ((await ask("The text is removed for good. Type \"redact\" to continue: ")).trim() !== "redact") throw new OperatorMessage("Nothing was changed.");
       await redact(kind, id, admin.id);
       console.log("The text was removed.");
+    } else if (action === "export") {
+      const folder = exportFolder();
+      const account = await find(await ask("Account (email or ID): "));
+      const data = await personalDataOf(account.id, admin.id);
+      const name = `account-${account.id}-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}.json`;
+      // "wx" never overwrites a file or follows a link that is already there.
+      writeFileSync(path.join(folder, name), JSON.stringify(data, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+      console.log(`Saved ${name}. Read it before you send it: a moderator's reason may name somebody else.`);
+    } else if (action === "correct") {
+      const account = await find(await ask("Account (email or ID): "));
+      show(`${account.email}, ${account.name}, ${account.role}, ID ${account.id}`);
+      const field = (await ask("name or email: ")).trim();
+      if (field !== "name" && field !== "email") throw new OperatorMessage("Nothing was changed.");
+      const value = (await ask(`New ${field}: `)).trim();
+      if (field === "email") console.log("Every device is signed out. Continue only if the person has proved that they read the new mailbox.");
+      if ((await ask(`Type "correct ${account.email}" to continue: `)).trim() !== `correct ${account.email}`) throw new OperatorMessage("Nothing was changed.");
+      await correctAccount(account.id, admin.id, field, value);
+      console.log("Corrected.");
     } else if (action === "close" || action === "erase") {
       const account = await find(await ask("Account (email or ID): "));
       const events = await prisma.event.findMany({ where: { artistId: account.id, status: "APPROVED", startsAt: { gt: new Date() } }, select: { _count: { select: { tickets: { where: { status: "SOLD" } } } } } });

@@ -2,6 +2,7 @@
 
     type-answers.py admin          creates the first administrator
     type-answers.py erase EMAIL    erases an account
+    type-answers.py export EMAIL   saves a copy of what is stored about a person
 """
 import os
 import pty
@@ -13,8 +14,9 @@ if sys.argv[1] == "admin":
     answers = [(b"Email: ", admin), (b"Name: ", "Acceptance Admin"), (b"characters): ", password), (b"(hidden): ", password)]
 else:
     command = ["deploy/account.sh"]
-    answers = [(b"administrator email: ", admin), (b"(hidden): ", password), (b"Action: ", "erase"), (b"(email or ID): ", sys.argv[2]),
-               (b"(yes or no): ", "no"), (b"to continue: ", "erase " + sys.argv[2])]
+    answers = [(b"administrator email: ", admin), (b"(hidden): ", password), (b"Action: ", sys.argv[1]), (b"(email or ID): ", sys.argv[2])]
+    if sys.argv[1] == "erase":
+        answers += [(b"(yes or no): ", "no"), (b"to continue: ", "erase " + sys.argv[2])]
 pid, terminal = pty.fork()
 if pid == 0:
     os.execvp(command[0], command)

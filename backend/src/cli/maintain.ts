@@ -16,8 +16,8 @@ async function main() {
   const { applyRetention, reapplyErasures } = await import("../services/retentionService.js");
   try {
     if (option) {
-      const { accountsErased, closuresRestored, textsRedacted } = await reapplyErasures(await text(process.stdin));
-      console.log(`Repeated after the restore: ${accountsErased} accounts erased, ${closuresRestored} pending closures, ${textsRedacted} texts removed.`);
+      const { accountsErased, closuresRestored, textsRedacted, commentsWithdrawn } = await reapplyErasures(await text(process.stdin));
+      console.log(`Repeated after the restore: ${accountsErased} accounts erased, ${closuresRestored} pending closures, ${textsRedacted} texts removed, ${commentsWithdrawn} comments withdrawn.`);
     }
     const { accountsErased, commentsEmptied, auditRecordsDeleted, failed } = await applyRetention();
     console.log(`Retention: ${accountsErased} accounts erased, ${commentsEmptied} comment texts deleted, ${auditRecordsDeleted} audit records deleted, ${failed} failed.`);

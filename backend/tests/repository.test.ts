@@ -90,7 +90,7 @@ test('no HTTP code can reach administrator provisioning', () => {
   assert.deepEqual(importers, ['backend/src/cli/createAdmin.ts']);
 });
 
-test('only operator commands can erase an account or delete records', () => {
-  const importers = files.filter(f => f.startsWith('backend/src/') && /from "[^"]*(closureService|retentionService|asOwner)\.js"|import\("[^"]*(closureService|retentionService|asOwner)\.js"\)/.test(text(f)));
+test('only operator commands can erase an account, delete records or hand out personal data', () => {
+  const importers = files.filter(f => f.startsWith('backend/src/') && /from "[^"]*(closureService|retentionService|personalDataService|asOwner)\.js"|import\("[^"]*(closureService|retentionService|personalDataService|asOwner)\.js"\)/.test(text(f)));
   assert.deepEqual(importers.sort(), ['backend/src/cli/account.ts', 'backend/src/cli/maintain.ts', 'backend/src/services/retentionService.ts']);
 });

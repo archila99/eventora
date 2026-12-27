@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."
 result=0
 docker compose run --rm -T maintenance || result=$?
 deploy/erasures.sh
+# Copies that deploy/account.sh made for people who asked for their data.
+exports=${EVENTORA_EXPORT_DIR:-/var/lib/eventora/exports}
+if [[ -d "$exports" ]]; then find "$exports" -maxdepth 1 -type f -name 'account-*.json' -mtime +6 -delete; fi
 
 # Docker limits its logs by size, not by age, and deletes them only together with their container. So a container is replaced
 # before its oldest line is 30 days old. Its last week is saved, and deleted before that is 30 days old too.

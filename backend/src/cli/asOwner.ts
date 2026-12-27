@@ -19,3 +19,10 @@ export function reportFailure(error: unknown, what: string): void {
   console.error(known ? (error as Error).message : `${what} (${(error as Error)?.name ?? "unknown error"}${typeof code === "string" ? ` ${code}` : ""}).`);
   process.exitCode = 1;
 }
+
+/** Where `account.ts` saves copies of personal data. Set by deploy/account.sh, so that they land in a folder only the operator can read. */
+export function exportFolder(): string {
+  const folder = process.env.ACCOUNT_EXPORT_DIR;
+  if (!folder) throw new OperatorMessage("Set ACCOUNT_EXPORT_DIR to the folder for the copy. deploy/account.sh does it by itself.");
+  return folder;
+}

@@ -55,21 +55,22 @@ export async function applyRetention(): Promise<{ accountsErased: number; commen
   return { accountsErased, commentsEmptied, auditRecordsDeleted, failed };
 }
 
-const LINE = /^(erased|closing|comment|event) ([a-z0-9-]{1,64}) (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)( comments)?$/i;
+const LINE = /^(erased|closing|comment|event|withdrawn) ([a-z0-9-]{1,64}) (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)( comments)?$/i;
 
 /**
  * Repeats on a restored database what happened after its backup was made. `record` comes from deploy/erasures.sh, one line each:
  *   erased USER_ID TIME [comments]     closing USER_ID DUE     comment ID TIME     event ID TIME
+ *   withdrawn COMMENT_ID TIME
  * Refuses a damaged record before it changes anything, and stops at the first failure: the site must stay closed then.
  * People and texts that the backup doesn't contain need nothing.
  */
-export async function reapplyErasures(record: string): Promise<{ accountsErased: number; closuresRestored: number; textsRedacted: number }> {
+export async function reapplyErasures(record: string): Promise<{ accountsErased: number; closuresRestored: number; textsRedacted: number; commentsWithdrawn: number }> {
   const lines = record.split("\n").map((line) => line.trim()).filter(Boolean).map((line, i) => {
     const match = LINE.exec(line);
     if (!match || (match[4] && match[1] !== "erased")) throw new Error(`The erasure record is damaged at line ${i + 1}`);
     return { kind: match[1], id: match[2], time: new Date(match[3]), removeComments: !!match[4] };
   });
-  const result = { accountsErased: 0, closuresRestored: 0, textsRedacted: 0 };
+  const result = { accountsErased: 0, closuresRestored: 0, textsRedacted: 0, commentsWithdrawn: 0 };
   for (const { kind, id, time, removeComments } of lines) {
     try {
       if (kind === "erased") result.accountsErased += Number((await eraseAccount(id, null, { removeComments })).changed);
@@ -81,6 +82,9 @@ export async function reapplyErasures(record: string): Promise<{ accountsErased:
         await prisma.session.deleteMany({ where: { userId: id } });
         if (restored) await prisma.event.updateMany({ where: { artistId: id, startsAt: { gt: new Date() }, accountRestrictedAt: null }, data: { accountRestrictedAt: new Date() } });
         result.closuresRestored += restored;
+      } else if (kind === "withdrawn") {
+        // With its old time, so that the 90 days until its text is deleted don't start again.
+        result.commentsWithdrawn += await prisma.$executeRaw`UPDATE "EventComment" SET "withdrawnAt" = ${utc(time)} WHERE id = ${id} AND "withdrawnAt" IS NULL`;
       } else { await redact(kind as "comment" | "event", id, null); result.textsRedacted++; }
     } catch (error) {
       if (!(error instanceof RequestError && error.status === 404)) throw error;
