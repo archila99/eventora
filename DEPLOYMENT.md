@@ -133,6 +133,7 @@ bases. These points are still open, and the project can't decide them:
 
 - **Transfers and agreements.** Which safeguards and contracts apply with OVHcloud, Resend and Cloudflare for Canada, the United States and elsewhere. The notice says that this is being confirmed. Replace that sentence once it is.
 - **The legal bases.** Contract, legitimate interests and legal obligation are proposals. For legitimate interests, write down why they outweigh the interests of the users.
+- **Accounts from before the terms.** They never confirmed their age or accepted the terms. Decide whether to ask their owners or to close them.
 - **Unused accounts.** Whether 24 months without use should end in closing. Until then a person reviews them, and nothing happens automatically.
 - **Law and liability.** The terms name no governing law and exclude no liability.
 - **The ICO's data protection fee,** and whether it applies.
