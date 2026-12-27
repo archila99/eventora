@@ -5,6 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 backups=${EVENTORA_BACKUP_DIR:-/var/backups/eventora}
+encrypted=${EVENTORA_ENCRYPTED_DIR:-/var/backups/eventora-encrypted}
 site=${EVENTORA_SITE-https://eventora.alibekkerimov.dev}
 since=${EVENTORA_CHECK_SINCE:-15m}
 failed=0
@@ -40,4 +41,19 @@ fi
 # One a day, plus two hours of tolerance.
 recent=$(find "$backups" -maxdepth 1 -name 'eventora-*.dump' -mmin -1560 2> /dev/null | sort | tail -n 1)
 if [[ "$recent" ]]; then ok "latest backup $(basename "$recent")"; else bad "no backup from the last 26 hours in $backups"; fi
+if [[ -s "${EVENTORA_ENV_DIR:-/etc/eventora}/backup-recipient.txt" ]]; then
+  if [[ "$(find "$encrypted" -maxdepth 1 -name 'eventora-*.dump.age' -mmin -1560 2> /dev/null)" ]]; then ok "encrypted copy ready to be fetched"; else bad "no encrypted copy from the last 26 hours in $encrypted"; fi
+else echo "note  no encrypted copies are made yet. See deploy/RUNBOOK.md"; fi
+
+# The nightly maintenance has two days of tolerance. Counts only.
+overdue=$(docker compose exec -T db psql -X -q -A -t -U postgres -d eventora -c "SELECT
+  (SELECT count(*) FROM \"User\" WHERE \"closureDueAt\" < now() AT TIME ZONE 'UTC' - interval '2 days')
+  + (SELECT count(*) FROM \"EventComment\" WHERE content <> '' AND least(\"withdrawnAt\", \"hiddenAt\") < now() AT TIME ZONE 'UTC' - interval '92 days')
+  + (SELECT count(*) FROM \"AuditLog\" WHERE \"createdAt\" < now() AT TIME ZONE 'UTC' - interval '12 months 2 days')" < /dev/null 2> /dev/null)
+if [[ "$overdue" == 0 ]]; then ok "retention periods are applied"; else bad "retention is behind (${overdue:-unknown} records). See: journalctl -u eventora-retention"; fi
+# restore.sh keeps the replaced database. It holds personal data too, so it may not stay longer than a backup.
+limit=$(( $(date +%s) - 30 * 86400 ))
+limit=$(date -u -d "@$limit" +%Y%m%d 2> /dev/null || date -u -r "$limit" +%Y%m%d)
+old=$(docker compose exec -T db psql -X -q -A -t -U postgres -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'eventora\_before\_%' AND substr(datname, 17, 8) < '$limit'" < /dev/null 2> /dev/null)
+[[ -z "$old" ]] || bad "a replaced database is older than 30 days: $old"
 exit "$failed"

@@ -53,9 +53,9 @@ jobs:
         # Each part gets a server of its own. Together they are every suite in backend/scripts/run-db-tests.mjs.
         include:
           - { name: booking and access, suites: concurrency admin database auth }
-          - { name: rules and moderation, suites: authorization lifecycle moderation accounts integrity }
+          - { name: rules and moderation, suites: authorization lifecycle moderation accounts integrity retention }
           - { name: lists and search, suites: permissions paging scale search slots }
-          - { name: failures and sign-up, suites: resilience upgrade signup password }
+          - { name: failures and sign-up, suites: resilience upgrade signup password botcheck }
           - { name: browser, suites: browser }
     services:
       postgres:
@@ -84,4 +84,5 @@ jobs:
       - *checkout
       - *node
       - run: npm ci --ignore-scripts
+      - run: sudo apt-get update -q && sudo apt-get install -yq age
       - run: deploy/test/acceptance.sh linux/amd64

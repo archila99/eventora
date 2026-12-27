@@ -3,7 +3,7 @@
 #   deploy/test/acceptance.sh                     this computer's own architecture
 #   deploy/test/acceptance.sh linux/amd64         the server's architecture, emulated if necessary
 # Uses its own containers, volume, settings and made-up secrets. Sends no email, and reads no local settings.
-# Needs Docker, Google Chrome, Python 3 and `npm ci` in the repository root.
+# Needs Docker, Google Chrome, Python 3, age, rsync and `npm ci` in the repository root.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ $# -gt 0 ]] && export DOCKER_DEFAULT_PLATFORM=$1
@@ -17,6 +17,7 @@ export ACCEPTANCE_DIR ACCEPTANCE_PASSWORD ACCEPTANCE_ADMIN=admin@example.invalid
 export ACCEPTANCE_HTTPS_PORT=$((base + 1)) ACCEPTANCE_HTTP_PORT=$((base + 2)) ACCEPTANCE_MAIL_PORT=$((base + 3)) EVENTORA_PORT=$((base + 4))
 export COMPOSE_PROJECT_NAME=eventora-acceptance-$arch COMPOSE_FILE=compose.yaml:deploy/test/compose.yaml
 export EVENTORA_VERSION=acceptance-$arch EVENTORA_ENV_DIR=$ACCEPTANCE_DIR/env EVENTORA_BACKUP_DIR=$ACCEPTANCE_DIR/backups EVENTORA_SITE=
+export EVENTORA_ENCRYPTED_DIR=$ACCEPTANCE_DIR/encrypted EVENTORA_ERASURES=$ACCEPTANCE_DIR/record/erasures.txt EVENTORA_LOG_DIR=$ACCEPTANCE_DIR/logs EVENTORA_COPIES_DIR=$ACCEPTANCE_DIR/mac
 
 step() { printf '%3ss  %s\n' "$SECONDS" "$*"; }
 # Docker's progress is only worth reading after a failure.
@@ -37,11 +38,13 @@ summary() { docker compose exec -T db psql -X -q -A -t -U postgres -d eventora <
 healthy() { for _ in $(seq 120); do [[ $(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -aq app)") == healthy ]] && return; sleep 0.5; done; fail "the application is not healthy"; }
 
 step "settings, certificate and image"
-echo "re_acceptance_$(openssl rand -hex 12)" | deploy/create-env.sh
-if printf 're_%020d\n' 0 | deploy/create-env.sh 2> /dev/null; then fail "create-env.sh overwrote existing settings"; fi
+answers() { printf '%s\n' "re_acceptance_$(openssl rand -hex 12)" "$1$(openssl rand -hex 11)" "$1$(openssl rand -hex 16)" privacy@acceptance.test; }
+if answers 1y | deploy/create-env.sh 2> /dev/null; then fail "create-env.sh accepted wrong Turnstile keys"; fi
+answers 0x | deploy/create-env.sh
+if answers 0x | deploy/create-env.sh 2> /dev/null; then fail "create-env.sh overwrote existing settings"; fi
 mkdir -p "$ACCEPTANCE_DIR/tls" "$ACCEPTANCE_DIR/letsencrypt/live/eventora.alibekkerimov.dev"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=eventora-acceptance -keyout "$ACCEPTANCE_DIR/tls/key.pem" -out "$ACCEPTANCE_DIR/tls/cert.pem" \
-  -addext 'subjectAltName=DNS:eventora.alibekkerimov.dev,DNS:api.resend.com,DNS:api.pwnedpasswords.com' 2> /dev/null
+  -addext 'subjectAltName=DNS:eventora.alibekkerimov.dev,DNS:api.resend.com,DNS:api.pwnedpasswords.com,DNS:challenges.cloudflare.com' 2> /dev/null
 cp "$ACCEPTANCE_DIR/tls/cert.pem" "$ACCEPTANCE_DIR/letsencrypt/live/eventora.alibekkerimov.dev/fullchain.pem"
 cp "$ACCEPTANCE_DIR/tls/key.pem" "$ACCEPTANCE_DIR/letsencrypt/live/eventora.alibekkerimov.dev/privkey.pem"
 echo 'ssl_protocols TLSv1.2 TLSv1.3;' > "$ACCEPTANCE_DIR/letsencrypt/options-ssl-nginx.conf"
@@ -59,6 +62,10 @@ step "a new database, and no application before its migrations"
 quiet docker compose up -d --wait db
 if output=$(docker compose run --rm --no-deps -T app 2>&1); then fail "the application started without tables"; fi
 grep -q 'apply the migrations first' <<< "$output" || fail "unexpected reason: $output"
+for setting in TURNSTILE_SITE_KEY= TURNSTILE_SECRET_KEY= "TURNSTILE_SECRET_KEY=1x$(printf '%031d' 0)AA" PRIVACY_CONTACT_EMAIL=; do
+  if output=$(docker compose run --rm --no-deps -T -e "$setting" app 2>&1); then fail "the application started with ${setting%%=*} wrong"; fi
+  grep -q "${setting%%=*} \(is required in production\|must not be one of Cloudflare's test keys\)" <<< "$output" || fail "unexpected reason: $output"
+done
 
 step "migrations, then the application"
 quiet docker compose up -d
@@ -78,9 +85,9 @@ for refused in 'CREATE TABLE x (id int)' 'DROP TABLE "User"' 'ALTER TABLE "User"
 done
 
 step "the first administrator, once"
-python3 deploy/test/create-admin.py > "$ACCEPTANCE_DIR/admin.log" || { cat "$ACCEPTANCE_DIR/admin.log"; fail "createAdmin"; }
+python3 deploy/test/type-answers.py admin > "$ACCEPTANCE_DIR/admin.log" || { cat "$ACCEPTANCE_DIR/admin.log"; fail "createAdmin"; }
 if grep -q "$ACCEPTANCE_PASSWORD" "$ACCEPTANCE_DIR/admin.log"; then fail "the password was shown"; fi
-if python3 deploy/test/create-admin.py > /dev/null; then fail "a second first administrator was created"; fi
+if python3 deploy/test/type-answers.py admin > /dev/null; then fail "a second first administrator was created"; fi
 
 step "journeys in a browser through Nginx"
 docker compose exec -T nginx nginx -t 2> /dev/null || fail "Nginx refuses the configuration"
@@ -98,7 +105,13 @@ signup() { curl -sk -w ' %{http_code}' -H 'Content-Type: application/json' -H 'O
 [[ $(signup -d '{}') == *'not open yet'*503 ]] || fail "sign-up is still open"
 [[ $(signup) == *pending*200 ]] || fail "the sign-up page no longer works"
 
-step "backup, and its restore in a separate server"
+step "retention on a new site finds nothing, and the application can't do it itself"
+[[ $(deploy/retention.sh) == 'Retention: 0 accounts erased, 0 comment texts deleted, 0 audit records deleted, 0 failed.' ]] || fail "retention.sh"
+if docker compose exec -T app node dist/cli/maintain.js > /dev/null 2>&1; then fail "the application's container can run the maintenance"; fi
+
+step "backup, its restore in a separate server, and an encrypted copy on another computer"
+age-keygen -o "$ACCEPTANCE_DIR/private.txt" 2> /dev/null; age-keygen -o "$ACCEPTANCE_DIR/other.txt" 2> /dev/null
+age-keygen -y "$ACCEPTANCE_DIR/private.txt" > "$EVENTORA_ENV_DIR/backup-recipient.txt"
 deploy/backup.sh
 restored=$(deploy/restore-check.sh) || fail "restore-check.sh"
 diff <(echo "$before") <(echo "$restored") || fail "the restored copy differs"
@@ -106,6 +119,13 @@ backup=$(find "$EVENTORA_BACKUP_DIR" -name '*.dump')
 [[ $(find "$EVENTORA_BACKUP_DIR" -name '*.dump' -perm 600) == "$backup" ]] || fail "others can read the backup"
 mkdir "$ACCEPTANCE_DIR/broken"; head -c 20000 "$backup" > "$ACCEPTANCE_DIR/broken/$(basename "$backup")"; cp "$backup.sha256" "$ACCEPTANCE_DIR/broken/"
 if deploy/restore-check.sh "$ACCEPTANCE_DIR/broken/$(basename "$backup")" 2> /dev/null; then fail "a damaged backup passed"; fi
+deploy/fetch-backups.sh "$EVENTORA_ENCRYPTED_DIR"
+copy=$EVENTORA_COPIES_DIR/$(basename "$backup")
+if grep -q PGDMP "$copy.age"; then fail "the copy is not encrypted"; fi
+if age --decrypt --identity "$ACCEPTANCE_DIR/other.txt" "$copy.age" > /dev/null 2>&1; then fail "another key opens the copy"; fi
+age --decrypt --identity "$ACCEPTANCE_DIR/private.txt" --output "$copy" "$copy.age"
+cmp "$backup" "$copy" || fail "the decrypted copy differs"
+age --decrypt --identity "$ACCEPTANCE_DIR/private.txt" "$EVENTORA_COPIES_DIR/erasures.txt.age" | cmp - "$EVENTORA_ERASURES" || fail "the copied erasure record differs"
 
 step "orderly stop, automatic restart, and data that outlives its containers"
 docker compose exec -T app node -e 'process.kill(1, "SIGTERM")'
@@ -119,11 +139,40 @@ quiet docker compose up -d app
 healthy
 diff <(echo "$before") <(summary) || fail "data changed when the containers were replaced"
 
-step "recovery: replacing the database with the backup"
-sql postgres 'DELETE FROM "Ticket"'
-echo restore | deploy/restore.sh "$backup" > /dev/null 2>&1 || fail "restore.sh"
+step "logs: no personal data, and old ones go with their container"
+if sql postgres 'INSERT INTO "User" (id, email, password, name, role, "updatedAt") SELECT '"'x'"', email, password, name, role, now() FROM "User"' 2> /dev/null; then fail "two accounts share an address"; fi
+if grep -Eq 'DETAIL|@example.invalid|scrypt|0x[0-9a-f]{20}|re_acceptance' <<< "$(docker compose logs db app)"; then fail "the logs hold personal data or secrets"; fi
+first=$(docker compose ps -q app)
+EVENTORA_LOG_DAYS=0 quiet deploy/retention.sh
 healthy
-diff <(echo "$before" | grep -v 'Session\|PasswordResetToken\|SignupChallenge') <(summary | grep -v 'Session\|PasswordResetToken\|SignupChallenge') || fail "the recovered database differs"
+[[ $(docker compose ps -q app) != "$first" && $(find "$EVENTORA_LOG_DIR" -name 'eventora-*.log' -perm 600 | wc -l | tr -d ' ') == 2 ]] || fail "the containers were not replaced"
+
+step "erasing a customer after the backup was made"
+person=$(sql postgres "SELECT id FROM \"User\" WHERE role = 'USER'"); email=$(sql postgres "SELECT email FROM \"User\" WHERE id = '$person'")
+python3 deploy/test/type-answers.py erase "$email" > "$ACCEPTANCE_DIR/erase.log" || { cat "$ACCEPTANCE_DIR/erase.log"; fail "account.sh"; }
+if grep -q "$ACCEPTANCE_PASSWORD" "$ACCEPTANCE_DIR/erase.log"; then fail "the password was shown"; fi
+erased() { [[ $(sql postgres "SELECT count(*) FILTER (WHERE email = '$email' OR details LIKE '%$email%') || ' ' || count(DISTINCT u.id) FILTER (WHERE u.id = '$person' AND name = 'Deleted account') FROM \"User\" u LEFT JOIN \"AuditLog\" a ON a.\"userId\" = u.id") == '0 1' \
+  && $(sql postgres "SELECT count(*) FROM \"Ticket\" WHERE \"userId\" = '$person' AND status = 'SOLD'") == 2 ]]; }
+erased || fail "the account was not erased"
+grep -q "^erased $person 20" "$EVENTORA_ERASURES" || fail "no erasure record"
+if grep -q "$email" "$EVENTORA_ERASURES"; then fail "the erasure record names somebody"; fi
+
+step "recovery from the older copy, where the customer still exists"
+ending() { grep -v 'Session\|PasswordResetToken\|SignupChallenge\|AuditLog'; }
+sql postgres 'DELETE FROM "Ticket"'
+mv "$EVENTORA_ERASURES" "$ACCEPTANCE_DIR/record/good"
+if echo restore | deploy/restore.sh "$copy" > /dev/null 2>&1; then fail "a missing erasure record was accepted"; fi
+cp "$ACCEPTANCE_DIR/record/good" "$EVENTORA_ERASURES"; echo 'erased by accident' >> "$EVENTORA_ERASURES"
+if echo restore | deploy/restore.sh "$copy" > "$ACCEPTANCE_DIR/restore.log" 2>&1; then fail "a damaged erasure record was accepted"; fi
+grep -q 'record is damaged at line' "$ACCEPTANCE_DIR/restore.log" || { cat "$ACCEPTANCE_DIR/restore.log"; fail "unexpected reason"; }
+if curl -fs -o /dev/null "http://127.0.0.1:$EVENTORA_PORT/api/health"; then fail "the site opened although erasures were missing"; fi
+cp "$ACCEPTANCE_DIR/record/good" "$EVENTORA_ERASURES"
+echo restore | deploy/restore.sh "$copy" > "$ACCEPTANCE_DIR/restore.log" 2>&1 || { cat "$ACCEPTANCE_DIR/restore.log"; fail "restore.sh"; }
+healthy
+erased || fail "the restore brought the erased customer back"
+[[ $(sql postgres 'SELECT count(*) FROM "Session"') == 0 ]] || fail "old sessions work again"
+diff <(echo "$before" | ending) <(summary | ending) || fail "the recovered database differs"
+deploy/backup.sh > /dev/null
 
 step "health check"
 deploy/check.sh || fail "check.sh reports a problem"

@@ -1,0 +1,11 @@
+[Unit]
+Description=Eventora retention periods every night, before the backup
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=10min
+# Catches up after the server was off.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
