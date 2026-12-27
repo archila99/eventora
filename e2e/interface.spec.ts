@@ -15,7 +15,8 @@ const settled = async (page: Page) => {
 
 for (const role of ["VISITOR", "USER", "ARTIST", "ADMIN"] as const) {
   test(`${role.toLowerCase()} pages fit every width and pass the automatic accessibility checks, by day and by night`, async ({ page, newAccount, newEvent }, info) => {
-    test.setTimeout(60_000);
+    // Administrators have the most pages, and a slow CI machine needs over a minute for them.
+    test.setTimeout(role === "ADMIN" ? 120_000 : 60_000);
     const event = await newEvent();
     if (role !== "VISITOR") await logIn(page, role === "ARTIST" ? event.artist : await newAccount(role));
     const titles = new Set<string>();
