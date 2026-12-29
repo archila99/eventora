@@ -40,7 +40,7 @@ COPY backend/prisma prisma
 RUN npm ci --omit=dev --no-audit --no-fund && npx prisma generate && npm cache clean --force
 COPY --from=backend /app/backend/dist dist
 COPY --from=frontend /app/frontend/dist public
-# The server expects this folder. It stays empty, because uploads are off.
+# The server expects this folder. It stays empty: uploaded photos are in the database.
 RUN mkdir uploads
 
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3001 CHECKPOINT_DISABLE=1 PRISMA_HIDE_UPDATE_MESSAGE=1

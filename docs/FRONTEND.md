@@ -77,7 +77,7 @@ The target is WCAG 2.2 AA. This has **not** been formally assessed, and no scree
 | [DM Sans](https://github.com/googlefonts/dm-fonts) | SIL Open Font License 1.1. Served by Eventora itself through `@fontsource-variable/dm-sans` |
 | [Lucide](https://lucide.dev) icons | ISC License |
 
-Each event image exists as JPEG and as WebP in two sizes. Artists choose one of the six; uploads are not accepted. An image that can't be
+Each event image exists as JPEG and as WebP in two sizes. Artists choose one of the six or upload a photo, which the browser first makes smaller. An image that can't be
 loaded is replaced by a neutral drawing. The API stores the JPEG address, so keep the file names.
 
 The browser's storage holds the theme, only after somebody chose one, and the time of the last sign-in or sign-out, which tells other tabs. An administrator's search is kept in the browser's history entry, not in the address.

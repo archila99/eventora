@@ -1,6 +1,6 @@
 import { asyncHandler } from "../lib/asyncHandler.js";
 import type { Prisma } from "@prisma/client";
-import { Router } from "express";
+import { raw, Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { paging, sameList } from "../lib/paging.js";
@@ -8,11 +8,12 @@ import { matching, searchWords } from "../lib/search.js";
 import { characters, problem } from "../lib/validation.js";
 import { authMiddleware, optionalAuth, requireRole, viewer, type AuthRequest } from "../middleware/auth.js";
 import { isCalendarDate } from "../lib/eventTime.js";
-import { UPLOADS } from "../lib/storage.js";
+import { PHOTOS, UPLOADS } from "../lib/storage.js";
 import { Role } from "../types.js";
 import { commentsFor, createComment, withdrawComment } from "../services/commentService.js";
 import { cancelEvent } from "../services/bookingService.js";
 import { editEvent, publishEvent } from "../services/eventService.js";
+import { MAX_PHOTO_BYTES, PHOTO_TYPES, savePhoto } from "../services/photoService.js";
 import { artistEvents, eventFor, mayView, publicEvents } from "../services/eventView.js";
 import { COMMENTS_PER_PAGE, EVENTS_PER_PAGE, MAX_COMMENT_LENGTH, MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE, RECORDS_PER_PAGE } from "../constants.js";
 import { parseReason } from "../lib/reason.js";
@@ -67,9 +68,13 @@ eventsRouter.get("/", asyncHandler(async (req, res) => {
   return res.json(await prisma.$transaction((tx) => publicEvents(tx, when, where, page, of), snapshot));
 }));
 
-/** Uploaded images of older events. They follow the same rule as the event itself. */
+/** Uploaded images. They follow the same rule as the event itself. */
 eventsRouter.get("/:id/image", optionalAuth, asyncHandler(async (req: AuthRequest, res) => {
   const event = await mayView(viewer(req), req.params.id) && await prisma.event.findUnique({ where: { id: req.params.id }, select: { imageUrl: true } });
+  if (event && event.imageUrl?.startsWith(PHOTOS)) {
+    const photo = await prisma.eventPhoto.findUnique({ where: { eventId: req.params.id }, select: { data: true } });
+    return photo ? res.type("image/webp").send(photo.data) : res.status(404).end();
+  }
   if (!event || !event.imageUrl?.startsWith(UPLOADS)) return res.status(404).end();
   // sendFile refuses names that lead outside the folder.
   return res.sendFile(event.imageUrl.slice(UPLOADS.length), { root: req.app.locals.uploadsDir }, (err) => { if (err && !res.headersSent) res.status(404).end(); });
@@ -105,6 +110,12 @@ eventsRouter.post("/", artist, asyncHandler(async (req: AuthRequest, res) => {
   const parsed = createEventSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: problem(parsed.error) });
   return res.status(201).json(await publishEvent(req.user!.userId, parsed.data));
+}));
+
+/** The body is the picture itself. It is read only after the checks for who is sending it. */
+eventsRouter.post("/photos", artist, raw({ type: PHOTO_TYPES, limit: MAX_PHOTO_BYTES, inflate: false }), asyncHandler(async (req: AuthRequest, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "Choose a JPEG, PNG or WebP picture." });
+  return res.status(201).json(await savePhoto(req.user!.userId, req.body));
 }));
 
 eventsRouter.patch("/:id", artist, asyncHandler(async (req: AuthRequest, res) => {

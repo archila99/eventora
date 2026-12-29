@@ -64,6 +64,12 @@ export async function send(user: { id: string } | null, method: string, path: st
   try { return { status: response.status, body: JSON.parse(text) }; } catch { return { status: response.status, body: text }; }
 }
 
+/** Sends a file as it is, or gets one. */
+export const sendFile = async (user: { id: string } | null, path: string, file?: Buffer, type = '', headers: Record<string, string> = {}) => fetch(base + path, {
+  method: file ? 'POST' : 'GET', headers: { origin: ORIGIN, cookie: (user && cookies.get(user.id)) ?? '', ...(file && { 'Content-Type': type }), ...headers },
+  body: file && new Uint8Array(file), signal: AbortSignal.timeout(15000),
+});
+
 /** The header with which administrators search, so that the text stays out of the address. */
 export const searching = (text: string) => ({ 'X-Search': encodeURIComponent(text) });
 

@@ -142,7 +142,7 @@ account. The [bot check](AUTHENTICATION.md#bot-check) makes many accounts expens
 
 Every transaction locks in this order and never goes back:
 
-`User → Event → Reservation → Ticket → Location → TimeSlot → EventComment`
+`User → Event → Reservation → Ticket → Location → TimeSlot → EventComment → EventPhoto`
 
 Several rows of one kind are locked in ID order.
 

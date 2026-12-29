@@ -34,10 +34,10 @@ focuses on transactional booking, database integrity, secure sign-in and role-ba
 |---|---|
 | Visitors | Search events by title, description, artist, venue and date; see availability, read comments, register |
 | Attendees | Reserve one or two tickets per event, held for 10 minutes; confirm a simulated purchase; view reservations, tickets and simulated refunds; comment, reply and withdraw comments |
-| Artists | Create events in a form that searches venues and offers free times, published without prior approval; edit the text and image; cancel; see ticket totals; comment and reply |
+| Artists | Create events in a form that searches venues and offers free times, published without prior approval, with a photo of their own or a bundled image; edit the text and image; cancel; see ticket totals; comment and reply |
 | Administrators | Search accounts, events, reservations and purchases; manage venues and time slots; change capacity; cancel events; hide and restore events and comments; refund tickets; deactivate and reactivate accounts; read the audit log; close or erase an account from the server |
 
-**Not available yet:** ticket prices, real payments or refunds, image uploads, and moving a published event to another date or venue.
+**Not available yet:** ticket prices, real payments or refunds, and moving a published event to another date or venue.
 
 ## Technology
 

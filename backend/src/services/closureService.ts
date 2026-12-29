@@ -7,6 +7,7 @@ import { prisma } from "../lib/prisma.js";
 import { RequestError } from "../lib/requestError.js";
 import { Role } from "../types.js";
 import { cancelLocked } from "./bookingService.js";
+import { deletePhotos } from "./photoService.js";
 import { lockEventsOf, suspend } from "./userService.js";
 
 /*
@@ -77,6 +78,8 @@ export async function eraseAccount(userId: string, adminId: string | null, { rem
       email: ERASED.email(userId), name: ERASED.name, password: ERASED.password, emailVerifiedAt: null, closureDueAt: null, anonymisedAt: now,
     } });
 
+    // A photo can show the person, and unlike text nobody can search it.
+    await deletePhotos(tx, { artistId: userId });
     // Text that nobody can see needs no waiting period here. A moderator's reason may describe the person.
     await tx.eventComment.updateMany({ where: { userId, hiddenAt: { not: null } }, data: { hiddenReason: REMOVED } });
     if (removeComments) await tx.eventComment.updateMany({ where: { userId, withdrawnAt: null }, data: { withdrawnAt: now } });
@@ -121,6 +124,7 @@ export async function redact(kind: Text["kind"], id: string, adminId: string | n
       const [event] = await tx.$queryRaw<Array<{ cancellationReason: string | null; hiddenReason: string | null }>>`
         SELECT "cancellationReason", "hiddenReason" FROM "Event" WHERE id = ${id} FOR UPDATE`;
       if (!event) throw new RequestError(404, "Event not found");
+      await deletePhotos(tx, { eventId: id });
       await tx.event.update({ where: { id }, data: { title: "Untitled event", description: null, cancellationReason: event.cancellationReason && REMOVED, hiddenReason: event.hiddenReason && REMOVED } });
     } else {
       const [comment] = await tx.$queryRaw<Array<{ withdrawnAt: Date | null; hiddenReason: string | null }>>`

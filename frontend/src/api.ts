@@ -239,6 +239,8 @@ export const events = {
     description?: string;
     imageUrl?: string;
   }) => api<EventItem>("/events", { method: "POST", body: JSON.stringify(body) }),
+  /** Keeps the photo for a day. The address it returns can be used for one event. */
+  uploadPhoto: (photo: Blob) => api<{ imageUrl: string }>("/events/photos", { method: "POST", body: photo, headers: { "Content-Type": photo.type } }),
   edit: (id: string, body: { title?: string; description?: string; imageUrl?: string }) =>
     api<EventItem>("/events/" + id, { method: "PATCH", body: JSON.stringify(body) }),
   cancel: (id: string, reason: string) => api<{ message: string }>("/events/" + id + "/cancel", { method: "POST", body: JSON.stringify({ reason }) }),

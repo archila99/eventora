@@ -11,6 +11,8 @@ export async function cleanupAuth(now = new Date()): Promise<void> {
   await prisma.passwordResetToken.deleteMany({ where: { expiresAt: { lte: now } } });
   await prisma.authThrottle.deleteMany({ where: { expiresAt: { lte: now } } });
   await deleteExpiredSessions(now);
+  // Photos of forms that were never sent.
+  await prisma.eventPhoto.deleteMany({ where: { eventId: null, createdAt: { lte: new Date(now.getTime() - 24 * 60 * 60 * 1000) } } });
 }
 
 export const startAuthCleanupJob = () => repeat("cleanupAuth", INTERVAL_MS, () => cleanupAuth());

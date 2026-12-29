@@ -414,6 +414,18 @@ sudo deploy/check.sh
 
 The site is away for a few seconds. If a migration fails, the new version does not start and the site stays down: roll back.
 
+The version with photo uploads also needs its Nginx block. Copy `location = /api/events/photos { … }` from `deploy/nginx/eventora.conf` into the
+installed file, then run `sudo nginx -t && sudo systemctl reload nginx`.
+
+## Demonstration events
+
+```bash
+sudo docker compose exec app node dist/cli/seedDemo.js --confirm demo
+```
+
+Adds fictional venues, artists and upcoming events, and changes nothing that exists. Run it again when the events are over. Nobody can sign in
+as these artists. To remove an event, cancel or hide it as the administrator.
+
 ## Requests about personal data
 
 `sudo deploy/account.sh` handles them. You sign in with your administrator account, then choose:

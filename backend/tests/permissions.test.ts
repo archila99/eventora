@@ -63,6 +63,7 @@ const ROWS: Row[] = [
   ['GET /events/:id', everyone(200), w => `/events/${w.id}`], ['GET /events/:id/comments', everyone(200), w => `/events/${w.id}/comments`],
   ['GET /events/:id', [404, 404, 404, 200, 404, 200, 404], w => `/events/${w.hiddenEvent.id}`, undefined, 'hidden'],
   ['GET /events/:id/comments', [404, 404, 404, 200, 404, 200, 404], w => `/events/${w.hiddenEvent.id}/comments`, undefined, 'hidden'],
+  ['POST /events/photos', [401, 403, 403, 400, 400, 403, 401], undefined, undefined, 'no picture; see photos.test.ts'],
   ['GET /events/:id/image', everyone(404), w => `/events/${w.id}/image`, undefined, 'none uploaded; see moderation.test.ts'],
   ['POST /events', [401, 403, 403, 201, 201, 403, 401], undefined, w => ({ locationId: w.rival.location.id, timeSlotId: w.f.slot.id, date: w.f.freeDate(5), capacity: 5, imageUrl: '/images/city-1.jpg' })],
   ['PATCH /events/:id', onlyOwner, w => `/events/${w.id}`, () => ({ title: 'Changed' })], ['PATCH /events/:id', [401, 403, 403, 200, 404, 403, 401], w => `/events/${w.hiddenEvent.id}`, () => ({ title: 'Changed' }), 'hidden'],

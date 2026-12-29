@@ -14,6 +14,8 @@ export const RUNTIME_PRIVILEGES: Record<string, string> = {
   Location: "SELECT, INSERT, UPDATE",
   TimeSlot: "SELECT, INSERT, UPDATE",
   Event: "SELECT, INSERT, UPDATE",
+  // Deleted when replaced, or when no event was saved with it.
+  EventPhoto: "SELECT, INSERT, UPDATE, DELETE",
   EventComment: "SELECT, INSERT, UPDATE",
   Reservation: "SELECT, INSERT, UPDATE",
   Ticket: "SELECT, INSERT, UPDATE",

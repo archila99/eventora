@@ -32,6 +32,7 @@ model User {
   verificationCodes     VerificationCode[]
   sessions              Session[]
   passwordResetTokens   PasswordResetToken[]
+  eventPhotos           EventPhoto[]
 
   @@index([closureDueAt])
 }
@@ -149,11 +150,26 @@ model Event {
   reservations Reservation[]
   tickets       Ticket[]
   comments      EventComment[]
+  photo         EventPhoto?
 
   // One event at a time per venue: exclusion constraint Event_venue_free, which Prisma cannot express.
   @@index([artistId, date])
   @@index([date, status])
   @@index([startsAt, id])
+}
+
+/// A photo uploaded by an artist, drawn again as WebP. Without an event until one is saved with it.
+model EventPhoto {
+  id        String   @id @default(cuid())
+  artistId  String
+  eventId   String?  @unique
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  artist User   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  event  Event? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([artistId])
 }
 
 model EventComment {

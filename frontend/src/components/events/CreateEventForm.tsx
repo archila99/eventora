@@ -20,6 +20,7 @@ export function CreateEventForm({ onPublished, onCancel }: { onPublished: (event
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState("");
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const sent = useRef(false);
   const latest = useRef(form);
   latest.current = form;
@@ -62,10 +63,12 @@ export function CreateEventForm({ onPublished, onCancel }: { onPublished: (event
   }, [locationId, date]);
   useEffect(() => { void loadSlots(); return () => slotRequest.current?.abort(); }, [loadSlots]);
   const free = slots?.filter((s) => s.available) ?? [];
-  const slotHint = !locationId || !date ? "Choose a venue and date first."
+  const noVenues = venues?.length === 0;
+  const slotHint = noVenues ? "Times can be chosen once Eventora has a venue."
+    : !locationId || !date ? "Choose a venue and date first."
     : slotsFailed ? <>Times could not be loaded. <button type="button" className="link" onClick={() => void loadSlots()}>Try again</button></>
     : !slots ? "Checking which times are free…"
-    : !slots.length ? "Eventora offers no times at the moment."
+    : !slots.length ? "Eventora has no time slots yet. An administrator has to add one first."
     : !free.length ? "No time is available at this venue on this date. Choose another date or venue."
     : "UK time. Times that are not available can’t be chosen.";
 
@@ -92,7 +95,7 @@ export function CreateEventForm({ onPublished, onCancel }: { onPublished: (event
   const publish = async (e: React.FormEvent) => {
     e.preventDefault();
     // A second press can come before the button is disabled.
-    if (sent.current || !show(check())) return;
+    if (sent.current || uploading || !show(check())) return;
     sent.current = true;
     setSending(true);
     setFailure("");
@@ -120,7 +123,7 @@ export function CreateEventForm({ onPublished, onCancel }: { onPublished: (event
       </FormGroup>
       <FormGroup title="Where and when" text="Only times that are free at the venue can be chosen.">
         <Field id={`${id}-locationId`} label="Venue" required error={errors.locationId}
-          hint={venuesFailed ? <>Venues could not be loaded. <button type="button" className="link" onClick={loadVenues}>Try again</button></> : venue ? `Up to ${venue.maxCapacity.toLocaleString("en-GB")} people` : "Type part of the name, then choose a venue from the list."}>
+          hint={venuesFailed ? <>Venues could not be loaded. <button type="button" className="link" onClick={loadVenues}>Try again</button></> : noVenues ? "Eventora has no venues yet, so events can’t be created. An administrator has to add one first." : venue ? `Up to ${venue.maxCapacity.toLocaleString("en-GB")} people` : "Type part of the name, then choose a venue from the list."}>
           {(field) => (
             <Combobox field={field} choices={venues?.map((v) => ({ id: v.id, name: v.name, detail: `up to ${v.maxCapacity.toLocaleString("en-GB")}` })) ?? (venuesFailed ? [] : null)}
               value={form.locationId} onChange={(chosen) => set({ locationId: chosen })} onTyped={setVenueTyped} placeholder="Type to search venues..." noun={["venue", "venues"]} />
@@ -146,11 +149,11 @@ export function CreateEventForm({ onPublished, onCancel }: { onPublished: (event
         </Field>
       </FormGroup>
       <FormGroup title="Picture" text="Shown on the home page and at the top of your event.">
-        <ImageField id={`${id}-imageUrl`} value={form.imageUrl} error={errors.imageUrl} onChange={(imageUrl) => set({ imageUrl })} />
+        <ImageField id={`${id}-imageUrl`} value={form.imageUrl} error={errors.imageUrl} onChange={(imageUrl) => set({ imageUrl })} onUploading={setUploading} />
       </FormGroup>
       {failure && <Alert kind="danger">{failure}</Alert>}
       <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row-reverse">
-        <Button type="submit" loading={sending}>{sending ? "Publishing…" : "Publish event"}</Button>
+        <Button type="submit" loading={sending} disabled={uploading}>{sending ? "Publishing…" : "Publish event"}</Button>
         <Button variant="secondary" onClick={onCancel} disabled={sending}>Cancel</Button>
       </div>
     </form>
