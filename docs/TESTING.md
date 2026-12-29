@@ -50,6 +50,7 @@ Run one suite by name:
 | `npm run test:integration -- database` | 10 | Migrations, constraints, indexes, role permissions, and that the Prisma schema matches the migrations |
 | `npm run test:integration -- resilience` | 4 | The real server while its database is cut off or frozen, shutdown during a booking, time limits, readiness, and no secrets in the log |
 | `npm run test:integration -- search` | 5 | Words in every field, filters, cursors of other searches, events that must not appear, searches by administrators |
+| `npm run test:integration -- photos` | 5 | Hidden data removed, refused files, one use per photo and only by its artist, limits, cleanup, erasure |
 | `npm run test:integration -- slots` | 3 | Free times compared with what publishing accepts, UK clock change, refusals for each field |
 | `npm run test:integration -- paging` | 9 | Every record exactly once, equal times, wrong cursors and sizes, past and upcoming events, hidden events, records added while reading, replies on other pages than their parents |
 | `npm run test:integration -- scale` | 3 | 3,000 events: number of queries and use of indexes. Booking while others browse |

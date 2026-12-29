@@ -84,7 +84,8 @@ For example, `GET /events?search=music&when=upcoming&limit=24`. Empty filters co
 |---|---|---|
 | `GET /events` | Public | [Paged](#lists): 24 public events with availability. See [Finding events](#finding-events) |
 | `GET /events/:id` | Public | One event. Hidden ones are found only by their artist and admins, with the reason |
-| `GET /events/:id/image` | Public | Image for older events with uploaded files. New events use bundled images |
+| `GET /events/:id/image` | Public | The uploaded photo of an event, visible to whoever may see the event. Bundled images are ordinary files |
+| `POST /events/photos` | Artist | The body is a JPEG, PNG or WebP picture of at most 3 MB. Returns an `imageUrl` that the same artist can use for one event within a day |
 | `POST /events` | Artist | Publish an event. No approval step. See [Publishing an event](#publishing-an-event) |
 | `PATCH /events/:id` | Artist | Change `title`, `description` or `imageUrl` of your own event before it starts |
 | `POST /events/:id/cancel` | Artist | Cancel your own event for good, before it starts. Needs a `reason` |
@@ -103,7 +104,7 @@ For example, `GET /events?search=music&when=upcoming&limit=24`. Empty filters co
 | `date` | A UK date that exists, `YYYY-MM-DD`, in the future and at most `MAX_DAYS_AHEAD` days ahead |
 | `timeSlotId` | An active time slot in which neither the venue nor the artist has another event |
 | `capacity` | A whole number from 1 to the venue's maximum |
-| `imageUrl` | One of the bundled images. Uploads and other addresses are refused |
+| `imageUrl` | One of the bundled images, or an address from `POST /events/photos`. Others are refused |
 
 There is no price field, because purchases are simulated. `GET /time-slots/available` tells the form which times are free, but only publishing
 decides. A refusal has a `field` with the name of the field it is about, when there is one. After publishing, the artist can change only the title,

@@ -75,6 +75,26 @@ test("the venue is searched with the keyboard, and only a chosen one counts", as
   await expect(venue).toBeFocused();
 });
 
+test("the form says so when there are no venues or no time slots", async ({ page, otherBrowser, newAccount, baseURL }) => {
+  const { mark } = await places(await otherBrowser(), await newAccount("ADMIN"), baseURL!);
+  await logIn(page, await newAccount("ARTIST"));
+  await page.route("**/api/locations", (route) => route.fulfill({ json: [] }));
+  await page.goto("/artist/events/new");
+  await expect(page.getByText("Eventora has no venues yet", { exact: false })).toBeVisible();
+  await expect(page.getByText("Times can be chosen once Eventora has a venue.")).toBeVisible();
+  await venueField(page).click();
+  await expect(page.getByText("There are no venues to choose from.")).toBeVisible();
+  await expectFits(page);
+
+  await page.unroute("**/api/locations");
+  await page.route("**/api/time-slots/available**", (route) => route.fulfill({ json: [] }));
+  await page.reload();
+  await venueField(page).fill(`large ${mark}`);
+  await page.getByRole("option", { name: `Large hall ${mark}` }).click();
+  await page.getByLabel("Event date").fill(day(40));
+  await expect(page.getByText("Eventora has no time slots yet.", { exact: false })).toBeVisible();
+});
+
 test("times follow the venue and date, capacity follows the venue, and a valid event is published once", async ({ page, otherBrowser, newAccount, baseURL }) => {
   const admin = await otherBrowser();
   const { mark, large, evening } = await places(admin, await newAccount("ADMIN"), baseURL!);
@@ -170,4 +190,27 @@ test("editing offers the same fields for text and image, and nothing that is fix
   await dialog.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Event updated")).toBeVisible();
   await expect(page.getByRole("article", { name: `${event.title} revised` })).toBeVisible();
+});
+
+test("an artist uploads a photo, sees it before publishing, and visitors see it with the event", async ({ page, otherBrowser, newAccount, baseURL }) => {
+  const { mark } = await places(await otherBrowser(), await newAccount("ADMIN"), baseURL!);
+  await logIn(page, await newAccount("ARTIST"));
+  await fillIn(page, mark, `Photo ${mark}`);
+  const file = page.locator('input[type="file"]');
+  await file.setInputFiles({ name: "notes.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not a picture") });
+  await expect(page.getByText("This file can't be read as a photo.", { exact: false })).toBeVisible();
+
+  await file.setInputFiles("frontend/public/images/city-3.webp");
+  const chosen = page.getByRole("img", { name: "Chosen event image" });
+  await expect(chosen).toHaveAttribute("src", /^data:image\/jpeg/);
+  await expect.poll(() => chosen.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expectFits(page);
+  await publish(page).click();
+  await expect(page).not.toHaveURL(/\/new$/);
+
+  const visitor = await otherBrowser();
+  const { items } = (await (await visitor.request.get(`/api/events?search=${mark}`)).json()) as { items: { id: string }[] };
+  await visitor.goto(`/events/${items[0].id}`);
+  const shown = visitor.locator(`img[src*="/api/events/${items[0].id}/image"]`).first();
+  await expect.poll(() => shown.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });

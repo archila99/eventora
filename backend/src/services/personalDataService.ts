@@ -43,7 +43,7 @@ export async function personalDataOf(userId: string, adminId: string) {
       comments: await tx.eventComment.findMany({ ...mine, select: { id: true, content: true, createdAt: true, withdrawnAt: true, hiddenAt: true, hiddenReason: true, event } }),
       events: await tx.event.findMany({
         where: { artistId: userId }, orderBy: { createdAt: "asc" },
-        select: { id: true, title: true, description: true, date: true, capacity: true, status: true, createdAt: true, cancelledAt: true, cancellationReason: true, hiddenAt: true, hiddenReason: true },
+        select: { id: true, title: true, description: true, imageUrl: true, date: true, capacity: true, status: true, createdAt: true, cancelledAt: true, cancellationReason: true, hiddenAt: true, hiddenReason: true },
       }),
       ownActions: await tx.auditLog.findMany({ ...mine, select: { action: true, entityType: true, entityId: true, details: true, createdAt: true } }),
       decisionsAboutTheAccount: await tx.auditLog.findMany({

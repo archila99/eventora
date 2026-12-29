@@ -54,7 +54,7 @@ jobs:
         include:
           - { name: booking and access, suites: concurrency admin database auth }
           - { name: rules and moderation, suites: authorization lifecycle moderation accounts integrity retention }
-          - { name: lists and search, suites: permissions paging scale search slots }
+          - { name: lists and search, suites: permissions paging scale search slots photos }
           - { name: failures and sign-up, suites: resilience upgrade signup password botcheck }
           - { name: browser, suites: browser }
     services:

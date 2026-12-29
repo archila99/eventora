@@ -8,7 +8,9 @@ import { prisma } from "../lib/prisma.js";
 import { lockActor, lockActorExclusively } from "../lib/locks.js";
 import { authorize, canEditEvent, canPublishEvent } from "../lib/policy.js";
 import { RequestError } from "../lib/requestError.js";
+import { PHOTOS } from "../lib/storage.js";
 import { eventFor } from "./eventView.js";
+import { attachImage } from "./photoService.js";
 
 const { limits } = config;
 const DAY = 86_400_000;
@@ -19,12 +21,14 @@ export type NewEvent = {
 
 function checkedImage(url: string | undefined): string {
   const image = url?.trim() ?? "";
-  if (!(EVENT_IMAGES as readonly string[]).includes(image)) throw refused("imageUrl", 400, "Invalid image selection");
+  if (!image.startsWith(PHOTOS) && !(EVENT_IMAGES as readonly string[]).includes(image)) throw refused("imageUrl", 400, "Invalid image selection");
   return image;
 }
 
 /** A refusal that a form can show next to the field it is about. */
 const refused = (field: keyof NewEvent, status: number, message: string) => new RequestError(status, message, undefined, { field });
+
+const photoGone = () => refused("imageUrl", 400, "This photo is no longer available. Please upload it again.");
 
 /** Prisma has no error code for exclusion constraints, only PostgreSQL's message. */
 const broke = (error: unknown, constraint: string) => error instanceof Error && error.message.includes(constraint);
@@ -54,6 +58,7 @@ export async function publishEvent(artistId: string, input: NewEvent) {
       data: { artistId, locationId, timeSlotId, date, startsAt, endsAt, capacity, title: input.title || null, description: input.description || null, imageUrl, status: "APPROVED" },
       select: { id: true },
     });
+    if (!await attachImage(tx, event.id, artistId, imageUrl)) throw photoGone();
     await auditLog("EVENT_CREATED", "Event", event.id, artistId, { locationId, timeSlotId, date, capacity }, tx);
     return eventFor(tx, actor, event.id);
   }).catch((error) => {
@@ -133,6 +138,7 @@ export async function editEvent(eventId: string, artistId: string, changes: { ti
     const before = await tx.event.findUniqueOrThrow({ where: { id: eventId }, select: { title: true, description: true, imageUrl: true } });
     const changed = difference(before, data);
     if (Object.keys(changed).length) {
+      if (changed.imageUrl && !await attachImage(tx, eventId, artistId, data.imageUrl!)) throw photoGone();
       await tx.event.update({ where: { id: eventId }, data });
       await auditLog("EVENT_EDITED", "Event", eventId, artistId, changed, tx);
     }

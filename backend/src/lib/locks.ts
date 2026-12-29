@@ -6,7 +6,7 @@ import type { Role } from "../types.js";
 /*
  * Lock order for every transaction, to prevent deadlocks. Skip levels, but never go back up:
  *
- *   User -> Event -> Reservation -> Ticket -> Location -> TimeSlot -> EventComment
+ *   User -> Event -> Reservation -> Ticket -> Location -> TimeSlot -> EventComment -> EventPhoto
  *
  * Several rows of one kind are locked in id order. docs/AUTHORIZATION.md explains the lock modes.
  */

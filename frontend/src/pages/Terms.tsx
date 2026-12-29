@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { Contact, List, Section, WrittenPage } from "../components/WrittenPage";
 import { useTitle } from "../hooks/useTitle";
 
-const UPDATED = "27 December 2026";
+const UPDATED = "29 December 2026";
 
 export default function Terms() {
   useTitle("Terms of use");
@@ -26,13 +26,13 @@ export default function Terms() {
       </Section>
 
       <Section title="What you publish">
-        <p>You are responsible for your comments and events. They stay yours. You allow Eventora to store them and show them to visitors as part of the site. Publish only what you have the right to publish, and nothing that:</p>
+        <p>You are responsible for your comments, events and photos. They stay yours. You allow Eventora to store them and show them to visitors as part of the site. Publish only what you have the right to publish, and nothing that:</p>
         <ul className="list-disc space-y-2 pl-5 marker:text-muted-foreground">
           <li>is against the law, or encourages others to break it</li>
           <li>threatens, harasses, or attacks people for who they are</li>
           <li>is sexually explicit</li>
           <li>deceives people, asks them for money, or advertises something</li>
-          <li>contains personal data about somebody else without their agreement</li>
+          <li>contains personal data about somebody else, or shows them in a photo, without their agreement</li>
         </ul>
       </Section>
 

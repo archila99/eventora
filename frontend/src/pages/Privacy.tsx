@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { Contact, List, Section, WrittenPage } from "../components/WrittenPage";
 import { useTitle } from "../hooks/useTitle";
 
-const UPDATED = "27 December 2026";
+const UPDATED = "29 December 2026";
 const outside = { target: "_blank", rel: "noreferrer" };
 
 /**
@@ -23,7 +23,7 @@ export default function Privacy() {
           ["Your account:", "name, email address, the kind of account, and when it was created and verified. Your password is stored only as a hash, from which it can't be read back."],
           ["Your sessions:", "for each browser you sign in with, its general type (such as “Chrome on Mac”), when you signed in and when it was last used, so that you can see and end them in your account settings."],
           ["Reservations and tickets:", "which events you reserved or bought tickets for, how many and when."],
-          ["Events and comments:", "what you publish is public, together with your name. Please don't put anything private into a comment, a title or a description."],
+          ["Events and comments:", "what you publish is public, together with your name. This includes photos you upload for an event. We remove hidden data from them, such as the place where they were taken. Please don't put anything private into a comment, a title, a description or a photo."],
           ["A record of important actions:", "such as signing up, failed sign-ins, purchases, edited events and decisions by an administrator, with the time and the account."],
           ["Technical logs:", "the web server records your IP address, the address of each page or file you ask for, the time and the result. When something fails, it also records the page you came from. Counters that limit repeated attempts are stored without a readable address."],
         ]} />
@@ -85,7 +85,7 @@ export default function Privacy() {
 
       <Section title="Your rights, and closing your account">
         <p>You can ask us for a copy of your data, to correct it, to erase it, or to close your account. You can also object to how we use it, ask us to limit that, or ask for your data in a form you can take elsewhere. Which of these rights apply depends on the situation. We first check that the request comes from the owner of the account, usually by sending a code to its email address. We don&apos;t ask for identity documents.</p>
-        <p>When an account is erased, its unpaid reservations are released and an artist&apos;s upcoming events are cancelled. Comments and event descriptions stay under the name “Deleted account” unless you ask us to remove them too. Tell us about any text in which you, or somebody else, can still be recognised, and we will look at it.</p>
+        <p>When an account is erased, its unpaid reservations are released and an artist&apos;s upcoming events are cancelled. Photos uploaded for events are deleted. Comments and event descriptions stay under the name “Deleted account” unless you ask us to remove them too. Tell us about any text in which you, or somebody else, can still be recognised, and we will look at it.</p>
         <p>If you are unhappy with our answer, you can complain to your data protection authority. In the United Kingdom that is the <a className="link" href="https://ico.org.uk/make-a-complaint/" {...outside}>Information Commissioner&apos;s Office</a>.</p>
       </Section>
 

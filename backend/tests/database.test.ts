@@ -26,6 +26,7 @@ const MIGRATIONS = {
   '20261225210000_domain_integrity': 'f7d3eb87a88d961efaca720a1f9e785ee13591551e47a00137b162e2339d3e26',
   '20261225220000_list_indexes': '2e847cee7a9b810c7555868cd70057f41793b20636e76d24070d75ecfa605d4b',
   '20261227160000_account_closure': '1c6d62761bfe002a4a794cc048e4da4747d6d02fd9ade1feb75a0ba2706c824d',
+  '20261229200000_event_photos': '302efd0c96c25f79bcbbc4795837172ab0f933097d01b8af232594619cbbd1e3',
 };
 const names = async (query: Promise<Array<{ name: string }>>) => (await query).map(r => r.name).sort();
 
@@ -45,7 +46,7 @@ test('migrations are unedited, recorded in order and finished', async () => {
 test('all CHECK constraints exist and are validated', async () => {
   assert.deepEqual(await names(prisma.$queryRaw`SELECT conname::text AS name FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype = 'c' AND convalidated`), [
-    'EventComment_hiding_complete', 'Event_cancellation_complete', 'Event_capacity_positive', 'Event_hiding_complete', 'Event_status_valid', 'Event_times_ordered', 'Location_capacity_positive', 'Reservation_cancellation_reason', 'Reservation_quantity_range',
+    'EventComment_hiding_complete', 'EventPhoto_size', 'Event_cancellation_complete', 'Event_capacity_positive', 'Event_hiding_complete', 'Event_status_valid', 'Event_times_ordered', 'Location_capacity_positive', 'Reservation_cancellation_reason', 'Reservation_quantity_range',
     'Reservation_status_valid', 'Ticket_refund_details', 'Ticket_sold_owner', 'Ticket_status_valid', 'TimeSlot_times_valid', 'User_anonymised_complete', 'User_closure_valid', 'User_email_normalised', 'User_role_valid']);
 });
 
@@ -61,7 +62,7 @@ test('foreign keys, unique constraints and booking indexes exist', async () => {
   const foreignKeys = await names(prisma.$queryRaw`SELECT conname::text AS name FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype = 'f' AND convalidated`);
   for (const key of ['AuditLog_userId', 'Event_artistId', 'Event_cancelledById', 'Event_hiddenById', 'Event_locationId', 'Event_timeSlotId', 'EventComment_eventId', 'EventComment_hiddenById', 'EventComment_parentId',
-    'EventComment_userId', 'PasswordResetToken_userId', 'Reservation_eventId', 'Reservation_userId', 'Session_userId', 'Ticket_eventId', 'Ticket_reservationId',
+    'EventComment_userId', 'EventPhoto_artistId', 'EventPhoto_eventId', 'PasswordResetToken_userId', 'Reservation_eventId', 'Reservation_userId', 'Session_userId', 'Ticket_eventId', 'Ticket_reservationId',
     'Ticket_userId', 'VerificationCode_reservationId', 'VerificationCode_userId']) assert.ok(foreignKeys.includes(`${key}_fkey`), key);
   const unique = await names(prisma.$queryRaw`SELECT indexrelid::regclass::text AS name FROM pg_index
     WHERE indisunique AND NOT indisprimary AND indrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`);

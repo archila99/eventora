@@ -181,8 +181,10 @@ Closing sign-up does not remove Turnstile from those two pages, and resetting a 
 
 Eventora ships six original illustrations. The photographs used before remain only in the Git history.
 
-Uploads stay off. To allow them later, Eventora needs persistent storage that is part of the backups, limits on type, size and number, new
-encoding that removes hidden data such as locations, moderation, and the artist's confirmation that they may use the image.
+Artists can also upload a photo. It is stored in the database, so it is part of the backups, and it is hidden, erased or replaced together
+with its event. The server draws every photo again, at most 1600 pixels wide or high, which removes hidden data such as the place where it was taken.
+Each event has one photo, and an artist can have five that no event uses yet. An administrator moderates a photo by hiding its event. The form
+asks artists to upload only what they may use. Nginx needs the block `location = /api/events/photos`; without it, larger photos are refused.
 
 ## Administrator recovery
 
@@ -218,7 +220,7 @@ with a **different** email address. The old account is signed out everywhere imm
 - Expired reservations are released by a timer inside the application process, and by the next reservation for the same event. No separate scheduler is needed.
 - Resend's free plan sends 100 emails a day. See [bot protection](#bot-protection).
 - Each password check uses about 32 MB for a moment, at most three at once. Measure this on the server before launch.
-- New image uploads are not accepted. Events use the bundled images.
+- Uploaded photos make the database and each backup larger, by a few hundred kilobytes per event.
 
 ## If a credential is ever committed
 

@@ -58,7 +58,7 @@ export function Combobox({ field, choices, value, onChange, onTyped, placeholder
     }
   };
 
-  const status = !choices ? `Loading ${many}…` : !shown.length ? `No ${one} matches “${text.trim()}”. Check the spelling, or choose one of the ${many} that Eventora offers.`
+  const status = !choices ? `Loading ${many}…` : !choices.length ? `There are no ${many} to choose from.` : !shown.length ? `No ${one} matches “${text.trim()}”. Check the spelling, or choose one of the ${many} that Eventora offers.`
     : matching.length > MOST ? `Showing ${MOST} of ${matching.length}. Type more to find yours.` : "";
   return (
     <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setOpen(false); setActive(-1); } }}>

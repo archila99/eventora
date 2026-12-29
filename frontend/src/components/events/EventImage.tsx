@@ -12,7 +12,7 @@ export function EventImage({ src, alt = "", className, sizes = "(min-width: 1024
   if (!src || failed === src) {
     return <div role={alt ? "img" : undefined} aria-label={alt || undefined} className={cn("grid place-items-center bg-navy text-navy-muted", className)}><CalendarDays aria-hidden="true" className="size-1/4 max-h-14 min-h-6" /></div>;
   }
-  // The bundled pictures also come smaller and in a newer format. Older events can have an uploaded one.
+  // The bundled pictures also come smaller and in a newer format. Uploaded photos have one size.
   const name = BUNDLED.exec(src)?.[1];
   return (
     <picture className="contents">

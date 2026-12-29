@@ -13,11 +13,12 @@ export function EditEventDialog({ event, onSaved, onClose }: { event: OwnEvent; 
   const [error, setError] = useState("");
   const [titleError, setTitleError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const id = useId();
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || uploading) return;
     const missing = titleProblem(title);
     setTitleError(missing);
     if (missing) return document.getElementById(`${id}-title`)?.focus();
@@ -41,11 +42,11 @@ export function EditEventDialog({ event, onSaved, onClose }: { event: OwnEvent; 
           The venue, date, time and capacity can't be changed, because people may already have tickets. For another venue, date or time, cancel this event and create a new one.
         </p>
         <EventTextFields id={id} title={title} description={description} titleError={titleError} onTitle={(t) => { setTitle(t); setTitleError(undefined); }} onDescription={setDescription} />
-        <ImageField id={`${id}-image`} value={imageUrl} onChange={setImageUrl} />
+        <ImageField id={`${id}-image`} value={imageUrl} onChange={setImageUrl} onUploading={setUploading} />
         {error && <Alert kind="danger">{error}</Alert>}
         <div className="flex flex-wrap justify-end gap-3">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Go back</Button>
-          <Button type="submit" loading={busy}>{busy ? "Saving…" : "Save changes"}</Button>
+          <Button type="submit" loading={busy} disabled={uploading}>{busy ? "Saving…" : "Save changes"}</Button>
         </div>
       </form>
     </Dialog>

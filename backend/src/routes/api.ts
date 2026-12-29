@@ -53,7 +53,7 @@ apiRouter.get("/health/db", asyncHandler(async (_req, res) => {
 apiRouter.get("/health/storage", (_req, res) => {
   res.json({
     ok: true,
-    message: "Event images ship with the frontend. Uploaded images of older events are served by /api/events/:id/image.",
+    message: "Event images ship with the frontend or are stored in the database. Uploaded ones are served by /api/events/:id/image.",
   });
 });
 
